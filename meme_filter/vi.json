@@ -185,7 +185,7 @@
   "Preparing to record 2s for {}": "Chuẩn bị ghi mẫu 2s cho: {}",
   "Switched to {}": "Đã chuyển sang {}",
   "Layout changed to {}": "Đã đổi bố cục: {}",
-  "Engine changed to {}": "Đã chuyển Engine: {}",
+  "Engine changed to {}": "Đã chuyển bộ nhận diện sang {}",
   "Cleared training samples for {}": "Đã xóa mẫu đã học của {}",
   "Preview off — automatic detection resumed": "Đã tắt xem trước — quay lại CV tự động",
   "Previewing {} (click again or press Esc to exit)": "Đang xem trước: {} (bấm lại hoặc ESC để tắt)",

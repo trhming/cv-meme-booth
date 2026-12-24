@@ -3,8 +3,9 @@
 import json
 from pathlib import Path
 
-LANGUAGES = ("vi", "en")
-_language = "en"
+DEFAULT_LANGUAGE = "en"
+LANGUAGES = (DEFAULT_LANGUAGE, "vi")
+_language = DEFAULT_LANGUAGE
 _VI = json.loads(Path(__file__).with_name("vi.json").read_text(encoding="utf-8"))
 
 

@@ -32,7 +32,7 @@ if os.environ.get("WAYLAND_DISPLAY") and os.environ.get("DISPLAY") and "QT_QPA_P
 import cv2
 import numpy as np
 
-from meme_filter.i18n import LANGUAGES, get_language, set_language, tr
+from meme_filter.i18n import DEFAULT_LANGUAGE, LANGUAGES, get_language, set_language, tr
 from meme_filter.camera_sources import (
     AndroidUsbCamManager,
     PhoneCameraServer,
@@ -78,9 +78,9 @@ def on_off(enabled: bool) -> str:
     return tr("ON") if enabled else tr("OFF")
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Meme Booth Multi-Pack CV Studio (Classic 21 + Thinking Monkey 17+1)")
-    p.add_argument("--lang", choices=LANGUAGES, default="vi", help="Initial UI language (default: vi)")
+    p.add_argument("--lang", choices=LANGUAGES, default=DEFAULT_LANGUAGE, help="Initial UI language (default: %(default)s)")
     p.add_argument("--pack", default=DEFAULT_PACK_ID, help="Initial meme pack: classic or thinking_monkey (default: classic)")
     p.add_argument("--camera", type=int, default=0, help="Webcam device index (default: 0)")
     p.add_argument("--camera-url", default="", help="Initial HTTP MJPEG / RTSP camera URL (Mode A)")
@@ -99,7 +99,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--host", default="127.0.0.1", help="Web server host (default: 127.0.0.1)")
     p.add_argument("--port", type=int, default=8765, help="Web server port (default: 8765)")
     p.add_argument("--phone-port", type=int, default=8766, help="Companion Phone Camera HTTPS port (default: 8766)")
-    return p.parse_args()
+    return p.parse_args(argv)
 
 
 def _fit_to_dark_window(img_bgr: np.ndarray, win_w: int, win_h: int) -> np.ndarray:
@@ -349,8 +349,9 @@ def main() -> int:
         init_cam_index = args.camera
         init_source_label = f"Cam {args.camera}"
 
-    set_language(args.lang)
-    renderer.refresh_language()
+    if args.lang != get_language():
+        set_language(args.lang)
+        renderer.refresh_language()
     snapshots_dir = BASE_DIR / "snapshots"
     pack_ctx: dict = {}
 
@@ -524,7 +525,7 @@ def main() -> int:
             elif key == "cycle_engine":
                 state["engine_idx"] = (state["engine_idx"] + 1) % len(ENGINES)
                 detector.detection_mode = ENGINES[state["engine_idx"]]
-                set_toast(f"Engine: {detector.detection_mode.upper()}")
+                set_toast(tr("Engine changed to {}", tr(ENGINE_LABELS[detector.detection_mode])))
             elif key == "calibrate":
                 start_calibration()
             elif key == "record" and value in train_targets:
@@ -1105,7 +1106,7 @@ def main() -> int:
                 elif key in (ord("p"), ord("P")):
                     state["engine_idx"] = (state["engine_idx"] + 1) % len(ENGINES)
                     detector.detection_mode = ENGINES[state["engine_idx"]]
-                    set_toast(f"Engine: {detector.detection_mode.upper()}")
+                    set_toast(tr("Engine changed to {}", tr(ENGINE_LABELS[detector.detection_mode])))
                 elif key == ord(" ") and state["train_mode"] and state["job"] is None:
                     start_recording(train_targets[state["train_idx"]])
                 elif key in (ord("x"), ord("X")) and state["train_mode"]:

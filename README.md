@@ -51,7 +51,7 @@ Tự chụp mặc định tắt và tạm dừng khi xem thử, hiệu chuẩn h
 
 ### Đổi ngôn ngữ
 
-Mặc định giao diện dùng tiếng Việt. Chạy `python3 run.py --lang en` để mở bằng tiếng Anh hoặc `python3 run.py --lang vi` để mở bằng tiếng Việt. Trên Windows có thể dùng `run.bat --lang en`.
+Giao diện mặc định dùng tiếng Anh. Để mở bằng tiếng Việt, chạy `python3 run.py --lang vi` hoặc `run.bat --lang vi` trên Windows.
 
 - **Web Booth và cửa sổ App** — Chọn **Tiếng Việt** hoặc **English** cạnh bộ chọn meme. Các tab đang kết nối với cùng một phiên sẽ đổi theo.
 - **Desktop OpenCV** — Nhấn **L** để chuyển qua lại giữa hai ngôn ngữ.

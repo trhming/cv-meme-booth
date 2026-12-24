@@ -51,9 +51,9 @@ Pick a pack in Web Booth or press **K** on the OpenCV desktop. Each pack has its
 
 Meme images are bundled in `packs/`. On first launch, the scripts set up a Python virtual environment in `.venv`, install dependencies, download missing models and verify the images. The launcher prefers Python 3.12 via uv.
 
-- **Windows** — Double-click `run.bat` or run `run.bat --lang en` in Command Prompt.
-- **macOS** — Double-click `run.command` or run `./run.sh --lang en`.
-- **Linux** — Run `./run.sh --lang en` or `python3 run.py --lang en`.
+- **Windows** — Double-click `run.bat` or run `run.bat` in Command Prompt.
+- **macOS** — Double-click `run.command` or run `./run.sh`.
+- **Linux** — Run `./run.sh` or `python3 run.py`.
 
 ### Hands-free photos
 
@@ -63,7 +63,7 @@ Auto capture starts off and pauses during previews, calibration and training. Yo
 
 ### Change the language
 
-The interface starts in Vietnamese by default. Use `--lang en` for English or `--lang vi` for Vietnamese. Terminal output is always in English.
+The interface starts in English by default. Use `--lang vi` to start in Vietnamese. Terminal output is always in English.
 
 - **Web Booth and app window** — Choose **English** or **Tiếng Việt** next to the meme pack selector. The change applies to all tabs connected to the same running booth.
 - **OpenCV desktop** — Press **L** to switch languages.
@@ -75,7 +75,7 @@ Switching languages preserves calibration and recorded samples.
 
 ```bash
 python3 run.py                                      # Open Web Booth with Classic
-python3 run.py --lang en                            # Start in English
+python3 run.py --lang vi                            # Start in Vietnamese
 python3 run.py --pack thinking_monkey               # Start with Thinking Monkey
 python3 run.py --app                                # Open a frameless Chrome/Edge window
 python3 run.py --desktop                            # Open the OpenCV desktop interface

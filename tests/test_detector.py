@@ -702,6 +702,13 @@ def test_auto_capture():
 
 
 def test_languages():
+    from app import parse_args
+
+    for mode in ([], ["--web"], ["--app"], ["--desktop"]):
+        assert parse_args(mode).lang == "en"
+        assert parse_args([*mode, "--lang", "vi"]).lang == "vi"
+        assert parse_args([*mode, "--lang", "en"]).lang == "en"
+
     translations = json.loads((BASE_DIR / "meme_filter" / "vi.json").read_text(encoding="utf-8"))
     formatter = string.Formatter()
 
