@@ -1,5 +1,7 @@
 # Meme Booth — Real-Time Computer Vision Automatic Meme Filter (Multi-Pack)
 
+**Tiếng Việt** · [English](README.en.md)
+
 Ứng dụng **Computer Vision** thời gian thực hỗ trợ **nhiều Bộ Meme chuyển đổi nóng (Multi-Pack)** — gồm **Bộ Cổ Điển (21 Meme)** và **Bộ Thinking Monkey (17 biến thể + Staring Monkey mặc định)** — qua webcam máy tính hoặc **camera điện thoại** theo phong cách **Indie Zine / Instant Photo Booth**, tối ưu chạy **30 FPS Full HD** hoàn toàn trên CPU.
 
 ![Meme Booth Web Studio V3 — Chế độ Chia đôi nhận diện tự động](docs/screenshots/web-booth.png)
@@ -41,6 +43,16 @@ Toàn bộ ảnh của các bộ meme đã được đóng gói sẵn trong `pac
 - **macOS:** double-click `run.command` hoặc chạy `./run.sh`
 - **Linux:** chạy `./run.sh` (hoặc `python3 run.py`)
 
+### Đổi ngôn ngữ
+
+Mặc định giao diện dùng tiếng Việt. Chạy `python3 run.py --lang en` để mở bằng tiếng Anh hoặc `python3 run.py --lang vi` để mở bằng tiếng Việt. Trên Windows có thể dùng `run.bat --lang en`.
+
+- **Web Booth và cửa sổ App** — Chọn **Tiếng Việt** hoặc **English** cạnh bộ chọn meme. Các tab đang kết nối với cùng một phiên sẽ đổi theo.
+- **Desktop OpenCV** — Nhấn **L** để chuyển qua lại giữa hai ngôn ngữ.
+- **Camera điện thoại** — Trang `/phone` mở theo ngôn ngữ hiện tại của máy tính. Dùng menu trên điện thoại để đổi riêng mà không làm gián đoạn luồng camera.
+
+Đổi ngôn ngữ không làm mất dữ liệu hiệu chuẩn hay các mẫu đã dạy. Thông báo trong terminal luôn dùng tiếng Anh.
+
 ### Các tùy chọn dòng lệnh
 
 ```bash
@@ -55,7 +67,7 @@ python3 run.py --camera-url http://192.168.1.50:8080/video  # Mở trực tiếp
 python3 run.py --phone-port 8766                    # Đổi cổng HTTPS cho Camera ĐT (/phone)
 python3 run.py --no-face-memes                      # Chỉ dùng 15 meme tay/cơ thể/cầm ly
 python3 run.py --debug                              # Hiện khung xương, cử chỉ, cảm xúc, AU & khung YOLO
-python3 run.py --setup-only                         # Chỉ cài đặt dependencies & tải model AI (tải lại ảnh nếu thiếu)
+python3 run.py --setup-only                         # Cài thư viện, tải model AI và kiểm tra ảnh có sẵn
 ```
 
 ### Mẹo dùng Camera Điện Thoại

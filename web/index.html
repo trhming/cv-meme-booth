@@ -18,13 +18,14 @@
     (presets + custom WxH popover), 16:9 framed camera booth paired with signature tilted
     Instant Print Polaroid card (cobalt shadow on trigger), and upright 15-pose zine index below.
 -->
-<html lang="vi">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Meme Booth — Phòng chụp bắt pose tự động</title>
-  <link rel="stylesheet" href="/styles.css?v=16" />
-  <script defer src="/app.js?v=16"></script>
+  <title data-i18n>Meme Booth — Automatic pose detection</title>
+  <link rel="stylesheet" href="/styles.css?v=17" />
+  <script defer src="/i18n.js"></script>
+  <script defer src="/app.js?v=17"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -39,80 +40,84 @@
 
           <!-- Meme Pack Selector (Hot-Switch without restarting webcam or reloading AI models) -->
           <div class="pack-control" id="packControl">
-            <label class="sr-only" for="packSelect">Bộ meme</label>
-            <select class="zine-select zine-select-pack" id="packSelect" title="Chuyển bộ meme (Classic 21 ↔ Thinking Monkey 17)">
+            <label class="sr-only" for="packSelect" data-i18n>Meme pack</label>
+            <select class="zine-select zine-select-pack" id="packSelect" title="Switch meme packs (Classic 21 ↔ Thinking Monkey 17)">
               <option value="classic">Classic · 21</option>
               <option value="thinking_monkey">Monkey · 17</option>
             </select>
           </div>
+          <select class="zine-select" id="langSelect" aria-label="Language" title="Language">
+            <option value="vi" lang="vi">Tiếng Việt</option>
+            <option value="en" lang="en">English</option>
+          </select>
         </div>
 
         <div class="bar-group bar-hw-group">
           <!-- Camera Source Picker (Local + Mode A URL + Mode B Phone QR + Mode C Android USB Linux) -->
           <div class="cam-control" id="camControl">
-          <button type="button" class="zine-btn zine-btn-cam" id="btnCamSource" aria-expanded="false" aria-haspopup="dialog" title="Chọn camera máy tính hoặc điện thoại">
+          <button type="button" class="zine-btn zine-btn-cam" id="btnCamSource" aria-expanded="false" aria-haspopup="dialog" title="Choose a computer or phone camera">
             <span id="camSourceLabel">Cam 0</span> <span class="caret" aria-hidden="true">▾</span>
           </button>
 
-          <div class="cam-popover hidden" id="camPopover" role="dialog" aria-label="Chọn nguồn camera">
+          <div class="cam-popover hidden" id="camPopover" role="dialog" aria-label="Choose a camera source">
             <div class="cam-pop-head">
-              <span class="res-pop-title">Nguồn Camera</span>
-              <button type="button" class="zine-btn zine-btn-sm" id="btnRefreshCams">Làm mới</button>
+              <span class="res-pop-title" data-i18n>Camera source</span>
+              <button type="button" class="zine-btn zine-btn-sm" id="btnRefreshCams" data-i18n>Refresh</button>
             </div>
 
             <div class="cam-tabs" role="tablist">
-              <button type="button" class="cam-tab active" data-cam-tab="local">Máy tính</button>
-              <button type="button" class="cam-tab" data-cam-tab="phone">ĐT · QR Web</button>
+              <button type="button" class="cam-tab active" data-cam-tab="local" data-i18n>Computer</button>
+              <button type="button" class="cam-tab" data-cam-tab="phone" data-i18n>Phone · Web QR</button>
               <button type="button" class="cam-tab" data-cam-tab="urlusb">URL &amp; USB</button>
             </div>
 
             <!-- Tab 1: Local Cameras -->
             <div class="cam-pane" data-cam-pane="local">
               <div class="cam-list" id="localCamList"></div>
-              <div class="res-pop-hint">Tự lọc webcam thật (gồm webcam USB, OBS, DroidCam, Continuity Cam, Android USB).</div>
+              <div class="res-pop-hint" data-i18n>Automatically lists available webcams, including USB, OBS, DroidCam, Continuity Camera and Android USB.</div>
             </div>
 
             <!-- Tab 2: Mode B — Phone Browser Camera (/phone + QR + Local HTTPS) -->
             <div class="cam-pane hidden" data-cam-pane="phone">
               <div class="phone-qr-wrap">
-                <div class="qr-box" id="phoneQrBox">Đang tạo mã QR...</div>
+                <div class="qr-box" id="phoneQrBox" data-i18n>Generating QR code...</div>
                 <div class="phone-meta">
-                  <span class="phone-badge" id="phoneConnBadge">Chờ điện thoại</span>
+                  <span class="phone-badge" id="phoneConnBadge" data-i18n>Waiting for phone</span>
                   <div class="phone-url" id="phoneUrlText">—</div>
                   <div class="res-pop-hint">
-                    Quét QR bằng iPhone / Android (cùng Wi-Fi, tắt VPN/WARP). Nếu báo chứng chỉ tự ký, bấm <strong>Nâng cao → Tiếp tục</strong> 1 lần.
+                    <span data-i18n>Scan with an iPhone or Android on the same Wi-Fi with VPN/WARP off. For the local certificate, choose</span> <strong data-i18n>Advanced → Proceed</strong>.
                   </div>
                 </div>
               </div>
               <div class="res-pop-actions">
-                <button type="button" class="zine-btn zine-btn-lemon zine-btn-sm" id="btnUsePhoneWeb">Dùng Camera Điện Thoại</button>
-                <button type="button" class="zine-btn zine-btn-sm" id="btnStopPhoneSrv">Tắt cổng ĐT</button>
+                <button type="button" class="zine-btn zine-btn-lemon zine-btn-sm" id="btnUsePhoneWeb" data-i18n>Use phone camera</button>
+                <button type="button" class="zine-btn zine-btn-sm" id="btnStopPhoneSrv" data-i18n>Stop phone server</button>
               </div>
             </div>
 
             <!-- Tab 3: Mode A (IP/RTSP URL) + Mode C (Android USB Linux scrcpy) -->
             <div class="cam-pane hidden" data-cam-pane="urlusb">
               <div class="sub-block">
-                <div class="sub-title">Cách A · Dán URL Camera ĐT (IP Webcam / DroidCam / RTSP)</div>
+                <div class="sub-title" data-i18n>Option A · Paste a camera URL (IP Webcam / DroidCam / RTSP)</div>
                 <div class="url-row">
                   <input type="url" id="camUrlInput" placeholder="http://192.168.1.x:8080/video" />
-                  <button type="button" class="zine-btn zine-btn-lemon zine-btn-sm" id="btnConnectUrl">Nối</button>
+                  <button type="button" class="zine-btn zine-btn-lemon zine-btn-sm" id="btnConnectUrl" data-i18n>Connect</button>
                 </div>
               </div>
 
               <div class="sub-block">
-                <div class="sub-title">Cách C · USB Android 12+ → Linux (scrcpy)</div>
+                <div class="sub-title" data-i18n>Option C · Android 12+ to Linux over USB (scrcpy)</div>
                 <div class="usb-chips" id="usbStatusChips"></div>
                 <div class="usb-install-msg hidden" id="usbInstallMsg"></div>
                 <div class="usb-hints" id="usbHints"></div>
                 <div class="res-pop-actions usb-actions">
-                  <select class="zine-select zine-select-sm" id="usbFacingSel" aria-label="Ống kính Android">
-                    <option value="front">Cam trước</option>
-                    <option value="back">Cam sau</option>
+                  <select class="zine-select zine-select-sm" id="usbFacingSel" aria-label="Android lens">
+                    <option value="front" data-i18n>Front camera</option>
+                    <option value="back" data-i18n>Rear camera</option>
                   </select>
-                  <button type="button" class="zine-btn zine-btn-cobalt zine-btn-sm hidden" id="btnInstallAndroidUsb">Cài gói tự động</button>
-                  <button type="button" class="zine-btn zine-btn-lemon zine-btn-sm" id="btnStartAndroidUsb">Bật USB Cam</button>
-                  <button type="button" class="zine-btn zine-btn-sm hidden" id="btnStopAndroidUsb">Dừng</button>
+                  <button type="button" class="zine-btn zine-btn-cobalt zine-btn-sm hidden" id="btnInstallAndroidUsb" data-i18n>Install packages automatically</button>
+                  <button type="button" class="zine-btn zine-btn-lemon zine-btn-sm" id="btnStartAndroidUsb" data-i18n>Start USB camera</button>
+                  <button type="button" class="zine-btn zine-btn-sm hidden" id="btnStopAndroidUsb" data-i18n>Stop</button>
                 </div>
               </div>
             </div>
@@ -121,33 +126,33 @@
 
         <!-- Live Camera Resolution Selector + Custom WxH Popover -->
         <div class="res-control" id="resControl">
-          <label class="sr-only" for="resSelect">Độ phân giải camera</label>
-          <select class="zine-select" id="resSelect" title="Chọn độ phân giải camera">
+          <label class="sr-only" for="resSelect" data-i18n>Camera resolution</label>
+          <select class="zine-select" id="resSelect" title="Choose a camera resolution">
             <option value="640x360">640×360 (360p)</option>
             <option value="640x480">640×480 (480p)</option>
             <option value="960x540">960×540 (540p)</option>
             <option value="1280x720" selected>1280×720 (HD)</option>
             <option value="1920x1080">1920×1080 (Full HD)</option>
-            <option value="custom">Tùy chỉnh...</option>
+            <option value="custom" data-i18n>Custom...</option>
           </select>
 
-          <div class="res-popover hidden" id="resPopover" role="dialog" aria-label="Tùy chỉnh độ phân giải camera">
-            <div class="res-pop-title">Độ phân giải tùy chỉnh</div>
+          <div class="res-popover hidden" id="resPopover" role="dialog" aria-label="Customize camera resolution">
+            <div class="res-pop-title" data-i18n>Custom resolution</div>
             <div class="res-pop-inputs">
               <label class="res-field">
-                <span>Rộng</span>
+                <span data-i18n>Width</span>
                 <input type="number" id="resWidthInput" min="160" max="3840" step="10" value="1280" />
               </label>
               <span class="res-times" aria-hidden="true">×</span>
               <label class="res-field">
-                <span>Cao</span>
+                <span data-i18n>Height</span>
                 <input type="number" id="resHeightInput" min="120" max="2160" step="10" value="720" />
               </label>
             </div>
-            <div class="res-pop-hint">Camera sẽ tự khớp mức gần nhất mà phần cứng hỗ trợ.</div>
+            <div class="res-pop-hint" data-i18n>The camera will use the closest supported resolution.</div>
             <div class="res-pop-actions">
-              <button type="button" class="zine-btn zine-btn-lemon zine-btn-sm" id="btnApplyCustomRes">Áp dụng</button>
-              <button type="button" class="zine-btn zine-btn-sm" id="btnCloseCustomRes">Đóng</button>
+              <button type="button" class="zine-btn zine-btn-lemon zine-btn-sm" id="btnApplyCustomRes" data-i18n>Apply</button>
+              <button type="button" class="zine-btn zine-btn-sm" id="btnCloseCustomRes" data-i18n>Close</button>
             </div>
           </div>
         </div>
@@ -159,27 +164,27 @@
       <div class="bar-row bar-row-controls">
         <div class="bar-group bar-switches-group">
           <!-- Layout Switcher -->
-          <div class="stamp-group" role="group" aria-label="Bố cục hiển thị">
-            <button class="stamp-tab active" data-mode-btn="split">Chia đôi</button>
-            <button class="stamp-tab" data-mode-btn="overlay">Góc màn hình</button>
-            <button class="stamp-tab" data-mode-btn="takeover">Toàn màn hình</button>
+          <div class="stamp-group" role="group" aria-label="Display layout">
+            <button class="stamp-tab active" data-mode-btn="split" data-i18n>Split</button>
+            <button class="stamp-tab" data-mode-btn="overlay" data-i18n>Picture-in-picture</button>
+            <button class="stamp-tab" data-mode-btn="takeover" data-i18n>Full screen</button>
           </div>
 
           <!-- Detection Engine Switcher -->
-          <div class="stamp-group" role="group" aria-label="Bộ nhận diện">
-            <button class="stamp-tab active" data-engine-btn="hybrid">Kết hợp</button>
-            <button class="stamp-tab" data-engine-btn="personal">Cá nhân</button>
-            <button class="stamp-tab" data-engine-btn="auto">Tự động</button>
+          <div class="stamp-group" role="group" aria-label="Engine">
+            <button class="stamp-tab active" data-engine-btn="hybrid" data-i18n>Hybrid</button>
+            <button class="stamp-tab" data-engine-btn="personal" data-i18n>Personal</button>
+            <button class="stamp-tab" data-engine-btn="auto" data-i18n>Automatic</button>
           </div>
         </div>
 
         <!-- Action Stamps -->
         <div class="bar-group action-group">
-          <button class="zine-btn zine-btn-rec hidden" id="btnTopExitPreview" title="Thoát chế độ xem thử (ESC)">Tắt xem thử</button>
-          <button class="zine-btn active" id="btnFaceExpr" aria-pressed="true" title="Bật/tắt 6 meme biểu cảm khuôn mặt (EmotiEffLib + LibreFace AU)">Biểu cảm mặt</button>
-          <button class="zine-btn" id="btnDebug" aria-pressed="false">Khung xương</button>
-          <button class="zine-btn" id="btnCalib">Hiệu chuẩn 2s</button>
-          <button class="zine-btn" id="btnSnap">Chụp ảnh</button>
+          <button class="zine-btn zine-btn-rec hidden" id="btnTopExitPreview" title="Exit preview (Esc)" data-i18n>Exit preview</button>
+          <button class="zine-btn active" id="btnFaceExpr" aria-pressed="true" title="Toggle facial expressions (EmotiEffLib + LibreFace AU)" data-i18n>Expressions</button>
+          <button class="zine-btn" id="btnDebug" aria-pressed="false" data-i18n>Skeleton</button>
+          <button class="zine-btn" id="btnCalib" data-i18n>Calibrate 2s</button>
+          <button class="zine-btn" id="btnSnap" data-i18n>Take photo</button>
         </div>
       </div>
     </header>
@@ -190,36 +195,36 @@
       <section class="booth-panel" id="camCard">
         <div class="booth-head">
           <div class="booth-head-left">
-            <span class="live-stamp">Trực tiếp</span>
+            <span class="live-stamp" data-i18n>Live</span>
             <span class="mono-inline" id="camResLabel">1280×720</span>
           </div>
-          <span class="tally-stamp" id="vfTallyTag">Chờ tư thế</span>
+          <span class="tally-stamp" id="vfTallyTag" data-i18n>Waiting for a pose</span>
         </div>
 
         <div class="booth-frame">
-          <img id="camStream" src="/cam.mjpg" alt="Hình ảnh trực tiếp từ webcam" />
+          <img id="camStream" src="/cam.mjpg" alt="Live webcam feed" />
 
-          <!-- Debug Telemetry Strip (visible only when Khung xương is ON) -->
+          <!-- Debug Telemetry Strip (visible only when debug mode is on) -->
           <div class="booth-telemetry hidden" id="debugChips">
-            <span id="dbgHands">Tay: 0</span>
-            <span id="dbgGesture">Cử chỉ: —</span>
-            <span id="dbgEmotion">Cảm xúc: —</span>
+            <span id="dbgHands" data-i18n>Hands: 0</span>
+            <span id="dbgGesture" data-i18n>Gesture: —</span>
+            <span id="dbgEmotion" data-i18n>Emotion: —</span>
             <span id="dbgAU">AU: —</span>
-            <span id="dbgCup">Ly: 0</span>
-            <span id="dbgRaw">Thô: —</span>
+            <span id="dbgCup" data-i18n>Cups: 0</span>
+            <span id="dbgRaw" data-i18n>Raw: —</span>
           </div>
 
           <!-- First-Run Calibration Prompt (anchored at bottom of .booth-frame, clear of face center) -->
-          <div class="calib-prompt hidden" id="calibPrompt" role="region" aria-label="Gợi ý hiệu chuẩn lần đầu">
+          <div class="calib-prompt hidden" id="calibPrompt" role="region" aria-label="First-time calibration tip">
             <div class="calib-prompt-copy">
-              <div class="calib-prompt-title">Lần đầu sử dụng?</div>
-              <p class="calib-prompt-desc">
-                Ngồi tự nhiên, không giơ tay rồi hiệu chuẩn 2 giây để máy ghi nhớ khuôn mặt bạn và hạn chế báo nhầm biểu cảm.
+              <div class="calib-prompt-title" data-i18n>First time here?</div>
+              <p class="calib-prompt-desc" data-i18n>
+                Sit naturally with your hands down. Calibrate for 2 seconds to help the model recognize your resting face and reduce false matches.
               </p>
             </div>
             <div class="calib-prompt-actions">
-              <button type="button" class="zine-btn zine-btn-lemon zine-btn-sm" id="btnCalibPromptNow">Hiệu chuẩn ngay (2s)</button>
-              <button type="button" class="zine-btn zine-btn-sm" id="btnCalibPromptLater">Để sau</button>
+              <button type="button" class="zine-btn zine-btn-lemon zine-btn-sm" id="btnCalibPromptNow" data-i18n>Calibrate now (2s)</button>
+              <button type="button" class="zine-btn zine-btn-sm" id="btnCalibPromptLater" data-i18n>Later</button>
             </div>
           </div>
 
@@ -227,10 +232,10 @@
           <div class="job-sheet hidden" id="jobOverlay" role="status" aria-live="polite">
             <div class="job-head">
               <span class="job-dot" id="jobLed"></span>
-              <span class="job-badge" id="jobBadge">Chuẩn bị</span>
+              <span class="job-badge" id="jobBadge" data-i18n>Get ready</span>
             </div>
-            <div class="job-title" id="jobTitle">Đang ghi mẫu...</div>
-            <div class="job-sub" id="jobSub">Giữ đúng tư thế trước camera</div>
+            <div class="job-title" id="jobTitle" data-i18n>Recording...</div>
+            <div class="job-sub" id="jobSub" data-i18n>Hold your pose in front of the camera</div>
             <div class="meter-track"><div class="meter-fill" id="jobFill"></div></div>
           </div>
         </div>
@@ -238,9 +243,9 @@
         <div class="booth-foot">
           <div class="booth-status-row">
             <span class="status-dot" id="statusDot"></span>
-            <span class="booth-status-text" id="statusText">Đang kết nối camera...</span>
+            <span class="booth-status-text" id="statusText" data-i18n>Connecting to camera...</span>
           </div>
-          <div class="hold-meter" aria-label="Tiến độ khóa tư thế">
+          <div class="hold-meter" aria-label="Pose lock progress">
             <div class="hold-meter-fill" id="holdFill"></div>
           </div>
         </div>
@@ -250,56 +255,49 @@
       <aside class="print-deck is-idle" id="memeCard">
         <div class="print-head">
           <div class="print-head-left">
-            <span class="print-source" id="memeSourceBadge">Sẵn sàng</span>
+            <span class="print-source" id="memeSourceBadge" data-i18n>Ready</span>
             <span class="mono-stamp" id="memeConfTag"></span>
           </div>
-          <button class="zine-btn zine-btn-rec zine-btn-sm hidden" id="btnExitPreview" title="Thoát xem thử (ESC)">Tắt xem thử</button>
+          <button class="zine-btn zine-btn-rec zine-btn-sm hidden" id="btnExitPreview" title="Exit preview (Esc)" data-i18n>Exit preview</button>
         </div>
 
         <div class="print-well">
-          <img id="memeImg" class="print-img hidden" alt="Ảnh meme đã in" />
+          <img id="memeImg" class="print-img hidden" alt="Printed meme" />
 
           <div class="print-idle" id="memeIdle">
-            <div class="idle-stamp">Ảnh lấy liền</div>
-            <div class="idle-title">Chưa in meme</div>
-            <p class="idle-desc">
-              Giơ tay, tạo dáng, cầm ly hoặc làm biểu cảm khuôn mặt (giữ yên 0,3 giây) để in ngay tấm meme.
+            <div class="idle-stamp" data-i18n>Instant print</div>
+            <div class="idle-title" data-i18n>No meme yet</div>
+            <p class="idle-desc" data-i18n>
+              Raise a hand, strike a pose, hold up a cup or make a face. Hold still for 0.3 seconds to print a meme.
             </p>
             <div class="idle-cues">
-              <div class="cue-row"><strong>Absolute Cinema</strong><span>Giơ 2 tay cao ngang vai</span></div>
-              <div class="cue-row"><strong>The Rock Eyebrow</strong><span>Nhướn 1 bên lông mày</span></div>
-              <div class="cue-row"><strong>Hide the Pain Harold</strong><span>Cầm ly nước lên trước cam</span></div>
+              <div class="cue-row"><strong>Absolute Cinema</strong><span data-i18n>Raise both hands to shoulder height</span></div>
+              <div class="cue-row"><strong>The Rock Eyebrow</strong><span data-i18n>Raise one eyebrow</span></div>
+              <div class="cue-row"><strong>Hide the Pain Harold</strong><span data-i18n>Hold up a cup</span></div>
             </div>
           </div>
         </div>
 
         <div class="print-caption">
           <div class="print-title-row">
-            <h2 class="print-title" id="memeTitle">Chờ tạo dáng</h2>
+            <h2 class="print-title" id="memeTitle" data-i18n>Strike a pose</h2>
             <span class="print-cat hidden" id="memeCategory"></span>
           </div>
-          <p class="print-pose" id="memePoseDesc">
-            Hỗ trợ 15 tư thế tay/cơ thể/cầm ly + 6 biểu cảm mặt (EmotiEffLib + LibreFace AU, tự khóa khi đang nói chuyện).
+          <p class="print-pose" id="memePoseDesc" data-i18n>
+            Try 15 hand, body and cup poses or 6 facial expressions. Facial detection pauses while you speak.
           </p>
         </div>
       </aside>
     </main>
 
     <!-- Bottom: Multi-Pack Zine Index -->
-    <section class="index-section" id="indexSection" aria-label="Danh mục 21 tư thế và biểu cảm">
+    <section class="index-section" id="indexSection" aria-label="21 poses and expressions">
       <div class="index-head">
         <div>
-          <h2 class="index-title" id="indexTitle">Danh mục 21 tư thế &amp; biểu cảm</h2>
-          <p class="index-sub">Bấm <strong>Dạy 2 giây</strong> trên bất kỳ thẻ nào để máy học đúng dáng tay hoặc biểu cảm mặt của riêng bạn (512-dim AU Embedding).</p>
+          <h2 class="index-title" id="indexTitle" data-i18n>21 poses and expressions</h2>
+          <p class="index-sub"><span data-i18n>Click</span> <strong data-i18n>Teach 2s</strong> <span data-i18n>on a card to teach the model your own pose or expression (512-dimensional AU embedding).</span></p>
         </div>
-        <div class="filter-bar" id="filterChips" role="tablist" aria-label="Lọc nhóm tư thế">
-          <button class="filter-tab active" data-filter="all" id="filterAllBtn">Tất cả (21)</button>
-          <button class="filter-tab" data-filter="Biểu Cảm Mặt">Biểu cảm mặt</button>
-          <button class="filter-tab" data-filter="Cử Chỉ 1 Tay">1 tay</button>
-          <button class="filter-tab" data-filter="1 Tay + Mặt">Tay + mặt</button>
-          <button class="filter-tab" data-filter="2 Tay">2 tay</button>
-          <button class="filter-tab" data-filter="other">Toàn thân &amp; ly</button>
-          <button class="filter-tab" data-filter="trained">Đã dạy</button>
+        <div class="filter-bar" id="filterChips" role="tablist" aria-label="Filter poses">
         </div>
       </div>
 

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
+from meme_filter.i18n import get_language, tr
 from meme_filter.packs import classic as classic_pack
 from meme_filter.packs import thinking_monkey as monkey_pack
 
@@ -89,12 +90,22 @@ def load_pack(pack_id: str = DEFAULT_PACK_ID, base_dir: Path | str | None = None
     data = json.loads(manifest_path.read_text(encoding="utf-8"))
     mod = _PACK_MODULES[pid]
     memes = [m for m in data.get("memes", []) if isinstance(m, dict) and "id" in m]
+    for item in [*memes, data.get("idle")]:
+        if not item:
+            continue
+        # Filtering and phone captions need stable keys across language changes.
+        item["category_id"] = item["category"]
+        item["name_en"] = item["name"]
+        for field in ("name", "category", "rank"):
+            if field in item:
+                item[field] = tr(item[field])
+        item["pose"] = item.get(f"pose_{get_language()}") or item.get("pose_en") or item.get("pose_vi", "")
     return PackSpec(
         id=pid,
-        name=str(data.get("name", pid)),
+        name=tr(data.get("name", pid)),
         short_name=str(data.get("short_name", pid)),
         brand_name=str(data.get("brand_name", "Meme Booth")),
-        description=str(data.get("description", "")),
+        description=tr(data.get("description", "")),
         uses_phone=bool(data.get("uses_phone", False)),
         idle=data.get("idle"),
         memes=memes,

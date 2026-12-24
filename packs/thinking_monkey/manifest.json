@@ -3,13 +3,14 @@
   "name": "Thinking Monkey (17+1)",
   "short_name": "Monkey · 17",
   "brand_name": "Monkey Booth",
-  "description": "17 biến thể Thinking Monkey Gibraltar (tay, cầm ly/ĐT & 7 biểu cảm mặt) + Staring Monkey mặc định",
+  "description": "17 Thinking Monkey poses and expressions plus Staring Monkey when idle",
   "uses_phone": true,
   "idle": {
     "id": "monkey_staring",
     "name": "Staring Monkey",
-    "category": "Mặc Định",
+    "category": "Default",
     "pose_vi": "Tạo dáng tay, cầm ly/điện thoại hoặc làm biểu cảm khuôn mặt để kích hoạt 17 biến thể Thinking Monkey!",
+    "pose_en": "Make a gesture, hold up a cup or phone, or try a facial expression to trigger one of 17 Thinking Monkey variations.",
     "file": "packs/thinking_monkey/assets/monkey_staring.jpg",
     "width": 729,
     "height": 768
@@ -17,10 +18,11 @@
   "memes": [
     {
       "id": "monkey_holding_cup",
-      "name": "Coffee Monkey (Cầm Ly)",
-      "category": "Vật Thể (YOLO)",
-      "rank": "Meme kinh điển (Hide the Pain)",
+      "name": "Coffee Monkey (Holding a Cup)",
+      "category": "Objects (YOLO)",
+      "rank": "Classic meme (Hide the Pain)",
       "pose_vi": "Cầm ly / cốc nước giơ lên trước camera (YOLO bắt ly đang cầm)",
+      "pose_en": "Hold a cup or glass up to the camera so YOLO can see it in your hand.",
       "cv_signals": [
         "holding_cup"
       ],
@@ -30,10 +32,11 @@
     },
     {
       "id": "monkey_holding_phone",
-      "name": "Phone Monkey (Cầm ĐT)",
-      "category": "Vật Thể (YOLO)",
-      "rank": "Biến thể viral (SigStick)",
+      "name": "Phone Monkey (Holding a Phone)",
+      "category": "Objects (YOLO)",
+      "rank": "Viral variant (SigStick)",
       "pose_vi": "Cầm điện thoại giơ lên trước camera (YOLO bắt điện thoại đang cầm)",
+      "pose_en": "Hold a phone up to the camera so YOLO can see it in your hand.",
       "cv_signals": [
         "holding_phone"
       ],
@@ -44,9 +47,10 @@
     {
       "id": "monkey_absolute_cinema",
       "name": "Absolute Cinema Monkey",
-      "category": "2 Tay",
-      "rank": "Meme kinh điển (Absolute Cinema)",
+      "category": "Two hands",
+      "rank": "Classic meme (Absolute Cinema)",
       "pose_vi": "Giơ 2 tay cao ngang vai/đầu, dang rộng, xòe lòng bàn tay",
+      "pose_en": "Raise both hands to shoulder or head height, spread them apart and open your palms.",
       "cv_signals": [
         "hands_both_raised",
         "open_palms"
@@ -58,9 +62,10 @@
     {
       "id": "monkey_shy_polite",
       "name": "Shy / Polite Monkey",
-      "category": "2 Tay",
-      "rank": "Biến thể gốc (ghép nền Gibraltar)",
+      "category": "Two hands",
+      "rank": "Original edit (Gibraltar background)",
       "pose_vi": "Chắp / đan 2 bàn tay sát vào nhau trước ngực kiểu ngại ngùng lễ phép",
+      "pose_en": "Clasp your hands or interlace your fingers in front of your chest.",
       "cv_signals": [
         "hands_clasped_together"
       ],
@@ -70,10 +75,11 @@
     },
     {
       "id": "monkey_thinking",
-      "name": "Thinking Monkey (Gốc)",
-      "category": "1 Tay + Mặt",
-      "rank": "Ảnh gốc Gibraltar 2011",
+      "name": "Thinking Monkey (Original)",
+      "category": "Hand + face",
+      "rank": "Original photo, Gibraltar 2011",
       "pose_vi": "Đặt ngón trỏ nghiêng/ngang chạm khóe miệng hoặc cằm suy tư",
+      "pose_en": "Rest your index finger at an angle against the corner of your mouth or your chin.",
       "cv_signals": [
         "index_finger_near_mouth"
       ],
@@ -83,10 +89,11 @@
     },
     {
       "id": "monkey_shushing",
-      "name": "Shushing Monkey (Suỵt)",
-      "category": "1 Tay + Mặt",
-      "rank": "Meme kinh điển (Shushing)",
+      "name": "Shushing Monkey",
+      "category": "Hand + face",
+      "rank": "Classic meme (Shushing)",
       "pose_vi": "Đặt 1 ngón trỏ dựng thẳng đứng ngay giữa môi (suỵt)",
+      "pose_en": "Hold your index finger vertically against the center of your lips.",
       "cv_signals": [
         "shush_finger_on_lips"
       ],
@@ -97,9 +104,10 @@
     {
       "id": "monkey_idea",
       "name": "Idea / Eureka Monkey",
-      "category": "Cử Chỉ 1 Tay",
-      "rank": "Biến thể gốc viral",
+      "category": "One hand",
+      "rank": "Viral original",
       "pose_vi": "Giơ 1 ngón trỏ chỉ thẳng lên trời (xa mặt — có ý tưởng!)",
+      "pose_en": "Point one index finger straight up, away from your face.",
       "cv_signals": [
         "index_pointing_up"
       ],
@@ -110,9 +118,10 @@
     {
       "id": "monkey_thumbs_up",
       "name": "Thumbs Up Monkey",
-      "category": "Cử Chỉ 1 Tay",
-      "rank": "Biến thể gốc viral",
+      "category": "One hand",
+      "rank": "Viral original",
       "pose_vi": "Giơ ngón cái hướng thẳng lên (Thumbs Up)",
+      "pose_en": "Point your thumb straight up.",
       "cv_signals": [
         "thumbs_up"
       ],
@@ -123,9 +132,10 @@
     {
       "id": "monkey_peace_out",
       "name": "Peace Out Monkey",
-      "category": "Cử Chỉ 1 Tay",
-      "rank": "Meme kinh điển (Peace Out)",
+      "category": "One hand",
+      "rank": "Classic meme (Peace Out)",
       "pose_vi": "Giơ 2 ngón trỏ + giữa chữ V (Peace Sign)",
+      "pose_en": "Make a V with your index and middle fingers.",
       "cv_signals": [
         "peace_sign"
       ],
@@ -136,9 +146,10 @@
     {
       "id": "monkey_middle_finger",
       "name": "Middle Finger Monkey",
-      "category": "Cử Chỉ 1 Tay",
-      "rank": "Biến thể gốc viral",
+      "category": "One hand",
+      "rank": "Viral original",
       "pose_vi": "Giơ ngón giữa hướng thẳng lên (1 hoặc 2 tay)",
+      "pose_en": "Raise your middle finger on one or both hands.",
       "cv_signals": [
         "middle_finger_up"
       ],
@@ -149,9 +160,10 @@
     {
       "id": "monkey_angry",
       "name": "Angry Monkey",
-      "category": "Biểu Cảm Mặt",
-      "rank": "Biến thể gốc (ghép nền Gibraltar)",
+      "category": "Facial expression",
+      "rank": "Original edit (Gibraltar background)",
       "pose_vi": "Cau mày giận dữ + mím môi (AU4/Anger) HOẶC khoanh 2 tay trước ngực",
+      "pose_en": "Frown and press your lips together (AU4/anger), or cross your arms over your chest.",
       "cv_signals": [
         "emotion_anger",
         "libreface_au4",
@@ -164,9 +176,10 @@
     {
       "id": "monkey_shocked",
       "name": "Shocked Monkey",
-      "category": "Biểu Cảm Mặt",
-      "rank": "Biến thể gốc viral",
+      "category": "Facial expression",
+      "rank": "Viral original",
       "pose_vi": "Há miệng chữ O giữ yên + trợn mắt & nhướn mày (Surprise + AU5/AU26)",
+      "pose_en": "Hold your mouth in an O, widen your eyes and raise your eyebrows (AU5/AU26).",
       "cv_signals": [
         "emotion_surprise",
         "libreface_au5_au26"
@@ -178,9 +191,10 @@
     {
       "id": "monkey_winking",
       "name": "Winking / Flirty Monkey",
-      "category": "Biểu Cảm Mặt",
-      "rank": "Biến thể gốc viral",
+      "category": "Facial expression",
+      "rank": "Viral original",
       "pose_vi": "Nháy tịt 1 bên mắt (mắt kia mở bình thường) + cười mỉm tự tin",
+      "pose_en": "Close one eye tightly, keep the other open and give a confident smile.",
       "cv_signals": [
         "asymmetric_eye_wink"
       ],
@@ -191,9 +205,10 @@
     {
       "id": "monkey_demonic",
       "name": "Demonic / Red Void Monkey",
-      "category": "Biểu Cảm Mặt",
-      "rank": "Biến thể gốc viral",
+      "category": "Facial expression",
+      "rank": "Viral original",
       "pose_vi": "Ghé sát mặt vào gần camera + trợn mắt / nhướn mày nhìn thẳng",
+      "pose_en": "Lean close to the camera, widen your eyes or raise your eyebrows and look straight ahead.",
       "cv_signals": [
         "close_face_zoom",
         "wide_eyes_brow_raise"
@@ -205,9 +220,10 @@
     {
       "id": "monkey_tongue_out",
       "name": "Freaky / Tongue Out Monkey",
-      "category": "Biểu Cảm Mặt",
-      "rank": "Biến thể viral (Freaky)",
+      "category": "Facial expression",
+      "rank": "Viral variant (Freaky)",
       "pose_vi": "Lè lưỡi dài ra trước camera (MediaPipe tongueOut)",
+      "pose_en": "Stick your tongue out toward the camera.",
       "cv_signals": [
         "tongue_out"
       ],
@@ -218,9 +234,10 @@
     {
       "id": "monkey_side_eye",
       "name": "Side-Eye Monkey",
-      "category": "Biểu Cảm Mặt",
-      "rank": "Meme kinh điển (Side Eye)",
+      "category": "Facial expression",
+      "rank": "Classic meme (Side Eye)",
       "pose_vi": "Giữ đầu thẳng nhưng liếc tròng mắt mạnh sang trái hoặc phải",
+      "pose_en": "Keep your head straight and look as far left or right as you can.",
       "cv_signals": [
         "extreme_side_eye_gaze"
       ],
@@ -231,9 +248,10 @@
     {
       "id": "monkey_speed_laugh",
       "name": "Trying Not to Laugh Monkey",
-      "category": "Biểu Cảm Mặt",
-      "rank": "Meme kinh điển (IShowSpeed)",
+      "category": "Facial expression",
+      "rank": "Classic meme (IShowSpeed)",
       "pose_vi": "Nhắm tịt / nheo chặt 2 mắt + bậm chặt môi nhịn cười (AU6/AU7 + AU23/AU24)",
+      "pose_en": "Squint or close both eyes tightly and press your lips together to hold back a laugh (AU6/AU7 + AU23/AU24).",
       "cv_signals": [
         "eyes_squint_shut",
         "libreface_au23_au24"

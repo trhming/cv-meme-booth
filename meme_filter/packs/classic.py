@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
+from meme_filter.i18n import tr
 from meme_filter.hand_gesture_ml import (
     HAGRID_FIST_CLASSES,
     HAGRID_HOLY_CLASSES,
@@ -154,7 +155,7 @@ def classify_classic(
     if cups and cup_held:
         best_cup = max(cups, key=lambda c: c.score)
         conf = min(0.99, 0.76 + best_cup.score * 0.22)
-        why = f"YOLO bắt ly đang cầm ({best_cup.label} {best_cup.score:.0%})"
+        why = tr("YOLO detected a cup in hand ({} {:.0%})", best_cup.label, best_cup.score)
         add("hide_the_pain_harold", conf, why)
         return "hide_the_pain_harold", conf, why, candidates
 
@@ -163,7 +164,7 @@ def classify_classic(
     # =========================================================================
     if signals.six_seven_score >= 0.66:
         conf = min(0.98, 0.76 + signals.six_seven_score * 0.22)
-        why = f"2 tay nhấp lên xuống 6-7 ({signals.six_seven_score:.0%})"
+        why = tr("Alternating 6-7 hand motion ({:.0%})", signals.six_seven_score)
         add("six_seven_kid", conf, why)
         return "six_seven_kid", conf, why, candidates
 
@@ -251,8 +252,8 @@ def classify_classic(
 
     if hands_near_head:
         conf = min(0.98, 0.86 + max(jaw_open, mouth_funnel) * 0.12)
-        extra = f" + há miệng ({jaw_open:.2f})" if jaw_open >= 0.25 else ""
-        add("shocked_black_guy", conf, f"2 tay ôm sát 2 bên đầu{extra}")
+        extra = tr(" + mouth open ({:.2f})", jaw_open) if jaw_open >= 0.25 else ""
+        add("shocked_black_guy", conf, tr("Hands on both sides of head{}", extra))
 
     cinema_hit = False
     if len(hands) >= 2:
@@ -272,7 +273,7 @@ def classify_classic(
         if both_high and both_open and sep_x > min_sep and not_hugging_head:
             cinema_hit = True
             conf = min(0.98, 0.86 + min(sep_x, 0.6) * 0.18)
-            add("absolute_cinema", conf, f"2 tay giơ cao dang rộng (sep={sep_x:.2f})")
+            add("absolute_cinema", conf, tr("Both hands raised and spread apart (sep={:.2f})", sep_x))
 
     if not cinema_hit and pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:
         ls, rs = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
@@ -282,7 +283,7 @@ def classify_classic(
             wrist_sep = abs(lw[0] - rw[0])
             wrists_high = lw[1] < ls[1] + 0.02 and rw[1] < rs[1] + 0.02
             if wrists_high and wrist_sep > shoulder_w * 1.50 and not hands_near_head:
-                add("absolute_cinema", 0.84, "2 tay giơ cao ngang vai (Pose Full)")
+                add("absolute_cinema", 0.84, tr("Both hands at shoulder height (Pose Full)"))
 
     if len(hands) >= 2:
         h0, h1 = hands[0], hands[1]
@@ -296,7 +297,7 @@ def classify_classic(
                 hagrid_group_score(h1.ml_gesture_scores, HAGRID_HOLY_CLASSES),
             )
             tag = f" (HaGRIDv2 holy {p_holy:.0%})" if p_holy >= 0.45 else ""
-            add("trade_offer", max(0.90, p_holy), f"Chắp 2 bàn tay trước ngực{tag}")
+            add("trade_offer", max(0.90, p_holy), tr("Palms together in front of chest{}", tag))
 
     if len(hands) >= 2 and signals.six_seven_score < 0.35:
         h0, h1 = hands[0], hands[1]
@@ -306,7 +307,7 @@ def classify_classic(
         both_lower = h0.palm_center[1] > low_y and h1.palm_center[1] > low_y
         both_open = h0.is_open_palm and h1.is_open_palm
         if both_lower and both_open and sep_x > avg_palm * 1.50:
-            add("khaby_lame", 0.86, "Xòe 2 lòng bàn tay thấp trước ngực")
+            add("khaby_lame", 0.86, tr("Both palms open below chest"))
 
     if pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:
         ls, rs = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
@@ -325,7 +326,7 @@ def classify_classic(
                 if lh[2] > 0.55 and rh[2] > 0.55 and lh[1] < 1.05 and rh[1] < 1.05:
                     hips_ok = (lw[1] <= lh[1] + 0.12) and (rw[1] <= rh[1] + 0.12)
             if wrists_below_shoulders and wrists_below_elbows and elbows_flared and hips_ok and smile_delta < 0.35:
-                add("disappointed_fan", 0.88, "2 tay chống hông (Pose Full)")
+                add("disappointed_fan", 0.88, tr("Hands on hips (Pose Full)"))
 
     if candidates:
         candidates.sort(key=lambda x: x[1], reverse=True)
@@ -363,7 +364,7 @@ def classify_classic(
                 and in_temple_band
             ):
                 conf = min(0.97, 0.85 + max(0.0, (0.36 - d_temple) / 0.36) * 0.12)
-                add("roll_safe", conf, f"Ngón trỏ chạm thái dương (d={d_temple:.2f}fw)")
+                add("roll_safe", conf, tr("Index finger at temple (d={:.2f}fw)", d_temple))
 
             d_mouth_center = d_fw(tip, face.mouth_center)
             d_mouth_corner = min(d_fw(tip, face.mouth_left), d_fw(tip, face.mouth_right))
@@ -384,7 +385,7 @@ def classify_classic(
                 and in_lips_band
             ):
                 m_tag = f", HaGRIDv2 mute {p_mute:.0%}" if p_mute >= 0.45 else ""
-                add("shushing", max(0.92, p_mute), f"Ngón trỏ dựng đứng chạm môi ({h.index_angle_deg:.0f}°{m_tag})")
+                add("shushing", max(0.92, p_mute), tr("Index finger upright against lips ({:.0f}°{})", h.index_angle_deg, m_tag))
             elif (
                 (h.is_index_only or (h.index_extended and not h.pinky_extended and not h.ring_extended))
                 and (not h.is_peace_sign)
@@ -394,7 +395,7 @@ def classify_classic(
                 and in_chin_band
                 and (h.index_angle_deg >= 24.0 or not centered_on_lips or d_chin < d_mouth_center)
             ):
-                add("thinking_monkey", 0.88, f"Ngón trỏ chạm khóe miệng/cằm ({h.index_angle_deg:.0f}°)")
+                add("thinking_monkey", 0.88, tr("Index finger at mouth or chin ({:.0f}°)", h.index_angle_deg))
 
     if candidates:
         candidates.sort(key=lambda x: x[1], reverse=True)
@@ -411,19 +412,19 @@ def classify_classic(
         if h.is_ok_pinch:
             p_ok = hagrid_group_score(h.ml_gesture_scores, HAGRID_OK_CLASSES)
             tag = f"HaGRIDv2 ok {p_ok:.0%}" if p_ok >= 0.45 else f"ratio={h.pinch_ratio:.2f}"
-            add("one_does_not_simply", max(0.91, p_ok), f"Chụm ngón cái + trỏ OK ({tag})")
+            add("one_does_not_simply", max(0.91, p_ok), tr("OK sign with thumb and index finger ({})", tag))
         if h.is_peace_sign:
             ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_VICTORY_CLASSES)
             tag = f"HaGRIDv2 peace {ml_s:.0%}" if ml_s >= 0.45 else "peace"
-            add("peace_out", max(0.90, ml_s), f"Giơ 2 ngón chữ V ({tag})")
+            add("peace_out", max(0.90, ml_s), tr("Peace sign ({})", tag))
         if h.is_thumbs_up:
             ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_THUMBS_UP_CLASSES)
             tag = f"HaGRIDv2 like {ml_s:.0%}" if ml_s >= 0.45 else "like"
-            add("thumbs_up_cat", max(0.92, ml_s), f"Giơ ngón cái ({tag})")
+            add("thumbs_up_cat", max(0.92, ml_s), tr("Thumbs up ({})", tag))
         if h.is_closed_fist and h.palm_center[1] < 0.82:
             ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_FIST_CLASSES)
             tag = f"HaGRIDv2 fist {ml_s:.0%}" if ml_s >= 0.45 else "fist"
-            add("success_kid", max(0.87, ml_s), f"Nắm chặt nắm đấm ({tag})")
+            add("success_kid", max(0.87, ml_s), tr("Closed fist ({})", tag))
         if h.is_index_only:
             away_from_face = (
                 face is None
@@ -433,7 +434,7 @@ def classify_classic(
             if away_from_face:
                 p_pt = hagrid_group_score(h.ml_gesture_scores, HAGRID_POINT_CLASSES)
                 tag = f" (HaGRIDv2 {p_pt:.0%})" if p_pt >= 0.45 else ""
-                add("leo_pointing", max(0.87, p_pt), f"Chỉ ngón trỏ về phía trước{tag}")
+                add("leo_pointing", max(0.87, p_pt), tr("Pointing forward{}", tag))
 
     if candidates:
         candidates.sort(key=lambda x: x[1], reverse=True)
@@ -445,7 +446,7 @@ def classify_classic(
     # =========================================================================
     if face_expressions_enabled and face is not None and len(hands) == 0:
         if signals.is_talking:
-            return None, 0.0, "Đang nói chuyện (tạm khóa meme biểu cảm mặt)...", []
+            return None, 0.0, tr("Speaking (facial expressions paused)..."), []
 
         fx = signals.face_expr
         has_emo = fx is not None and fx.has_emotion
@@ -494,7 +495,7 @@ def classify_classic(
         )
         if close_zoom and megamind_brow and jaw_open < 0.14 and pitch_delta <= 8.0:
             conf = min(0.95, 0.80 + max(0.0, zoom_ratio - 1.25) * 0.25)
-            add("megamind_no_bitches", conf, f"Ghé sát cam ({zoom_ratio:.2f}x) + nhướn mày")
+            add("megamind_no_bitches", conf, tr("Close to camera ({:.2f}x) with raised eyebrows", zoom_ratio))
 
         rock_au_ok = (not has_au) or (
             au1_p >= 0.35 or au2_p >= 0.35 or (au4_p >= 0.50 and au1_p >= 0.20)
@@ -510,7 +511,7 @@ def classify_classic(
         ):
             conf = min(0.96, 0.78 + brow_asym * 0.35 + (0.05 if au1_p >= 0.50 else 0.0))
             au_tag = f"AU1={au1_p:.2f} AU4={au4_p:.2f}" if has_au else f"asym={brow_asym:.2f}"
-            add("the_rock_eyebrow", conf, f"Nhướn 1 bên lông mày ({au_tag})")
+            add("the_rock_eyebrow", conf, tr("One eyebrow raised ({})", au_tag))
 
         eyes_shut_sustain = (blink_l >= 0.56 and blink_r >= 0.56 and signals.eyes_closed_duration >= 0.24)
         eyes_squint_hard = (squint_l >= 0.48 and squint_r >= 0.48 and blink_l >= 0.45 and blink_r >= 0.45)
@@ -524,7 +525,7 @@ def classify_classic(
         if (eyes_shut_sustain or eyes_squint_hard) and lips_suppressed and jaw_open < 0.10 and speed_au_ok and speed_emo_ok:
             conf = min(0.95, 0.80 + (au7_p * 0.10 if has_au else 0.06))
             au_tag = f"AU7={au7_p:.2f} AU6={au6_p:.2f}" if has_au else "squint+pucker"
-            add("speed_trying_not_to_laugh", conf, f"Nhắm/nheo mắt + bậm môi nhịn cười ({au_tag})")
+            add("speed_trying_not_to_laugh", conf, tr("Squinting with lips pressed together ({})", au_tag))
 
         pika_brow = (
             max(brow_in_d, brow_l_d, brow_r_d) >= 0.24
@@ -535,7 +536,7 @@ def classify_classic(
         if jaw_delta >= 0.24 and jaw_open >= 0.26 and pika_brow and pika_emo_ok and pika_au_ok:
             conf = min(0.96, 0.76 + (emo_surp + emo_fear) * 0.16 + min(jaw_open, 0.6) * 0.12)
             tag = f"{fx.top_emotion} {fx.top_emotion_score:.0%}, AU5={au5_i:.1f}" if (has_emo and has_au) else f"jaw={jaw_open:.2f}"
-            add("surprised_pikachu", conf, f"Há miệng chữ O ngạc nhiên ({tag})")
+            add("surprised_pikachu", conf, tr("Surprised O-shaped mouth ({})", tag))
 
         gaze_bs_strong = max(gaze_l_d, gaze_r_d) >= 0.34 and max(eye_look_left, eye_look_right) >= 0.46
         gaze_iris_strong = iris_delta >= 0.23 and max(eye_look_left, eye_look_right) >= 0.30
@@ -547,9 +548,9 @@ def classify_classic(
             and jaw_open < 0.12
             and ((not has_emo) or emo_hap < 0.55)
         ):
-            side = "trái" if (eye_look_left > eye_look_right) else "phải"
+            side = tr("left") if (eye_look_left > eye_look_right) else tr("right")
             conf = min(0.94, 0.78 + max(max(gaze_l_d, gaze_r_d), iris_delta) * 0.25)
-            add("monkey_puppet", conf, f"Liếc mắt mạnh sang {side} (iris={iris_delta:.2f})")
+            add("monkey_puppet", conf, tr("Looking far {} (iris={:.2f})", side, iris_delta))
 
         chill_lips_closed = jaw_open < 0.08 and ((not has_au) or (au25_i < 0.60 and au26_i < 0.50))
         chill_emo_ok = (
@@ -579,11 +580,11 @@ def classify_classic(
         ):
             conf = min(0.92, 0.75 + min(smile_delta, 0.4) * 0.22 + (0.06 if au12_p >= 0.55 else 0.0))
             tag = f"V={valence:+.2f} AU12={au12_p:.2f}" if (has_emo and has_au) else f"smirk={smile_delta:.2f}"
-            add("chill_guy", conf, f"Cười mỉm khép môi bình thản ({tag})")
+            add("chill_guy", conf, tr("Relaxed closed-mouth smile ({})", tag))
 
         if candidates:
             candidates.sort(key=lambda x: x[1], reverse=True)
             top = candidates[0]
             return top[0], top[1], top[2], candidates
 
-    return None, 0.0, "Đang chờ tạo dáng tay / cơ thể / cầm ly / biểu cảm mặt...", []
+    return None, 0.0, tr("Waiting for a gesture, pose, cup or facial expression..."), []

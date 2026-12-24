@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Collection
 
 import numpy as np
 
+from meme_filter.i18n import tr
 from meme_filter.face_expression import AU_INTENSITY_IDS, AU_PRESENCE_IDS, EMOTION_NAMES
 
 if TYPE_CHECKING:
@@ -523,11 +524,11 @@ class PersonalMemeClassifier:
     ) -> tuple[str | None, float, str]:
         """Classify live frame using personal recorded prototypes (+ LibreFace 512-dim AU cosine fusion)."""
         if not self._centroids:
-            return None, 0.0, "Chưa có dữ liệu tự dạy"
+            return None, 0.0, tr("No personal training data")
 
         trained_memes = [k for k in self._centroids if k != NEUTRAL_CLASS]
         if not trained_memes:
-            return None, 0.0, "Chưa dạy meme nào"
+            return None, 0.0, tr("No memes taught yet")
 
         vec = extract_feature_vector(signals, self.baseline)
         if self._dim > 0 and len(vec) != self._dim:
@@ -571,19 +572,19 @@ class PersonalMemeClassifier:
             reverse=True,
         )
         if not meme_scores:
-            return None, 0.0, "Chưa dạy meme phù hợp"
+            return None, 0.0, tr("No matching trained meme")
 
         best_id, best_sim = meme_scores[0]
         second_sim = meme_scores[1][1] if len(meme_scores) > 1 else 0.0
 
         min_sim = 0.62 if best_id in self.face_meme_ids else 0.58
         if best_sim < min_sim:
-            return None, best_sim, f"Personal ML: chưa khớp ({best_id} {best_sim:.0%})"
+            return None, best_sim, tr("Personal ML: no match ({} {:.0%})", best_id, best_sim)
         if neutral_sim > 0.0 and best_sim < neutral_sim + 0.06:
-            return None, best_sim, f"Personal ML: gần trạng thái bình thường ({neutral_sim:.0%})"
+            return None, best_sim, tr("Personal ML: close to neutral ({:.0%})", neutral_sim)
         if second_sim > 0.0 and (best_sim - second_sim) < 0.035:
-            return None, best_sim, f"Personal ML: phân vân {best_id}/{meme_scores[1][0]}"
+            return None, best_sim, tr("Personal ML: ambiguous match {}/{}", best_id, meme_scores[1][0])
 
         conf = min(0.99, best_sim)
         au_note = f" | AU-emb {au_cos_map[best_id]:.0%}" if best_id in au_cos_map else ""
-        return best_id, conf, f"Personal ML khớp {best_id} ({conf:.0%}{au_note})"
+        return best_id, conf, tr("Personal ML matched {} ({:.0%}{})", best_id, conf, au_note)

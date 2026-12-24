@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <!-- Meme Booth — Mobile Phone Camera Streamer (Direction B Zine Photo Booth) -->
-<html lang="vi">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Meme Booth — Camera Điện Thoại</title>
+  <title data-i18n>Meme Booth — Phone camera</title>
   <style>
     :root {
       --paper: #F4EFE2;
@@ -36,6 +36,7 @@
       gap: 12px;
     }
     .top {
+      flex-wrap: wrap;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -151,7 +152,11 @@
 <body>
   <div class="wrap">
     <header class="top">
-      <div class="brand"><span class="dot" id="led"></span>Meme Booth · ĐT</div>
+      <div class="brand"><span class="dot" id="led"></span>Meme Booth</div>
+      <select class="mono" id="langSelect" aria-label="Language" title="Language">
+        <option value="vi" lang="vi">Tiếng Việt</option>
+        <option value="en" lang="en">English</option>
+      </select>
       <span class="mono" id="fpsTag">0 fps</span>
     </header>
 
@@ -162,17 +167,17 @@
       </div>
 
       <div class="controls">
-        <button class="btn btn-start" id="btnToggle">Bật &amp; phát camera về PC</button>
-        <button class="btn" id="btnFlip">Đổi Trước / Sau</button>
-        <select id="resSel" aria-label="Chất lượng gửi">
-          <option value="640x360">640×360 (Nhanh)</option>
-          <option value="960x540" selected>960×540 (Cân bằng)</option>
+        <button class="btn btn-start" id="btnToggle" data-i18n>Stream camera to PC</button>
+        <button class="btn" id="btnFlip" data-i18n>Flip camera</button>
+        <select id="resSel" aria-label="Stream quality">
+          <option value="640x360" data-i18n>640×360 (Fast)</option>
+          <option value="960x540" selected data-i18n>960×540 (Balanced)</option>
           <option value="1280x720">1280×720 (HD)</option>
         </select>
       </div>
 
       <div class="status" id="statusText">
-        Bấm <strong>Bật &amp; phát camera về PC</strong> để dùng điện thoại làm webcam cho Meme Booth.
+        <span data-i18n>Tap Stream camera to PC to use your phone as a webcam for Meme Booth.</span>
       </div>
       <div class="err" id="errBox"></div>
     </section>
@@ -180,6 +185,7 @@
 
   <canvas id="canvas" style="display:none"></canvas>
 
+  <script src="/i18n.js"></script>
   <script>
     (() => {
       const video = document.getElementById("video");
@@ -200,9 +206,30 @@
       let sentCount = 0;
       let fpsWindowStart = performance.now();
 
-      function showErr(msg) {
+      const { t } = i18n;
+      let streamSize = null;
+      let retrying = false;
+      let error = null;
+      let memeName = "";
+
+      function renderLabels() {
+        btnToggle.textContent = running ? t("Stop streaming") : t("Stream camera to PC");
+        if (retrying) statusText.textContent = t("Lost connection to PC. Retrying...");
+        else if (running) statusText.textContent = t("Streaming {}×{} to PC...", ...streamSize);
+        else if (streamSize) statusText.textContent = t("Camera stream stopped.");
+        if (error) errBox.textContent = t(...error);
+        if (memeName) memeBanner.textContent = t("Now showing: {}", t(memeName));
+      }
+
+      i18n.selector.addEventListener("change", () => {
+        i18n.apply(i18n.selector.value);
+        renderLabels();
+      });
+
+      function showErr(msg, ...values) {
+        error = msg ? [msg, ...values] : null;
         if (!msg) { errBox.classList.remove("show"); return; }
-        errBox.textContent = msg;
+        errBox.textContent = t(...error);
         errBox.classList.add("show");
       }
 
@@ -214,17 +241,18 @@
         }
         video.srcObject = null;
         led.classList.remove("live");
-        btnToggle.textContent = "Bật & phát camera về PC";
         btnToggle.className = "btn btn-start";
         fpsTag.textContent = "0 fps";
-        statusText.textContent = "Đã dừng phát camera.";
+        retrying = false;
+        memeName = "";
+        renderLabels();
         memeBanner.classList.remove("show");
       }
 
       async function startStream() {
         showErr("");
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          showErr("Trình duyệt chặn mở camera trên kết nối không phải HTTPS. Hãy mở link https:// từ mã QR trên PC.");
+          showErr("Camera access requires HTTPS. Open the https:// link from the QR code on your PC.");
           return;
         }
         stopStream();
@@ -241,12 +269,12 @@
           sentCount = 0;
           fpsWindowStart = performance.now();
           led.classList.add("live");
-          btnToggle.textContent = "Dừng phát camera";
           btnToggle.className = "btn btn-stop";
-          statusText.textContent = `Đang phát ${video.videoWidth || w}×${video.videoHeight || h} về PC...`;
+          streamSize = [video.videoWidth || w, video.videoHeight || h];
+          renderLabels();
           pumpLoop();
         } catch (e) {
-          showErr("Không mở được camera điện thoại: " + (e && e.message ? e.message : e));
+          showErr("Could not open phone camera: {}", e?.message || e);
         }
       }
 
@@ -275,8 +303,13 @@
                 });
                 if (res.ok) {
                   const data = await res.json();
-                  if (data.active_meme_name) {
-                    memeBanner.textContent = `Đang hiện: ${data.active_meme_name}`;
+                  if (retrying) {
+                    retrying = false;
+                    renderLabels();
+                  }
+                  memeName = data.active_meme_name;
+                  if (memeName) {
+                    memeBanner.textContent = t("Now showing: {}", t(memeName));
                     memeBanner.classList.add("show");
                   } else {
                     memeBanner.classList.remove("show");
@@ -290,7 +323,8 @@
                   }
                 }
               } catch (_) {
-                statusText.textContent = "Mất kết nối tạm thời với PC, đang thử lại...";
+                retrying = running;
+                renderLabels();
               }
             }
           }

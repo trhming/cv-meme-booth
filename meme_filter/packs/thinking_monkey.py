@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
+from meme_filter.i18n import tr
 from meme_filter.hand_gesture_ml import (
     HAGRID_HOLY_CLASSES,
     HAGRID_MIDDLE_CLASSES,
@@ -167,11 +168,11 @@ def classify_thinking_monkey(
     if cups and cup_held:
         best_cup = max(cups, key=lambda c: c.score)
         conf = min(0.99, 0.76 + best_cup.score * 0.22)
-        add("monkey_holding_cup", conf, f"YOLO bắt ly đang cầm ({best_cup.label} {best_cup.score:.0%})")
+        add("monkey_holding_cup", conf, tr("YOLO detected a cup in hand ({} {:.0%})", best_cup.label, best_cup.score))
     if phones and phone_held:
         best_phone = max(phones, key=lambda p: p.score)
         conf = min(0.99, 0.76 + best_phone.score * 0.22)
-        add("monkey_holding_phone", conf, f"YOLO bắt điện thoại đang cầm ({best_phone.score:.0%})")
+        add("monkey_holding_phone", conf, tr("YOLO detected a phone in hand ({:.0%})", best_phone.score))
     if candidates:
         candidates.sort(key=lambda x: x[1], reverse=True)
         top = candidates[0]
@@ -227,7 +228,7 @@ def classify_thinking_monkey(
         p_mid = max(hagrid_group_score(h.ml_gesture_scores, HAGRID_MIDDLE_CLASSES) for h in mid_hands)
         conf = max(0.95 if n_mid >= 2 else 0.91, p_mid)
         tag = f" (HaGRIDv2 {p_mid:.0%})" if p_mid >= 0.45 else ""
-        add("monkey_middle_finger", conf, f"Giơ {n_mid} ngón giữa thẳng lên{tag}")
+        add("monkey_middle_finger", conf, tr("Middle fingers raised: {}{}", n_mid, tag))
         candidates.sort(key=lambda x: x[1], reverse=True)
         top = candidates[0]
         return top[0], top[1], top[2], candidates
@@ -250,7 +251,7 @@ def classify_thinking_monkey(
         if both_high and both_open and sep_x > min_sep and not_hugging_head:
             cinema_hit = True
             conf = min(0.98, 0.86 + min(sep_x, 0.6) * 0.18)
-            add("monkey_absolute_cinema", conf, f"2 tay giơ cao dang rộng (sep={sep_x:.2f})")
+            add("monkey_absolute_cinema", conf, tr("Both hands raised and spread apart (sep={:.2f})", sep_x))
 
     if not cinema_hit and pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:
         ls, rs = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
@@ -260,7 +261,7 @@ def classify_thinking_monkey(
             wrist_sep = abs(lw[0] - rw[0])
             wrists_high = lw[1] < ls[1] + 0.02 and rw[1] < rs[1] + 0.02
             if wrists_high and wrist_sep > shoulder_w * 1.50:
-                add("monkey_absolute_cinema", 0.84, "2 tay giơ cao ngang vai (Pose Full)")
+                add("monkey_absolute_cinema", 0.84, tr("Both hands at shoulder height (Pose Full)"))
 
     if len(hands) >= 2:
         h0, h1 = hands[0], hands[1]
@@ -274,7 +275,7 @@ def classify_thinking_monkey(
                 hagrid_group_score(h1.ml_gesture_scores, HAGRID_HOLY_CLASSES),
             )
             tag = f" (HaGRIDv2 holy {p_holy:.0%})" if p_holy >= 0.45 else ""
-            add("monkey_shy_polite", max(0.90, p_holy), f"Chắp 2 bàn tay lễ phép trước ngực{tag}")
+            add("monkey_shy_polite", max(0.90, p_holy), tr("Hands clasped politely in front of chest{}", tag))
 
     if not candidates and pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:
         ls, rs = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
@@ -291,7 +292,7 @@ def classify_thinking_monkey(
             elbows_below_shoulders = le[1] > ls[1] + 0.08 and re[1] > rs[1] + 0.08
             wrists_above_elbows = lw[1] <= le[1] + 0.06 and rw[1] <= re[1] + 0.06
             if crossed and wrists_chest_band and elbows_below_shoulders and wrists_above_elbows and smile_delta < 0.25:
-                add("monkey_angry", 0.88, "Khoanh 2 tay trước ngực (Pose Full)")
+                add("monkey_angry", 0.88, tr("Arms crossed (Pose Full)"))
 
     if candidates:
         candidates.sort(key=lambda x: x[1], reverse=True)
@@ -330,7 +331,7 @@ def classify_thinking_monkey(
                 and in_lips_band
             ):
                 m_tag = f", HaGRIDv2 mute {p_mute:.0%}" if p_mute >= 0.45 else ""
-                add("monkey_shushing", max(0.92, p_mute), f"Ngón trỏ dựng đứng chạm môi ({h.index_angle_deg:.0f}°{m_tag})")
+                add("monkey_shushing", max(0.92, p_mute), tr("Index finger upright against lips ({:.0f}°{})", h.index_angle_deg, m_tag))
             elif (
                 (h.is_index_only or (h.index_extended and not h.pinky_extended and not h.ring_extended))
                 and (not h.is_peace_sign)
@@ -340,7 +341,7 @@ def classify_thinking_monkey(
                 and in_chin_band
                 and (h.index_angle_deg >= 24.0 or not centered_on_lips or d_chin < d_mouth_center)
             ):
-                add("monkey_thinking", 0.90, f"Ngón trỏ chạm khóe miệng/cằm ({h.index_angle_deg:.0f}°)")
+                add("monkey_thinking", 0.90, tr("Index finger at mouth or chin ({:.0f}°)", h.index_angle_deg))
 
     if candidates:
         candidates.sort(key=lambda x: x[1], reverse=True)
@@ -357,11 +358,11 @@ def classify_thinking_monkey(
         if h.is_peace_sign:
             ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_VICTORY_CLASSES)
             tag = f"HaGRIDv2 peace {ml_s:.0%}" if ml_s >= 0.45 else "peace"
-            add("monkey_peace_out", max(0.90, ml_s), f"Giơ 2 ngón chữ V ({tag})")
+            add("monkey_peace_out", max(0.90, ml_s), tr("Peace sign ({})", tag))
         if h.is_thumbs_up:
             ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_THUMBS_UP_CLASSES)
             tag = f"HaGRIDv2 like {ml_s:.0%}" if ml_s >= 0.45 else "like"
-            add("monkey_thumbs_up", max(0.92, ml_s), f"Giơ ngón cái ({tag})")
+            add("monkey_thumbs_up", max(0.92, ml_s), tr("Thumbs up ({})", tag))
         if h.is_index_only:
             away_from_face = (
                 face is None
@@ -376,7 +377,7 @@ def classify_thinking_monkey(
             )
             if away_from_face and pointing_skyward:
                 tag = f" (HaGRIDv2 {p_up:.0%})" if p_up >= 0.45 else ""
-                add("monkey_idea", max(0.89, p_up), f"Giơ 1 ngón trỏ lên trời (Idea / Eureka!){tag}")
+                add("monkey_idea", max(0.89, p_up), tr("Index finger pointing up (Eureka!){}", tag))
 
     if candidates:
         candidates.sort(key=lambda x: x[1], reverse=True)
@@ -388,7 +389,7 @@ def classify_thinking_monkey(
     # =========================================================================
     if face_expressions_enabled and face is not None and len(hands) == 0:
         if signals.is_talking:
-            return None, 0.0, "Đang nói chuyện (tạm khóa biểu cảm mặt)...", []
+            return None, 0.0, tr("Speaking (expression detection paused)..."), []
 
         fx = signals.face_expr
         has_emo = fx is not None and fx.has_emotion
@@ -447,7 +448,7 @@ def classify_thinking_monkey(
             t_sc = tongue_ml if (has_tongue and tongue_ml >= 0.65 and not is_dark_shock_hole) else tongue_out
             conf = min(0.97, 0.80 + max(0.0, t_sc - 0.50) * 0.34)
             tag = f"ONNX tongue={t_sc:.0%}" if (has_tongue and not is_dark_shock_hole and tongue_ml >= 0.65) else f"tongueOut={t_sc:.2f}"
-            add("monkey_tongue_out", conf, f"Lè lưỡi ({tag})")
+            add("monkey_tongue_out", conf, tr("Tongue out ({})", tag))
 
         close_zoom = (zoom_ratio >= 1.32) if base.calibrated else (face.height >= 0.46)
         demonic_eyes = (
@@ -456,7 +457,7 @@ def classify_thinking_monkey(
         )
         if close_zoom and demonic_eyes and jaw_open < 0.14 and pitch_delta <= 10.0 and not tongue_active:
             conf = min(0.96, 0.82 + max(0.0, zoom_ratio - 1.25) * 0.25)
-            add("monkey_demonic", conf, f"Ghé sát cam ({zoom_ratio:.2f}x) + trợn mắt")
+            add("monkey_demonic", conf, tr("Close to camera ({:.2f}x) with wide eyes", zoom_ratio))
 
         blink_max = max(blink_l, blink_r)
         blink_min = min(blink_l, blink_r)
@@ -468,9 +469,9 @@ def classify_thinking_monkey(
             and jaw_open < 0.14
             and not tongue_active
         ):
-            side = "trái" if blink_l > blink_r else "phải"
+            side = tr("left") if blink_l > blink_r else tr("right")
             conf = min(0.95, 0.80 + min(blink_asym, 0.6) * 0.24)
-            add("monkey_winking", conf, f"Nháy mắt {side} (asym={blink_asym:.2f})")
+            add("monkey_winking", conf, tr("Winking {} (asym={:.2f})", side, blink_asym))
 
         eyes_shut_sustain = (blink_l >= 0.56 and blink_r >= 0.56 and signals.eyes_closed_duration >= 0.24)
         eyes_squint_hard = (squint_l >= 0.48 and squint_r >= 0.48 and blink_l >= 0.45 and blink_r >= 0.45)
@@ -491,7 +492,7 @@ def classify_thinking_monkey(
         ):
             conf = min(0.95, 0.80 + (au7_p * 0.10 if has_au else 0.06))
             au_tag = f"AU7={au7_p:.2f} AU6={au6_p:.2f}" if has_au else "squint+pucker"
-            add("monkey_speed_laugh", conf, f"Nhắm/nheo 2 mắt + bậm môi nhịn cười ({au_tag})")
+            add("monkey_speed_laugh", conf, tr("Eyes squeezed shut with lips pressed together ({})", au_tag))
 
         shock_brow = (
             max(brow_in_d, brow_l_d, brow_r_d) >= 0.24
@@ -502,7 +503,7 @@ def classify_thinking_monkey(
         if jaw_delta >= 0.24 and jaw_open >= 0.26 and shock_brow and shock_emo_ok and shock_au_ok and not tongue_active:
             conf = min(0.96, 0.76 + (emo_surp + emo_fear) * 0.16 + min(jaw_open, 0.6) * 0.12)
             tag = f"{fx.top_emotion} {fx.top_emotion_score:.0%}, AU5={au5_i:.1f}" if (has_emo and has_au) else f"jaw={jaw_open:.2f}"
-            add("monkey_shocked", conf, f"Há miệng chữ O sốc ({tag})")
+            add("monkey_shocked", conf, tr("Shocked O-shaped mouth ({})", tag))
 
         angry_brow = (brow_down_d >= 0.22 and brow_down_raw >= 0.26) or (
             has_au and (au4_p >= max(0.55, base.au4_pre + 0.32) or au4_i >= 1.25)
@@ -524,7 +525,7 @@ def classify_thinking_monkey(
         ):
             conf = min(0.95, 0.77 + min(brow_down_raw, 0.7) * 0.18 + (0.08 if emo_ang >= 0.45 else 0.0))
             tag = f"Anger {emo_ang:.0%}, AU4={au4_p:.2f}" if (has_emo and has_au) else f"browDown={brow_down_raw:.2f}"
-            add("monkey_angry", conf, f"Cau mày giận dữ ({tag})")
+            add("monkey_angry", conf, tr("Angry frown ({})", tag))
 
         gaze_bs_strong = max(gaze_l_d, gaze_r_d) >= 0.34 and max(eye_look_left, eye_look_right) >= 0.46
         gaze_iris_strong = iris_delta >= 0.23 and max(eye_look_left, eye_look_right) >= 0.30
@@ -537,13 +538,13 @@ def classify_thinking_monkey(
             and not tongue_active
             and ((not has_emo) or emo_hap < 0.55)
         ):
-            side = "trái" if (eye_look_left > eye_look_right) else "phải"
+            side = tr("left") if (eye_look_left > eye_look_right) else tr("right")
             conf = min(0.94, 0.78 + max(max(gaze_l_d, gaze_r_d), iris_delta) * 0.25)
-            add("monkey_side_eye", conf, f"Liếc mắt mạnh sang {side} (iris={iris_delta:.2f})")
+            add("monkey_side_eye", conf, tr("Looking far {} (iris={:.2f})", side, iris_delta))
 
         if candidates:
             candidates.sort(key=lambda x: x[1], reverse=True)
             top = candidates[0]
             return top[0], top[1], top[2], candidates
 
-    return None, 0.0, "Staring Monkey (chờ tạo dáng / cầm ly / cầm ĐT / biểu cảm)...", []
+    return None, 0.0, tr("Staring Monkey (waiting for a gesture, cup, phone or expression)..."), []

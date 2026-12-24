@@ -22,6 +22,7 @@ import numpy as np
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 
+from meme_filter.i18n import tr
 from meme_filter.face_expression import DualFaceExpressionAnalyzer, FaceExpressionSignals
 from meme_filter.hand_gesture_ml import (
     HAGRID_FIST_CLASSES,
@@ -719,7 +720,7 @@ class MemeSmoother:
 
         self.active_id: str | None = None
         self.active_conf: float = 0.0
-        self.active_reason: str = "Đang chờ tạo dáng..."
+        self.active_reason: str = tr("Waiting for a pose...")
         self.active_source: str = "auto"
         self.last_active_seen: float = 0.0
         self.pending_id: str | None = None
@@ -753,7 +754,7 @@ class MemeSmoother:
             if self.active_id is not None and (now - self.last_active_seen) > active_grace:
                 self.active_id = None
                 self.active_conf = 0.0
-                self.active_reason = "Đang chờ tạo dáng..."
+                self.active_reason = tr("Waiting for a pose...")
                 self.active_source = "auto"
             return self.active_id, self.active_conf, self.active_reason, 0.0, self.active_source
 
@@ -1166,7 +1167,7 @@ class MemeDetector:
 
         raw_id: str | None = None
         raw_conf = 0.0
-        raw_reason = "Đang chờ tạo dáng..."
+        raw_reason = tr("Waiting for a pose...")
         candidates: list[tuple[str, float, str]] = []
         src = "auto"
 
@@ -1192,7 +1193,7 @@ class MemeDetector:
                 and auto_id in self.personal.trained_meme_ids()
                 and self.personal.sample_count(NEUTRAL_CLASS) >= 8
             ):
-                auto_id, auto_conf, auto_reason = None, 0.0, "Đang chờ tạo dáng..."
+                auto_id, auto_conf, auto_reason = None, 0.0, tr("Waiting for a pose...")
             raw_id, raw_conf, raw_reason, candidates = auto_id, auto_conf, auto_reason, auto_cands
             src = "auto"
 

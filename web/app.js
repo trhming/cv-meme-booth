@@ -1,5 +1,7 @@
 /* Meme Booth — Direction B (Indie Zine / Instant Photo Booth) Multi-Pack Controller */
 (() => {
+  const { t } = i18n;
+  const PRIMARY_CATEGORIES = ["Facial expression", "One hand", "Hand + face", "Two hands"];
   let packs = [];
   let activePackId = "classic";
   let activePackMeta = null;
@@ -24,11 +26,11 @@
   };
 
   const CATEGORY_SHORT_LABELS = {
-    "Biểu Cảm Mặt": "Biểu cảm mặt",
-    "Cử Chỉ 1 Tay": "1 tay",
-    "1 Tay + Mặt": "Tay + mặt",
-    "2 Tay": "2 tay",
-    "Vật Thể (YOLO)": "Ly & ĐT",
+    "Facial expression": "Expressions",
+    "One hand": "1 hand",
+    "Hand + face": "Hand + face",
+    "Two hands": "2 hands",
+    "Objects (YOLO)": "Cup & phone",
   };
 
   const stage = document.getElementById("spatialStage");
@@ -130,7 +132,7 @@
       if (data.toast) showToast(data.toast);
       return data;
     } catch (_) {
-      showToast("Không gửi được lệnh tới server cục bộ");
+      showToast(t("Could not send the command to the local server"));
     }
   }
 
@@ -170,35 +172,33 @@
 
   function rebuildFilterTabs() {
     if (!filterChips) return;
-    currentFilter = "all";
     filterChips.innerHTML = "";
 
-    const primaryCats = ["Biểu Cảm Mặt", "Cử Chỉ 1 Tay", "1 Tay + Mặt", "2 Tay"];
     const presentCats = [];
     catalog.forEach((m) => {
-      if (m.category && !presentCats.includes(m.category)) presentCats.push(m.category);
+      if (m.category_id && !presentCats.includes(m.category_id)) presentCats.push(m.category_id);
     });
 
-    const tabs = [{ key: "all", label: `Tất cả (${catalog.length})` }];
-    primaryCats.forEach((cat) => {
+    const tabs = [{ key: "all", label: t("All ({})", catalog.length) }];
+    PRIMARY_CATEGORIES.forEach((cat) => {
       if (presentCats.includes(cat)) {
-        tabs.push({ key: cat, label: CATEGORY_SHORT_LABELS[cat] || cat });
+        tabs.push({ key: cat, label: t(CATEGORY_SHORT_LABELS[cat] || cat) });
       }
     });
 
-    const extraCats = presentCats.filter((c) => !primaryCats.includes(c));
+    const extraCats = presentCats.filter((c) => !PRIMARY_CATEGORIES.includes(c));
     if (extraCats.length === 1) {
       const cat = extraCats[0];
-      tabs.push({ key: cat, label: CATEGORY_SHORT_LABELS[cat] || cat });
+      tabs.push({ key: cat, label: t(CATEGORY_SHORT_LABELS[cat] || cat) });
     } else if (extraCats.length > 1) {
-      tabs.push({ key: "other", label: "Toàn thân & ly" });
+      tabs.push({ key: "other", label: t("Body & cup") });
     }
-    tabs.push({ key: "trained", label: "Đã dạy" });
+    tabs.push({ key: "trained", label: t("Trained") });
 
     tabs.forEach((t) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "filter-tab" + (t.key === "all" ? " active" : "");
+      btn.className = "filter-tab" + (t.key === currentFilter ? " active" : "");
       btn.dataset.filter = t.key;
       btn.textContent = t.label;
       btn.addEventListener("click", () => {
@@ -211,6 +211,7 @@
   }
 
   function applyPackData(packId, newCatalog, packMeta) {
+    if (packId !== activePackId) currentFilter = "all";
     activePackId = packId || "classic";
     activePackMeta = packMeta || packs.find((p) => p.id === activePackId) || activePackMeta;
     catalog = Array.isArray(newCatalog) ? newCatalog : [];
@@ -227,8 +228,8 @@
     }
     if (indexTitle) {
       const heading = activePackMeta
-        ? `Danh mục ${activePackMeta.name}`
-        : `Danh mục ${catalog.length} tư thế & biểu cảm`;
+        ? t("{} guide", activePackMeta.name)
+        : t("{} poses and expressions", catalog.length);
       indexTitle.textContent = heading;
       if (indexSection) indexSection.setAttribute("aria-label", heading);
     }
@@ -236,13 +237,24 @@
     renderGrid(window.__lastTrainedCounts || {}, null);
   }
 
-  async function syncPackFromServer(packId) {
+  async function syncPackFromServer(packId, language) {
     if (packSyncInFlight) return;
     packSyncInFlight = true;
     try {
+      const languageChanged = language && language !== document.documentElement.lang;
+      if (languageChanged) {
+        packs = await (await fetch("/api/packs")).json();
+      }
       const r = await fetch(`/api/catalog?pack=${encodeURIComponent(packId)}`);
       if (r.ok) {
         const newCat = await r.json();
+        if (languageChanged) {
+          i18n.apply(language);
+          renderPackSelect();
+          lastCamRes = "";
+          resSelect.querySelector('option[data-dynamic="1"]')?.remove();
+          if (camPollTimer) fetchCamerasInfo();
+        }
         const meta = packs.find((p) => p.id === packId) || null;
         applyPackData(packId, newCat, meta);
         if (lastState) updateShowcase(lastState);
@@ -252,6 +264,11 @@
       packSyncInFlight = false;
     }
   }
+
+  i18n.selector.addEventListener("change", async () => {
+    const response = await sendControl("language", i18n.selector.value);
+    if (!response?.language) i18n.selector.value = document.documentElement.lang;
+  });
 
   if (packSelect) {
     packSelect.addEventListener("change", async () => {
@@ -290,13 +307,13 @@
     const locals = info.local || [];
     localCamList.innerHTML = "";
     if (!locals.length) {
-      localCamList.innerHTML = `<div class="res-pop-hint">Không tìm thấy camera cục bộ.</div>`;
+      localCamList.innerHTML = `<div class="res-pop-hint">${t("No local cameras found.")}</div>`;
     } else {
       locals.forEach((c) => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "cam-item" + (info.active_source === c.id ? " active" : "");
-        const tag = c.virtual ? `${c.path} · Ảo` : c.path;
+        const tag = c.virtual ? `${c.path} · ${t("Virtual")}` : c.path;
         btn.innerHTML = `<span>${c.name}</span><span class="cam-item-sub">${tag}</span>`;
         btn.addEventListener("click", async () => {
           const resp = await sendControl("camera_source", c.id);
@@ -312,11 +329,11 @@
       phoneQrBox.innerHTML = ph.qr_svg;
       phoneUrlText.textContent = ph.url || "—";
     } else if (!ph.running) {
-      phoneQrBox.textContent = "Chưa bật cổng ĐT";
-      phoneUrlText.textContent = "Bấm tab này hoặc nút bên dưới để bật HTTPS /phone";
+      phoneQrBox.textContent = t("Phone server off");
+      phoneUrlText.textContent = t("Click this tab or the button below to enable HTTPS /phone");
     }
     phoneConnBadge.classList.toggle("connected", Boolean(ph.connected));
-    phoneConnBadge.textContent = ph.connected ? `Đã kết nối · ${ph.phone_fps || 0} fps` : (ph.running ? "Chờ quét QR..." : "Chưa bật");
+    phoneConnBadge.textContent = ph.connected ? t("Connected · {} fps", ph.phone_fps || 0) : (ph.running ? t("Waiting for QR scan...") : t("Off"));
 
     if (info.last_url && !camUrlInput.value) {
       camUrlInput.value = info.last_url;
@@ -336,7 +353,7 @@
     chipItems.forEach(([lbl, ok]) => {
       const sp = document.createElement("span");
       sp.className = "usb-chip" + (ok ? " ok" : "");
-      sp.textContent = `${lbl}: ${ok ? "OK" : "Thiếu"}`;
+      sp.textContent = `${lbl}: ${ok ? "OK" : t("Missing")}`;
       usbStatusChips.appendChild(sp);
     });
 
@@ -367,16 +384,16 @@
       btnInstallAndroidUsb.classList.toggle("hidden", !needsSetup && !isInstalling);
       btnInstallAndroidUsb.disabled = isInstalling;
       if (isInstalling) {
-        btnInstallAndroidUsb.textContent = "Đang cài...";
+        btnInstallAndroidUsb.textContent = t("Installing...");
       } else if (usb.needs_install) {
-        btnInstallAndroidUsb.textContent = `Cài gói (${distro.name || "Linux"})`;
+        btnInstallAndroidUsb.textContent = t("Install packages ({})", distro.name || "Linux");
       } else {
-        btnInstallAndroidUsb.textContent = "Nạp cam ảo";
+        btnInstallAndroidUsb.textContent = t("Load virtual camera");
       }
     }
     btnStartAndroidUsb.disabled = isInstalling;
     btnStopAndroidUsb.classList.toggle("hidden", !usb.running);
-    btnStartAndroidUsb.textContent = usb.running ? "Khởi động lại USB" : "Bật USB Cam";
+    btnStartAndroidUsb.textContent = usb.running ? t("Restart USB camera") : t("Start USB camera");
   }
 
   async function fetchCamerasInfo() {
@@ -441,7 +458,7 @@
   btnConnectUrl.addEventListener("click", async () => {
     const u = camUrlInput.value.trim();
     if (!u) {
-      showToast("Nhập URL luồng camera (ví dụ http://192.168.1.x:8080/video)");
+      showToast(t("Enter a camera stream URL (e.g. http://192.168.1.x:8080/video)"));
       return;
     }
     const resp = await sendControl("camera_source", `url:${u}`);
@@ -487,7 +504,7 @@
       opt = document.createElement("option");
       opt.value = key;
       opt.dataset.dynamic = "1";
-      opt.textContent = PRESET_LABELS[key] || `${camW}×${camH} (Tùy chỉnh)`;
+      opt.textContent = PRESET_LABELS[key] || `${camW}×${camH} (${t("Custom")})`;
       const customOpt = resSelect.querySelector('option[value="custom"]');
       resSelect.insertBefore(opt, customOpt);
     }
@@ -523,7 +540,7 @@
     const w = parseInt(resWidthInput.value, 10);
     const h = parseInt(resHeightInput.value, 10);
     if (!Number.isFinite(w) || !Number.isFinite(h) || w < 160 || w > 3840 || h < 120 || h > 2160) {
-      showToast("Nhập Rộng (160–3840) và Cao (120–2160) hợp lệ");
+      showToast(t("Enter a valid width (160–3840) and height (120–2160)"));
       return;
     }
     resPopover.classList.add("hidden");
@@ -590,9 +607,9 @@
     if (currentFilter === "all") return true;
     if (currentFilter === "trained") return (trainedCounts[meme.id] || 0) >= 5;
     if (currentFilter === "other") {
-      return !["Cử Chỉ 1 Tay", "1 Tay + Mặt", "2 Tay", "Biểu Cảm Mặt"].includes(meme.category);
+      return !PRIMARY_CATEGORIES.includes(meme.category_id);
     }
-    return meme.category === currentFilter;
+    return meme.category_id === currentFilter;
   }
 
   function renderGrid(trainedCounts, activeId) {
@@ -615,16 +632,16 @@
             <div class="cell-index-row">
               <span class="cell-num">#${idx}</span>
               <span class="cell-cat">${m.category}</span>
-              ${cnt >= 5 ? `<span class="cell-trained">${cnt} mẫu</span>` : ""}
+              ${cnt >= 5 ? `<span class="cell-trained">${t("{} samples", cnt)}</span>` : ""}
             </div>
             <div class="cell-name">${m.name}</div>
           </div>
         </div>
-        <p class="cell-pose">${m.pose_vi}</p>
+        <p class="cell-pose">${m.pose}</p>
         <div class="cell-actions">
-          <button class="cell-btn btn-teach" data-act="record">Dạy 2 giây</button>
-          <button class="cell-btn ${isThisPreview ? "btn-preview-active" : ""}" data-act="preview">${isThisPreview ? "Tắt xem thử" : "Xem thử"}</button>
-          ${cnt > 0 ? `<button class="cell-btn btn-clear" data-act="clear" title="Xóa mẫu đã dạy">Xóa</button>` : ""}
+          <button class="cell-btn btn-teach" data-act="record">${t("Teach 2s")}</button>
+          <button class="cell-btn ${isThisPreview ? "btn-preview-active" : ""}" data-act="preview">${isThisPreview ? t("Exit preview") : t("Preview")}</button>
+          ${cnt > 0 ? `<button class="cell-btn btn-clear" data-act="clear" title="${t("Clear training samples")}">${t("Clear")}</button>` : ""}
         </div>
       `;
 
@@ -643,8 +660,9 @@
   function updateShowcase(state) {
     lastState = state;
 
-    if (state.pack_id && state.pack_id !== activePackId) {
-      syncPackFromServer(state.pack_id);
+    if ((state.pack_id && state.pack_id !== activePackId) ||
+        (state.language && state.language !== document.documentElement.lang)) {
+      syncPackFromServer(state.pack_id || activePackId, state.language);
       return;
     }
 
@@ -688,33 +706,33 @@
     liveLed.classList.toggle("is-live", locked || Boolean(state.job));
     camCard.classList.toggle("triggered", locked);
     stage.classList.toggle("has-meme", locked);
-    const idleTally = idleMeta ? `Mặc định · ${idleMeta.name}` : "Chờ tư thế";
-    vfTallyTag.textContent = isPreview ? "Đang xem thử" : (locked ? "Đã khóa dáng" : idleTally);
+    const idleTally = idleMeta ? t("Default · {}", idleMeta.name) : t("Waiting for a pose");
+    vfTallyTag.textContent = isPreview ? t("Previewing") : (locked ? t("Pose locked") : idleTally);
 
-    statusText.textContent = state.toast || state.reason || "Đang chờ tạo dáng tay, cơ thể hoặc cầm ly...";
+    statusText.textContent = state.toast || state.reason || t("Waiting for a pose...");
     statusDot.classList.toggle("active", locked);
     holdFill.style.width = `${Math.round((state.hold_progress || 0) * 100)}%`;
 
     if (dbgOn) {
-      dbgHands.textContent = `Tay: ${state.hands}`;
-      dbgGesture.textContent = `Cử chỉ: ${state.ml_gestures || "—"}`;
+      dbgHands.textContent = t("Hands: {}", state.hands);
+      dbgGesture.textContent = t("Gesture: {}", state.ml_gestures || "—");
       dbgGesture.classList.toggle("chip-active", Boolean(state.gesture_active));
-      if (dbgEmotion) dbgEmotion.textContent = `Cảm xúc: ${state.top_emotion || "—"}${state.is_talking ? " (nói)" : ""}`;
+      if (dbgEmotion) dbgEmotion.textContent = t("Emotion: {}", state.top_emotion || "—") + (state.is_talking ? t(" (speaking)") : "");
       if (dbgAU) dbgAU.textContent = `AU: ${state.active_aus || "—"}`;
       if (state.uses_phone) {
-        const cupTag = `Ly:${state.cups || 0}${state.cup_held ? "✓" : ""}`;
-        const phTag = `ĐT:${state.phones || 0}${state.phone_held ? "✓" : ""}`;
+        const cupTag = t("Cups: {}", state.cups || 0) + (state.cup_held ? "✓" : "");
+        const phTag = t("Phones: {}", state.phones || 0) + (state.phone_held ? "✓" : "");
         dbgCup.textContent = `${cupTag} ${phTag}`;
       } else {
-        dbgCup.textContent = `Ly: ${state.cups || 0}${state.cup_held ? " (đang cầm)" : ""}`;
+        dbgCup.textContent = t("Cups: {}", state.cups || 0) + (state.cup_held ? t(" (held)") : "");
       }
-      dbgRaw.textContent = `Thô: ${state.raw_meme_id || "—"} (${Math.round((state.confidence || 0) * 100)}%)`;
+      dbgRaw.textContent = t("Raw: {} ({}%)", state.raw_meme_id || "—", Math.round((state.confidence || 0) * 100));
     }
 
     if (state.job) {
       jobOverlay.classList.remove("hidden");
       jobOverlay.classList.toggle("prep", state.job.phase === "prep");
-      jobBadge.textContent = state.job.phase === "prep" ? "Chuẩn bị" : "Đang ghi mẫu";
+      jobBadge.textContent = state.job.phase === "prep" ? t("Get ready") : t("Recording");
       jobTitle.textContent = state.job.title;
       jobSub.textContent = state.job.subtitle;
       jobFill.style.width = `${Math.round((state.job.progress || 0) * 100)}%`;
@@ -741,18 +759,18 @@
       memeTitle.textContent = info.name;
       memeCategory.textContent = info.category;
       memeCategory.classList.remove("hidden");
-      memePoseDesc.textContent = info.pose_vi;
+      memePoseDesc.textContent = info.pose;
 
       if (isPreview) {
-        memeSourceBadge.textContent = "Xem thử";
+        memeSourceBadge.textContent = t("Preview");
         memeSourceBadge.className = "print-source src-preview";
         memeConfTag.textContent = "";
       } else if (state.source === "personal") {
-        memeSourceBadge.textContent = "Mô hình cá nhân";
+        memeSourceBadge.textContent = t("Personal model");
         memeSourceBadge.className = "print-source src-personal";
         memeConfTag.textContent = `${Math.round((state.confidence || 0) * 100)}%`;
       } else {
-        memeSourceBadge.textContent = "Nhận diện tự động";
+        memeSourceBadge.textContent = t("Auto detection");
         memeSourceBadge.className = "print-source src-auto";
         memeConfTag.textContent = `${Math.round((state.confidence || 0) * 100)}%`;
       }
@@ -765,11 +783,11 @@
       if (lastShownMemeId !== "__idle__" || !memeImg.src.endsWith(idleSrc)) {
         memeImg.src = idleSrc;
       }
-      memeTitle.textContent = idleMeta.name || "Mặc định";
-      memeCategory.textContent = idleMeta.category || "Mặc Định";
+      memeTitle.textContent = idleMeta.name || t("Default");
+      memeCategory.textContent = idleMeta.category || t("Default");
       memeCategory.classList.remove("hidden");
-      memePoseDesc.textContent = idleMeta.pose_vi || "";
-      memeSourceBadge.textContent = "Mặc định";
+      memePoseDesc.textContent = idleMeta.pose || "";
+      memeSourceBadge.textContent = t("Default");
       memeSourceBadge.className = "print-source";
       memeConfTag.textContent = "";
     } else {
@@ -777,11 +795,11 @@
       memeCard.classList.remove("active-lock");
       memeImg.classList.add("hidden");
       memeIdle.classList.remove("hidden");
-      memeTitle.textContent = "Chờ tạo dáng";
+      memeTitle.textContent = t("Strike a pose");
       memeCategory.classList.add("hidden");
       memePoseDesc.textContent = (activePackMeta && activePackMeta.description) ||
-        "Hỗ trợ 15 tư thế tay/cơ thể/cầm ly + 6 biểu cảm mặt (EmotiEffLib + LibreFace AU, tự khóa khi đang nói chuyện).";
-      memeSourceBadge.textContent = "Sẵn sàng";
+        t("Try 15 hand, body and cup poses or 6 facial expressions. Facial detection pauses while you speak.");
+      memeSourceBadge.textContent = t("Ready");
       memeSourceBadge.className = "print-source";
       memeConfTag.textContent = "";
     }
@@ -835,7 +853,7 @@
       } catch (_) {}
     };
     es.onerror = () => {
-      statusText.textContent = "Đang kết nối lại server cục bộ...";
+      statusText.textContent = t("Reconnecting to local server...");
     };
   }
 

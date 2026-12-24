@@ -1,16 +1,16 @@
 @echo off
-REM Launcher 1-click cho Windows - uu tien mo Meme Booth Web tren trinh duyet
-REM Tuy chon them:
-REM   run.bat              -> Mo giao dien Web tren trinh duyet (mac dinh)
-REM   run.bat --app        -> Mo cua so App rieng khong vien (Chrome/Edge)
-REM   run.bat --desktop    -> Mo cua so Desktop OpenCV
-REM   run.bat --setup-only -> Chi cai dependencies + model + anh meme
+REM One-click launcher for Windows
+REM Options:
+REM   run.bat              -> Open Web Booth in the browser (default)
+REM   run.bat --app        -> Open a frameless Chrome/Edge window
+REM   run.bat --desktop    -> Open the OpenCV desktop window
+REM   run.bat --setup-only -> Install dependencies, download models and verify images
 chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 set "PATH=%USERPROFILE%\.local\bin;%USERPROFILE%\.cargo\bin;%PATH%"
 
-REM Uu tien --web neu khong truyen --web / --app / --desktop / --setup-only
+REM Default to --web unless a UI mode or --setup-only was specified.
 set "DEFAULT_FLAG=--web"
 for %%A in (%*) do (
     if /I "%%~A"=="--web" set "DEFAULT_FLAG="
@@ -43,7 +43,7 @@ if %ERRORLEVEL%==0 (
     goto :end
 )
 
-echo [setup] Chua thay Python hoac uv tren Windows - dang cai tu dong uv...
+echo [setup] Python and uv were not found. Installing uv...
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 uv sync --python 3.12
 "%~dp0.venv\Scripts\python.exe" "%~dp0run.py" %DEFAULT_FLAG% %*
@@ -51,7 +51,7 @@ uv sync --python 3.12
 :end
 if %ERRORLEVEL% neq 0 (
     echo.
-    echo Chuong trinh ket thuc voi ma loi %ERRORLEVEL%.
+    echo Meme Booth exited with error code %ERRORLEVEL%.
     pause
 )
 endlocal

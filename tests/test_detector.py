@@ -5,6 +5,7 @@ Speech Rejection Gate, Personal 512-dim AU Embedding Few-Shot, Desktop GUI, and 
 from __future__ import annotations
 
 import json
+import string
 import sys
 import tempfile
 import urllib.request
@@ -36,6 +37,7 @@ from meme_filter.detector import (  # noqa: E402
 )
 from meme_filter.face_expression import FaceExpressionSignals  # noqa: E402
 from meme_filter.hand_gesture_ml import HAGRID_CLASSES, HaGridHandGestureClassifier  # noqa: E402
+from meme_filter.i18n import get_language, set_language, tr  # noqa: E402
 from meme_filter.packs import list_packs, load_pack  # noqa: E402
 from meme_filter.packs.thinking_monkey import (  # noqa: E402
     HAND_MEME_GESTURE_LABELS as MONKEY_HAND_LABELS,
@@ -634,7 +636,10 @@ def run_unit_tests():
             # Simulate mobile browser speculative TCP preconnect (must NOT block concurrent HTTPS requests!)
             idle_sock = socket.create_connection(("127.0.0.1", psrv.port), timeout=2)
             with urllib.request.urlopen(f"{base_p}/phone", timeout=3, context=ctx) as r:
-                assert r.status == 200 and b"Meme Booth" in r.read()
+                body = r.read()
+                assert r.status == 200 and b"Meme Booth" in body and b"langSelect" in body
+            with urllib.request.urlopen(f"{base_p}/i18n.js", timeout=3, context=ctx) as r:
+                assert b"Stream camera to PC" in r.read()
             if pinfo["https"]:
                 # Plain HTTP hit on HTTPS port should return 302 redirect to https://.../phone
                 with socket.create_connection(("127.0.0.1", psrv.port), timeout=2) as plain:
@@ -662,6 +667,48 @@ def run_unit_tests():
     print(f"[PASS] Camera sources verified (QR decoded, non-blocking HTTPS /phone={pinfo['https']}, {len(cams)} local cams, Android USB status OK)!")
 
 
+def test_languages():
+    translations = json.loads((BASE_DIR / "meme_filter" / "vi.json").read_text(encoding="utf-8"))
+    formatter = string.Formatter()
+
+    def placeholders(text):
+        return [(field, spec) for _, field, spec, _ in formatter.parse(text) if field is not None]
+
+    for message, translation in translations.items():
+        assert placeholders(message) == placeholders(translation), message
+
+    original = get_language()
+    try:
+        for pack_id in ("classic", "thinking_monkey"):
+            set_language("vi")
+            renderer = MemeRenderer(base_dir=BASE_DIR, pack_id=pack_id)
+            images = renderer.images
+            guide = renderer._get_visual_guide(1280, 720)
+            before = renderer.catalog + ([renderer.idle_meta] if renderer.idle_meta else [])
+            reason_vi = classify_meme(FrameSignals(), pack_id=pack_id)[2]
+            set_language("en")
+            renderer.refresh_language()
+            assert renderer.images is images
+            assert renderer._get_visual_guide(1280, 720) is not guide
+            assert classify_meme(FrameSignals(), pack_id=pack_id)[2] != reason_vi
+            after = renderer.catalog + ([renderer.idle_meta] if renderer.idle_meta else [])
+            for vi, en in zip(before, after, strict=True):
+                assert (vi["id"], vi["category_id"]) == (en["id"], en["category_id"])
+                assert vi["category"] != en["category"]
+                assert vi["pose"] == en["pose_vi"] and en["pose"] == vi["pose_en"]
+                assert vi["pose"] and en["pose"] and vi["pose"] != en["pose"]
+        try:
+            set_language("unsupported")
+        except ValueError:
+            assert get_language() == "en"
+        else:
+            raise AssertionError("Invalid language accepted")
+        assert tr("Hands: {}", 2) == "Hands: 2"
+    finally:
+        set_language(original)
+    print("[PASS] Both languages, pack metadata, detection messages and guide refresh verified!")
+
+
 def run_web_studio_and_gui_tests():
     # 1. Test Multi-Pack Web Studio HTTP server routes + Pack API + Calibration Prompt DOM + MJPEG framing
     renderer = MemeRenderer(base_dir=BASE_DIR, pack_id="classic")
@@ -674,6 +721,8 @@ def run_web_studio_and_gui_tests():
         for route, must_contain in [
             ("/", b"calibPrompt"),
             ("/", b"packSelect"),
+            ("/", b"langSelect"),
+            ("/i18n.js", b"boothLocale"),
             ("/", b"btnFaceExpr"),
             ("/styles.css", b".calib-prompt"),
             ("/app.js", b"calibDismissed"),
@@ -778,4 +827,5 @@ def run_web_studio_and_gui_tests():
 
 if __name__ == "__main__":
     run_unit_tests()
+    test_languages()
     run_web_studio_and_gui_tests()

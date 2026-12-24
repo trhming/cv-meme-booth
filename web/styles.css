@@ -798,7 +798,7 @@ button:focus-visible {
   background: var(--ink);
 }
 
-/* Debug Telemetry Chips (visible only when Khung xương is ON) */
+/* Debug Telemetry Chips (visible only when debug mode is on) */
 .booth-telemetry {
   position: absolute;
   top: 10px;
@@ -1187,7 +1187,7 @@ button:focus-visible {
   color: var(--muted);
 }
 
-/* ==================== Stage Modes: Góc màn hình (overlay) & Toàn màn hình (takeover) ==================== */
+/* ==================== Stage Modes: Picture-in-picture (overlay) & Full screen (takeover) ==================== */
 .stage[data-mode="overlay"] {
   grid-template-columns: 1fr;
 }
@@ -1388,9 +1388,8 @@ button:focus-visible {
   font-size: 0.96rem;
   font-weight: 800;
   color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .cell-pose {

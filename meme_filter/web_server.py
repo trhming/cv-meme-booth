@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 import cv2
 import numpy as np
 
+from meme_filter.i18n import browser_script
 from meme_filter.packs import list_packs, load_pack
 
 
@@ -107,6 +108,9 @@ class WebStreamServer:
                     return
                 if path == "/styles.css":
                     self._send_bytes((parent.web_dir / "styles.css").read_bytes(), "text/css; charset=utf-8")
+                    return
+                if path == "/i18n.js":
+                    self._send_bytes(browser_script(parent.web_dir), "application/javascript; charset=utf-8")
                     return
                 if path == "/app.js":
                     self._send_bytes((parent.web_dir / "app.js").read_bytes(), "application/javascript; charset=utf-8")

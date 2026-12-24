@@ -1,18 +1,19 @@
 {
   "id": "classic",
-  "name": "Bộ Cổ Điển (21 Meme)",
+  "name": "Classic (21 memes)",
   "short_name": "Classic · 21",
   "brand_name": "Meme Booth",
-  "description": "21 meme chọn lọc (15 tư thế tay, cơ thể & cầm ly + 6 biểu cảm mặt)",
+  "description": "21 memes with 15 hand, body and cup poses plus 6 facial expressions",
   "uses_phone": false,
   "idle": null,
   "memes": [
     {
       "id": "absolute_cinema",
       "name": "Absolute Cinema",
-      "category": "2 Tay",
+      "category": "Two hands",
       "rank": "#26 Imgflip Top 100",
       "pose_vi": "Giơ 2 tay cao ngang vai/đầu, dang rộng, xòe lòng bàn tay",
+      "pose_en": "Raise both hands to shoulder or head height, spread them apart and open your palms.",
       "cv_signals": [
         "hands_both_raised",
         "open_palms"
@@ -24,9 +25,10 @@
     {
       "id": "shocked_black_guy",
       "name": "Shocked Black Guy",
-      "category": "2 Tay + Đầu",
+      "category": "Hands + head",
       "rank": "Viral Reaction",
       "pose_vi": "Đưa 2 tay ôm sát 2 bên đầu (có thể há miệng thêm)",
+      "pose_en": "Put both hands on the sides of your head. Try opening your mouth too.",
       "cv_signals": [
         "hands_on_head"
       ],
@@ -37,9 +39,10 @@
     {
       "id": "thinking_monkey",
       "name": "Thinking Monkey",
-      "category": "1 Tay + Mặt",
+      "category": "Hand + face",
       "rank": "Viral TikTok / CV Filter",
       "pose_vi": "Đặt ngón trỏ nghiêng/ngang chạm khóe miệng hoặc cằm",
+      "pose_en": "Rest your index finger at an angle against the corner of your mouth or your chin.",
       "cv_signals": [
         "index_finger_near_mouth"
       ],
@@ -50,9 +53,10 @@
     {
       "id": "shushing",
       "name": "Shushing Face",
-      "category": "1 Tay + Mặt",
+      "category": "Hand + face",
       "rank": "Viral Gesture Meme",
       "pose_vi": "Đặt ngón trỏ dựng thẳng đứng ngay giữa môi (suỵt)",
+      "pose_en": "Hold your index finger vertically against the center of your lips.",
       "cv_signals": [
         "shush_finger_on_lips"
       ],
@@ -63,9 +67,10 @@
     {
       "id": "roll_safe",
       "name": "Roll Safe (Think About It)",
-      "category": "1 Tay + Mặt",
+      "category": "Hand + face",
       "rank": "#45 Imgflip Top 100",
       "pose_vi": "Chỉ ngón trỏ chạm vào vùng thái dương",
+      "pose_en": "Touch your temple with your index finger.",
       "cv_signals": [
         "index_finger_at_temple"
       ],
@@ -76,9 +81,10 @@
     {
       "id": "thumbs_up_cat",
       "name": "Thumbs Up Cat",
-      "category": "Cử Chỉ 1 Tay",
+      "category": "One hand",
       "rank": "Viral Cat Reaction",
       "pose_vi": "Giơ ngón cái hướng thẳng lên (Thumbs Up)",
+      "pose_en": "Point your thumb straight up.",
       "cv_signals": [
         "thumbs_up"
       ],
@@ -89,9 +95,10 @@
     {
       "id": "peace_out",
       "name": "Peace Out (Vanishing Guy)",
-      "category": "Cử Chỉ 1 Tay",
+      "category": "One hand",
       "rank": "Classic Gesture Meme",
       "pose_vi": "Giơ 2 ngón trỏ + giữa chữ V (Peace Sign)",
+      "pose_en": "Make a V with your index and middle fingers.",
       "cv_signals": [
         "peace_sign"
       ],
@@ -102,9 +109,10 @@
     {
       "id": "success_kid",
       "name": "Success Kid",
-      "category": "Cử Chỉ 1 Tay",
+      "category": "One hand",
       "rank": "Classic Gesture Meme",
       "pose_vi": "Nắm chặt nắm đấm (Fist Pump) giơ lên trước ngực",
+      "pose_en": "Raise a clenched fist in front of your chest.",
       "cv_signals": [
         "closed_fist_near_chest"
       ],
@@ -115,9 +123,10 @@
     {
       "id": "leo_pointing",
       "name": "Leonardo DiCaprio Pointing",
-      "category": "Cử Chỉ 1 Tay",
+      "category": "One hand",
       "rank": "Classic Pose Meme",
       "pose_vi": "Chỉ 1 ngón trỏ ra xa mặt về phía trước / sang bên",
+      "pose_en": "Point forward or to the side, away from your face.",
       "cv_signals": [
         "pointing_forward"
       ],
@@ -128,9 +137,10 @@
     {
       "id": "one_does_not_simply",
       "name": "One Does Not Simply",
-      "category": "Cử Chỉ 1 Tay",
+      "category": "One hand",
       "rank": "#22 Imgflip Top 100",
       "pose_vi": "Chụm đầu ngón cái + ngón trỏ thành vòng tròn (OK)",
+      "pose_en": "Touch the tips of your thumb and index finger to form an OK sign.",
       "cv_signals": [
         "pinch_ok_gesture"
       ],
@@ -141,9 +151,10 @@
     {
       "id": "trade_offer",
       "name": "Trade Offer",
-      "category": "2 Tay",
+      "category": "Two hands",
       "rank": "#19 Imgflip Top 100",
       "pose_vi": "Chắp 2 bàn tay sát vào nhau trước ngực",
+      "pose_en": "Press your palms together in front of your chest.",
       "cv_signals": [
         "hands_clasped_together"
       ],
@@ -154,9 +165,10 @@
     {
       "id": "khaby_lame",
       "name": "Khaby Lame",
-      "category": "2 Tay",
+      "category": "Two hands",
       "rank": "Viral TikTok Pose",
       "pose_vi": "Xòe 2 lòng bàn tay thấp dưới cằm hướng về trước",
+      "pose_en": "Open both palms below your chin and face them forward.",
       "cv_signals": [
         "both_palms_open_low"
       ],
@@ -167,9 +179,10 @@
     {
       "id": "six_seven_kid",
       "name": "6-7 Kid",
-      "category": "Chuyển Động 2 Tay",
+      "category": "Hand movement",
       "rank": "Viral 2025-2026",
       "pose_vi": "Giơ 2 lòng bàn tay ngửa nhấp lên–xuống luân phiên",
+      "pose_en": "Hold both palms up and alternately move them up and down.",
       "cv_signals": [
         "two_open_palms_alternating"
       ],
@@ -180,9 +193,10 @@
     {
       "id": "disappointed_fan",
       "name": "Disappointed Cricket Fan",
-      "category": "Dáng Toàn Thân",
+      "category": "Full body",
       "rank": "Classic Pose Meme",
       "pose_vi": "Chống 2 tay lên hông (khuỷu tay cong rộng ra 2 bên)",
+      "pose_en": "Put your hands on your hips with your elbows out.",
       "cv_signals": [
         "hands_on_hips"
       ],
@@ -193,9 +207,10 @@
     {
       "id": "hide_the_pain_harold",
       "name": "Hide the Pain Harold",
-      "category": "Vật Thể (Cầm Ly)",
+      "category": "Holding a cup",
       "rank": "#43 Imgflip Top 100",
       "pose_vi": "Cầm ly / cốc nước giơ lên trước camera (YOLO bắt ly)",
+      "pose_en": "Hold a cup or glass up to the camera so YOLO can detect it.",
       "cv_signals": [
         "holding_cup"
       ],
@@ -206,9 +221,10 @@
     {
       "id": "the_rock_eyebrow",
       "name": "The Rock Eyebrow Raise",
-      "category": "Biểu Cảm Mặt",
+      "category": "Facial expression",
       "rank": "Viral Reaction",
       "pose_vi": "Nhướn cao 1 bên lông mày, bên kia hạ/giữ nguyên (AU1/AU2 lệch bên)",
+      "pose_en": "Raise one eyebrow while keeping the other still or lowering it (AU1/AU2).",
       "cv_signals": [
         "asymmetric_eyebrow_raise",
         "libreface_au1_au2"
@@ -220,9 +236,10 @@
     {
       "id": "monkey_puppet",
       "name": "Monkey Puppet (Side Eye)",
-      "category": "Biểu Cảm Mặt",
+      "category": "Facial expression",
       "rank": "#18 Imgflip Top 100",
       "pose_vi": "Giữ đầu thẳng nhưng liếc tròng mắt mạnh sang trái hoặc phải",
+      "pose_en": "Keep your head straight and look as far left or right as you can.",
       "cv_signals": [
         "extreme_side_eye_gaze"
       ],
@@ -233,9 +250,10 @@
     {
       "id": "surprised_pikachu",
       "name": "Surprised Pikachu",
-      "category": "Biểu Cảm Mặt",
+      "category": "Facial expression",
       "rank": "#31 Imgflip Top 100",
       "pose_vi": "Há miệng chữ O giữ yên + trợn mắt & nhướn mày (Surprise + AU5/AU26)",
+      "pose_en": "Hold your mouth in an O, widen your eyes and raise your eyebrows (AU5/AU26).",
       "cv_signals": [
         "emotion_surprise",
         "libreface_au5_au26"
@@ -246,10 +264,11 @@
     },
     {
       "id": "speed_trying_not_to_laugh",
-      "name": "IShowSpeed (Nhịn Cười)",
-      "category": "Biểu Cảm Mặt",
+      "name": "IShowSpeed (Trying Not to Laugh)",
+      "category": "Facial expression",
       "rank": "Viral TikTok / Stream",
       "pose_vi": "Nhắm tịt / nheo chặt 2 mắt + bậm chặt môi nhịn cười (AU6/AU7 + AU23/AU24)",
+      "pose_en": "Squint or close both eyes tightly and press your lips together to hold back a laugh (AU6/AU7 + AU23/AU24).",
       "cv_signals": [
         "eyes_squint_shut",
         "libreface_au23_au24"
@@ -261,9 +280,10 @@
     {
       "id": "megamind_no_bitches",
       "name": "Megamind Peeking",
-      "category": "Biểu Cảm Mặt",
+      "category": "Facial expression",
       "rank": "Viral Reaction",
       "pose_vi": "Ghé sát mặt vào gần camera + cúi nhẹ đầu nhìn lên & nhướn mày (AU1/AU2)",
+      "pose_en": "Lean close, tilt your head down slightly, look up and raise your eyebrows (AU1/AU2).",
       "cv_signals": [
         "close_face_zoom",
         "brow_raise_pitch_down"
@@ -275,9 +295,10 @@
     {
       "id": "chill_guy",
       "name": "Just a Chill Guy",
-      "category": "Biểu Cảm Mặt",
+      "category": "Facial expression",
       "rank": "Viral 2024-2025",
       "pose_vi": "Khép kín môi và cười mỉm nhẹ bình thản (AU12 nhẹ, AU25=0, giữ yên)",
+      "pose_en": "Hold a slight, relaxed smile with your lips closed (low AU12, AU25=0).",
       "cv_signals": [
         "closed_lip_smirk",
         "libreface_au12_calm"

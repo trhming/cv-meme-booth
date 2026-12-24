@@ -91,7 +91,7 @@ def find_uv() -> str | None:
 
 
 def install_uv() -> str | None:
-    print("[setup] Đang cài đặt 'uv' để tự động quản lý Python 3.12 & dependencies...")
+    print("[setup] Installing uv to manage Python 3.12 and dependencies...")
     try:
         if is_windows():
             run_cmd(
@@ -106,7 +106,7 @@ def install_uv() -> str | None:
         else:
             run_cmd(["sh", "-c", "curl -LsSf https://astral.sh/uv/install.sh | sh"])
     except subprocess.CalledProcessError as e:
-        print(f"[warn] Không cài được uv tự động: {e}")
+        print(f"[warn] Could not install uv automatically: {e}")
         return None
     return find_uv()
 
@@ -154,16 +154,16 @@ def venv_has_dependencies(py: Path) -> bool:
 def ensure_environment() -> Path:
     py = venv_python_path()
     if venv_has_dependencies(py):
-        print(f"[ok] Môi trường .venv sẵn sàng ({py})")
+        print(f"[ok] Virtual environment ready ({py})")
         return py
 
     cur_ver = f"{sys.version_info.major}.{sys.version_info.minor}"
-    print(f"[setup] Đang chuẩn bị môi trường cho Meme Booth (OS: {platform.system()}, Python hiện tại: {cur_ver})...")
+    print(f"[setup] Preparing Meme Booth on {platform.system()} (current Python: {cur_ver})...")
 
     # Strategy 1: Use uv (fastest, handles Python 3.12 automatically even if host has Python 3.13/3.14)
     uv = find_uv()
     if uv:
-        print(f"[setup] Dùng uv ({uv}) để đồng bộ Python 3.12 + dependencies...")
+        print(f"[setup] Syncing Python 3.12 and dependencies with uv ({uv})...")
         run_cmd([uv, "sync", "--python", "3.12"])
         if venv_has_dependencies(py):
             return py
@@ -172,7 +172,7 @@ def ensure_environment() -> Path:
     sys_py = find_compatible_system_python()
     if sys_py:
         ver = get_python_version(sys_py)
-        print(f"[setup] Dùng Python hệ thống {ver[0]}.{ver[1]} ({' '.join(sys_py)}) để tạo .venv...")
+        print(f"[setup] Creating .venv with system Python {ver[0]}.{ver[1]} ({' '.join(sys_py)})...")
         if not py.exists():
             run_cmd(sys_py + ["-m", "venv", str(VENV_DIR)])
         run_cmd([str(py), "-m", "pip", "install", "--upgrade", "pip"])
@@ -182,8 +182,8 @@ def ensure_environment() -> Path:
 
     # Strategy 3: Host only has unsupported Python (e.g., 3.13/3.14) and no uv -> auto-install uv
     print(
-        f"[info] MediaPipe hiện chỉ hỗ trợ Python 3.10–3.12 (máy đang dùng Python {cur_ver}).\n"
-        "       Sẽ cài tự động 'uv' để tải Python 3.12 cục bộ cho dự án (không đụng Python hệ thống)."
+        f"[info] This project needs Python 3.10–3.12 for MediaPipe (found Python {cur_ver}).\n"
+        "       Installing uv to download Python 3.12 locally without changing your system Python."
     )
     uv = install_uv()
     if uv:
@@ -192,9 +192,9 @@ def ensure_environment() -> Path:
             return py
 
     raise RuntimeError(
-        "Không thể tự cài đặt môi trường Python 3.12.\n"
-        "Hãy cài thủ công Python 3.12 (https://www.python.org/downloads/) hoặc uv (https://docs.astral.sh/uv/), "
-        "sau đó chạy lại script này."
+        "Could not set up Python 3.12 automatically.\n"
+        "Install Python 3.12 (https://www.python.org/downloads/) or uv (https://docs.astral.sh/uv/), "
+        "then run this script again."
     )
 
 
@@ -226,24 +226,24 @@ def _verify_pack_assets() -> tuple[int, list[str]]:
 def ensure_assets(py: Path):
     missing_models = [m for m in REQUIRED_MODELS if not (MODELS_DIR / m).exists()]
     if missing_models:
-        print(f"[setup] Thiếu {len(missing_models)} model AI -> đang tải tự động...")
+        print(f"[setup] Downloading {len(missing_models)} missing AI models...")
         run_cmd([str(py), str(BASE_DIR / "download_models.py")])
         still_missing = [m for m in REQUIRED_MODELS if not (MODELS_DIR / m).exists()]
         if still_missing:
             raise RuntimeError(
-                f"Vẫn thiếu model trong models/: {still_missing}. "
-                "Nếu thiếu hagridv2_landmarks.onnx, hãy khôi phục từ git hoặc chạy scripts/train_hagridv2_landmarks.py."
+                f"Models still missing from models/: {still_missing}. "
+                "If hagridv2_landmarks.onnx is missing, restore it from Git or run scripts/train_hagridv2_landmarks.py."
             )
     else:
         print(
-            f"[ok] Đủ {len(REQUIRED_MODELS)} model AI "
-            "(MediaPipe + HaGRIDv2 + YOLO11n + EmotiEffLib + LibreFace AU + face-lens Tongue) trong models/"
+            f"[ok] All {len(REQUIRED_MODELS)} AI models are ready in models/ "
+            "(MediaPipe + HaGRIDv2 + YOLO11n + EmotiEffLib + LibreFace AU + face-lens Tongue)"
         )
 
     total_assets, missing_assets = _verify_pack_assets()
     if missing_assets or total_assets == 0:
-        raise RuntimeError(f"Thiếu {len(missing_assets)} ảnh trong packs/: {missing_assets[:6]}")
-    print(f"[ok] Đã sẵn sàng đủ {total_assets} ảnh thuộc các bộ meme trong packs/")
+        raise RuntimeError(f"Missing {len(missing_assets)} images in packs/: {missing_assets[:6]}")
+    print(f"[ok] All {total_assets} meme images are ready in packs/")
 
 
 def main() -> int:
@@ -268,11 +268,11 @@ def main() -> int:
         return 1
 
     if setup_only:
-        print("\n[done] Cài đặt hoàn tất! Chạy lại không có --setup-only để mở Meme Booth Web.")
+        print("\n[done] Setup complete! Run again without --setup-only to open Meme Booth Web.")
         return 0
 
     mode_desc = "Desktop OpenCV" if "--desktop" in app_args else ("App Native" if "--app" in app_args else "Web Booth")
-    print(f"\n[start] Khởi chạy Meme Booth ({mode_desc})...")
+    print(f"\n[start] Launching Meme Booth ({mode_desc})...")
     cmd = [str(py), str(BASE_DIR / "app.py")] + app_args
     try:
         return subprocess.call(cmd, cwd=str(BASE_DIR))

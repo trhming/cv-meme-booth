@@ -28,6 +28,7 @@ from typing import Any, Callable
 import cv2
 import numpy as np
 
+from meme_filter.i18n import browser_script, tr
 from meme_filter.qr_svg import qr_svg
 
 # Linux V4L2 ioctl constants
@@ -206,7 +207,7 @@ def open_local_camera(cam_index: int, width: int, height: int) -> cv2.VideoCaptu
         cap = cv2.VideoCapture(cam_index)
     if not cap.isOpened():
         raise RuntimeError(
-            f"Không mở được camera #{cam_index}. Kiểm tra quyền truy cập hoặc chọn nguồn camera khác."
+            tr("Could not open camera #{}. Check permissions or select a different camera.", cam_index)
         )
     if system in ("Linux", "Windows"):
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
@@ -222,7 +223,7 @@ def open_local_camera(cam_index: int, width: int, height: int) -> cv2.VideoCaptu
     actual_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     actual_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     actual_fps = cap.get(cv2.CAP_PROP_FPS)
-    print(f"Webcam #{cam_index} sẵn sàng: {actual_w}x{actual_h} @ {actual_fps:.0f} FPS (yêu cầu {width}x{height})")
+    print(f"Webcam #{cam_index} ready: {actual_w}x{actual_h} @ {actual_fps:.0f} FPS (requested {width}x{height})")
     return cap
 
 
@@ -230,19 +231,19 @@ def open_url_camera(url: str) -> cv2.VideoCapture:
     """Mode A: Open an HTTP MJPEG / RTSP network stream (IP Webcam, DroidCam, OBS, etc.)."""
     clean_url = url.strip()
     if not clean_url.startswith(("http://", "https://", "rtsp://")):
-        raise RuntimeError("URL camera phải bắt đầu bằng http://, https:// hoặc rtsp://")
+        raise RuntimeError(tr("The camera URL must start with http://, https:// or rtsp://"))
     # Limit FFmpeg open timeout to 6s so unreachable URLs fail fast
     os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp|stimeout;5000000")
     cap = cv2.VideoCapture(clean_url)
     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     if not cap.isOpened():
         cap.release()
-        raise RuntimeError(f"Không kết nối được luồng camera: {clean_url}")
+        raise RuntimeError(tr("Could not connect to camera stream: {}", clean_url))
     ok, frame = cap.read()
     if not ok or frame is None:
         cap.release()
-        raise RuntimeError(f"Mở được kết nối nhưng chưa đọc được khung hình từ: {clean_url}")
-    print(f"IP Camera sẵn sàng ({frame.shape[1]}x{frame.shape[0]}): {clean_url}")
+        raise RuntimeError(tr("Connected but could not read a frame from {}", clean_url))
+    print(f"IP camera ready ({frame.shape[1]}x{frame.shape[0]}): {clean_url}")
     return cap
 
 
@@ -343,7 +344,7 @@ class _TLSThreadingHTTPServer(ThreadingHTTPServer):
                 if first != b"\x16":
                     loc = self.redirect_url or "/phone"
                     body = (
-                        f"<html><body>Đang chuyển sang <a href='{loc}'>{loc}</a>...</body></html>"
+                        tr("<html><body>Redirecting to <a href='{}'>{}</a>...</body></html>", loc, loc)
                     ).encode("utf-8")
                     resp = (
                         b"HTTP/1.1 302 Found\r\n"
@@ -449,6 +450,9 @@ class PhoneCameraServer:
                     else:
                         self._send(HTTPStatus.NOT_FOUND, b"phone.html missing", "text/plain")
                     return
+                if path == "/i18n.js":
+                    self._send(HTTPStatus.OK, browser_script(parent.phone_html_path.parent), "application/javascript; charset=utf-8")
+                    return
                 if path == "/favicon.ico":
                     self.send_response(HTTPStatus.NO_CONTENT)
                     self.send_header("Content-Length", "0")
@@ -514,7 +518,7 @@ class PhoneCameraServer:
         def on_peer(ip: str):
             if ip not in parent._seen_peers and ip != "127.0.0.1":
                 parent._seen_peers.add(ip)
-                print(f"[PhoneCam] Điện thoại đã kết nối tới cổng từ IP {ip}")
+                print(f"[PhoneCam] Phone connected from {ip}")
 
         srv = _TLSThreadingHTTPServer(
             (self.bind_host, self.port),
@@ -534,7 +538,7 @@ class PhoneCameraServer:
         self._server = srv
         self._thread = threading.Thread(target=srv.serve_forever, daemon=True)
         self._thread.start()
-        print(f"Phone Camera Server ({scheme.upper()}) đang lắng nghe tại: {self.url}")
+        print(f"Phone camera server ({scheme.upper()}) listening at {self.url}")
         return self.info()
 
     def stop(self):
@@ -732,7 +736,7 @@ def detect_linux_distro_plan(
         )
         if is_x86_64:
             root_cmd = f"{apt_part} && {_SCRCPY_PREBUILT_INSTALL_CMD}"
-            display_cmd = f"sudo apt update && sudo apt install -y {pkg_str} (+ tải scrcpy mới từ GitHub)"
+            display_cmd = f"sudo apt update && sudo apt install -y {pkg_str} (+ latest scrcpy from GitHub)"
         else:
             root_cmd = apt_part
             display_cmd = f"sudo apt update && sudo apt install -y {pkg_str}"
@@ -751,7 +755,7 @@ def detect_linux_distro_plan(
         copr = "dnf copr enable -y zeno/scrcpy"
         akmod_build = "(command -v akmods >/dev/null 2>&1 && akmods --force || true)"
         root_cmd = f"({rpmfusion}) && {copr} && dnf install -y {pkg_str} && {akmod_build}"
-        display_cmd = f"sudo dnf copr enable -y zeno/scrcpy && sudo dnf install -y {pkg_str} (kèm RPM Fusion Free)"
+        display_cmd = f"sudo dnf copr enable -y zeno/scrcpy && sudo dnf install -y {pkg_str} (including RPM Fusion Free)"
     elif (tokens & {"rhel", "centos", "rocky", "almalinux", "ol"}) or which("dnf"):
         family = "rhel"
         pkg_mgr = "dnf"
@@ -767,7 +771,7 @@ def detect_linux_distro_plan(
         akmod_build = "(command -v akmods >/dev/null 2>&1 && akmods --force || true)"
         if is_x86_64:
             root_cmd = f"{epel_rpmf} && dnf install -y {pkg_str} && {akmod_build} && {_SCRCPY_PREBUILT_INSTALL_CMD}"
-            display_cmd = f"sudo dnf install -y epel-release + RPM Fusion EL + {pkg_str} (+ tải scrcpy mới)"
+            display_cmd = f"sudo dnf install -y epel-release + RPM Fusion EL + {pkg_str} (+ latest scrcpy)"
         else:
             root_cmd = f"{epel_rpmf} && dnf install -y {pkg_str} && {akmod_build}"
             display_cmd = f"sudo dnf install -y epel-release + RPM Fusion EL + {pkg_str}"
@@ -809,15 +813,15 @@ def detect_linux_distro_plan(
 def _find_terminal_launcher(script_path: str) -> list[str] | None:
     """Find an installed desktop terminal emulator to run interactive `sudo` as fallback if pkexec has no agent."""
     candidates: list[tuple[str, list[str]]] = [
-        ("kitty", ["--title", "Meme Booth — Cài đặt Android USB Cam", "bash", script_path]),
-        ("alacritty", ["-t", "Meme Booth — Cài đặt Android USB Cam", "-e", "bash", script_path]),
+        ("kitty", ["--title", "Meme Booth — Android USB camera setup", "bash", script_path]),
+        ("alacritty", ["-t", "Meme Booth — Android USB camera setup", "-e", "bash", script_path]),
         ("konsole", ["-e", "bash", script_path]),
-        ("foot", ["-T", "Meme Booth — Cài đặt Android USB Cam", "bash", script_path]),
+        ("foot", ["-T", "Meme Booth — Android USB camera setup", "bash", script_path]),
         ("ghostty", ["-e", "bash", script_path]),
         ("wezterm", ["start", "--", "bash", script_path]),
         ("gnome-terminal", ["--wait", "--", "bash", script_path]),
         ("xfce4-terminal", ["-e", f"bash {shlex.quote(script_path)}"]),
-        ("xterm", ["-T", "Meme Booth — Cài đặt Android USB Cam", "-e", "bash", script_path]),
+        ("xterm", ["-T", "Meme Booth — Android USB camera setup", "-e", "bash", script_path]),
     ]
     for bin_name, args in candidates:
         exe = shutil.which(bin_name)
@@ -932,21 +936,21 @@ class AndroidUsbCamManager:
 
         missing_hints: list[str] = []
         if not is_linux:
-            missing_hints.append("Chế độ USB scrcpy hiện chỉ hỗ trợ Linux.")
+            missing_hints.append(tr("USB mode with scrcpy is available only on Linux."))
         else:
             if scrcpy_too_old and scrcpy_ver is not None:
                 missing_hints.append(
-                    f"scrcpy v{scrcpy_ver[0]}.{scrcpy_ver[1]} trong repo bị cũ (cần >= 2.2 cho camera) — bấm Cài gói để tự nâng cấp!"
+                    tr("scrcpy v{}.{} is too old for camera support (requires 2.2+). Click Install packages to upgrade.", scrcpy_ver[0], scrcpy_ver[1])
                 )
             if needs_install:
                 if plan.get("display_install_cmd"):
-                    missing_hints.append(f"Cài gói ({plan['name']}): {plan['display_install_cmd']}")
+                    missing_hints.append(tr("Install packages ({}): {}", plan['name'], plan['display_install_cmd']))
                 else:
-                    missing_hints.append("Cài gói thủ công: scrcpy (>=2.2), android-tools/adb, v4l2loopback-dkms")
+                    missing_hints.append(tr("Install manually: scrcpy (>=2.2), android-tools/adb, v4l2loopback-dkms"))
             if needs_modprobe:
-                missing_hints.append(f"Nạp cam ảo: sudo {_MODPROBE_LOOPBACK_CMD}")
+                missing_hints.append(tr("Load virtual camera: sudo {}", _MODPROBE_LOOPBACK_CMD))
             if has_adb and not adb_devs:
-                missing_hints.append("Bật USB Debugging trên điện thoại Android 12+ và cắm cáp USB.")
+                missing_hints.append(tr("Enable USB debugging on Android 12+ and connect a USB cable."))
 
         with self._install_lock:
             inst_state = self._install_state
@@ -987,11 +991,11 @@ class AndroidUsbCamManager:
         """Auto-detect Linux distro, install missing packages & load v4l2loopback asynchronously."""
         st = self.status()
         if not st["supported_os"]:
-            return False, "Tự cài USB Cam chỉ hỗ trợ trên Linux."
+            return False, tr("Automatic USB camera setup requires Linux.")
 
         with self._install_lock:
             if self._install_state == "running":
-                return True, self._install_msg or "Đang cài đặt thư viện USB Cam..."
+                return True, self._install_msg or tr("Installing USB camera dependencies...")
 
         plan = self._distro_plan
         steps: list[str] = []
@@ -999,7 +1003,7 @@ class AndroidUsbCamManager:
             if not plan.get("root_install_cmd"):
                 return (
                     False,
-                    f"Không nhận diện được trình quản lý gói cho {plan.get('name', 'Linux')}. Hãy cài scrcpy, adb, v4l2loopback thủ công.",
+                    tr("Could not detect the package manager for {}. Install scrcpy, adb and v4l2loopback manually.", plan.get('name', 'Linux')),
                 )
             steps.append(plan["root_install_cmd"])
         if st["needs_modprobe"] or st["needs_install"]:
@@ -1011,18 +1015,18 @@ class AndroidUsbCamManager:
                 if ok_s and s_idx is not None and on_started:
                     on_started(s_idx)
                 return ok_s, msg_s
-            return True, "Thư viện scrcpy, adb & v4l2loopback đã sẵn sàng!"
+            return True, tr("scrcpy, adb and v4l2loopback are ready!")
 
         root_cmd = " && ".join(steps)
         action_lbl = (
-            f"cài thư viện cho {plan['name']} ({plan['pkg_manager']})"
+            tr("Installing dependencies for {} ({})", plan['name'], plan['pkg_manager'])
             if st["needs_install"]
-            else "nạp module cam ảo v4l2loopback"
+            else tr("Loading the v4l2loopback virtual camera module")
         )
 
         with self._install_lock:
             self._install_state = "running"
-            self._install_msg = f"Đang {action_lbl} — nhập mật khẩu quản trị nếu hộp thoại hiện lên..."
+            self._install_msg = tr("{} — enter your administrator password if prompted...", action_lbl)
 
         def _worker():
             ok = False
@@ -1046,7 +1050,7 @@ class AndroidUsbCamManager:
                             ok = True
                         elif r.returncode == 126:
                             cancelled = True
-                            err_detail = "Bạn đã hủy nhập mật khẩu quản trị."
+                            err_detail = tr("Administrator authentication canceled.")
                         else:
                             combined = (r.stderr or r.stdout or "").strip()
                             if r.returncode == 127 or "authentication agent" in combined.lower() or "no authorization" in combined.lower():
@@ -1058,23 +1062,23 @@ class AndroidUsbCamManager:
                         # Fallback: open user's desktop terminal to run interactive `sudo`
                         with tempfile.NamedTemporaryFile("w", suffix=".sh", prefix="meme_usb_install_", delete=False) as tf:
                             tf.write("#!/usr/bin/env bash\n")
-                            tf.write(f'echo "=== Meme Booth: {action_lbl} ==="\n')
+                            tf.write('echo "=== Meme Booth: Android USB camera setup ==="\n')
                             tf.write(f"sudo sh -c {shlex.quote(root_cmd)}\n")
                             tf.write("rc=$?\n")
-                            tf.write('if [ "$rc" -eq 0 ]; then echo "[OK] Hoàn tất! Cửa sổ sẽ tự đóng sau 2s..."; sleep 2; ')
-                            tf.write('else echo "[LỖI] Mã thoát $rc. Nhấn Enter để đóng..."; read -r _; fi\n')
+                            tf.write('if [ "$rc" -eq 0 ]; then echo "[OK] Done! Closing in 2 seconds..."; sleep 2; ')
+                            tf.write('else echo "[ERROR] Exit code $rc. Press Enter to close..."; read -r _; fi\n')
                             tf.write("exit $rc\n")
                             tmp_script = tf.name
                         os.chmod(tmp_script, 0o700)
                         term_cmd = _find_terminal_launcher(tmp_script)
                         if term_cmd:
                             with self._install_lock:
-                                self._install_msg = f"Đã mở cửa sổ Terminal ({Path(term_cmd[0]).name}) để nhập mật khẩu sudo..."
+                                self._install_msg = tr("Enter your sudo password in the terminal window ({}).", Path(term_cmd[0]).name)
                             try:
                                 r2 = subprocess.run(term_cmd, timeout=600)
                                 ok = r2.returncode == 0
                                 if not ok:
-                                    err_detail = "Cài đặt trong Terminal chưa hoàn tất (kiểm tra cửa sổ terminal)."
+                                    err_detail = tr("Installation still pending. Check the terminal window.")
                             finally:
                                 try:
                                     os.unlink(tmp_script)
@@ -1085,16 +1089,16 @@ class AndroidUsbCamManager:
                                 os.unlink(tmp_script)
                             except OSError:
                                 pass
-                            err_detail = f"Không có hộp thoại Polkit hoặc Terminal. Hãy chạy tay: {plan.get('display_install_cmd', root_cmd)}"
+                            err_detail = tr("No Polkit dialog or terminal available. Run manually: {}", plan.get('display_install_cmd', root_cmd))
             except subprocess.TimeoutExpired:
-                err_detail = "Quá thời gian cài đặt (timeout)."
+                err_detail = tr("Installation timed out.")
             except Exception as e:
                 err_detail = str(e)
 
             # Re-verify actual availability after command finishes
             post = self.status()
             if ok or (not post["needs_install"] and not post["needs_modprobe"]):
-                final_msg = f"Đã sẵn sàng trên {plan['name']} (adb, scrcpy & cam ảo /dev/video10)!"
+                final_msg = tr("Ready on {} (adb, scrcpy and virtual camera /dev/video10)!", plan['name'])
                 if auto_start_facing:
                     if post["adb_devices"]:
                         ok_s, msg_s, s_idx = self.start(facing=auto_start_facing, size=size)
@@ -1102,31 +1106,31 @@ class AndroidUsbCamManager:
                         if ok_s and s_idx is not None and on_started:
                             on_started(s_idx)
                     else:
-                        final_msg = f"Cài & nạp cam ảo xong cho {plan['name']}! Cắm Android USB Debugging rồi bấm Bật USB Cam."
+                        final_msg = tr("Virtual camera ready on {}! Connect an Android device with USB debugging enabled and click Start USB camera.", plan['name'])
                 with self._install_lock:
                     self._install_state = "done"
                     self._install_msg = final_msg
             else:
-                tail = err_detail.splitlines()[-1] if err_detail else "Cài đặt thất bại"
+                tail = err_detail.splitlines()[-1] if err_detail else tr("Installation failed")
                 with self._install_lock:
                     self._install_state = "error"
                     self._install_msg = tail[:180]
 
         self._install_thread = threading.Thread(target=_worker, daemon=True)
         self._install_thread.start()
-        return True, f"Đang {action_lbl}..."
+        return True, tr("{}...", action_lbl)
 
     def start(self, facing: str = "front", size: str = "1280x720") -> tuple[bool, str, int | None]:
         st = self.status()
         if not st["supported_os"]:
-            return False, "Cách C (scrcpy USB) hiện chỉ hỗ trợ trên Linux.", None
+            return False, tr("Option C (scrcpy over USB) requires Linux."), None
         if st["needs_install"]:
             cmd_hint = st["distro"].get("display_install_cmd") or "scrcpy + adb + v4l2loopback"
-            return False, f"Chưa cài đủ gói ({st['distro']['name']}). Bấm nút Cài gói hoặc chạy: {cmd_hint}", None
+            return False, tr("Missing packages ({}). Click Install packages or run: {}", st['distro']['name'], cmd_hint), None
         if st["needs_modprobe"]:
-            return False, f"Chưa nạp v4l2loopback. Bấm Nạp cam ảo hoặc chạy: sudo {_MODPROBE_LOOPBACK_CMD}", None
+            return False, tr("v4l2loopback is not loaded. Click Load virtual camera or run: sudo {}", _MODPROBE_LOOPBACK_CMD), None
         if not st["adb_devices"]:
-            return False, "Chưa thấy điện thoại Android (bật USB Debugging và chấp nhận trên điện thoại).", None
+            return False, tr("No Android phone detected. Enable USB debugging and approve the connection on your phone."), None
 
         self.stop()
         sink = st["sinks"][0]
@@ -1149,15 +1153,15 @@ class AndroidUsbCamManager:
             time.sleep(1.2)
             if self._proc.poll() is not None:
                 err = (self._proc.stderr.read() if self._proc.stderr else "").strip().splitlines()
-                msg = err[-1] if err else "scrcpy thoát đột ngột"
+                msg = err[-1] if err else tr("scrcpy exited unexpectedly")
                 self._proc = None
-                return False, f"Không khởi chạy được scrcpy camera: {msg}", None
+                return False, tr("Could not start the scrcpy camera: {}", msg), None
             self._active_sink = sink_path
             self._active_index = sink_idx
-            return True, f"Đã nối Android USB Cam ({face_arg}) qua {sink_path}", sink_idx
+            return True, tr("Android USB camera ({}) connected via {}", face_arg, sink_path), sink_idx
         except Exception as e:
             self._proc = None
-            return False, f"Lỗi khởi chạy scrcpy: {e}", None
+            return False, tr("Failed to start scrcpy: {}", e), None
 
     def stop(self):
         if self._proc is not None:
