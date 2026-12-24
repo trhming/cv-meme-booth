@@ -218,7 +218,7 @@ def draw_debug_on_cam(frame_bgr: np.ndarray, result: DetectionResult, show_phone
         if getattr(hand, "is_middle_only", False):
             cv2.circle(out, pts[12], 7, (72, 29, 225), 2, cv2.LINE_AA)
         hand_lbl = describe_hand_gesture(hand)
-        lbl_pos = (max(8, min(w - 180, pts[0][0] - 24)), max(28, min(h - 14, pts[0][1] + 24)))
+        lbl_pos = (max(8, min(w - 210, pts[0][0] - 24)), max(28, min(h - 14, pts[0][1] + 24)))
         cv2.putText(out, hand_lbl, lbl_pos, cv2.FONT_HERSHEY_SIMPLEX, 0.54, (20, 20, 20), 4, cv2.LINE_AA)
         cv2.putText(out, hand_lbl, lbl_pos, cv2.FONT_HERSHEY_SIMPLEX, 0.54, (21, 204, 250), 2, cv2.LINE_AA)
 

@@ -61,18 +61,25 @@ button, input, select {
   gap: 20px;
 }
 
-/* ==================== Top Zine Stamp Bar ==================== */
+/* ==================== Top Zine Stamp Bar (Balanced 2-Row Layout) ==================== */
 .zine-bar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 16px;
+  flex-direction: column;
+  gap: 10px;
   padding-bottom: 14px;
   border-bottom: 2px solid var(--ink);
 }
 
-.bar-identity {
+.bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  width: 100%;
+}
+
+.bar-group {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -83,10 +90,11 @@ button, input, select {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  height: 36px;
   background: var(--lemon);
   border: 2px solid var(--ink);
   box-shadow: 3px 3px 0 var(--ink);
-  padding: 4px 10px;
+  padding: 0 11px;
   border-radius: 3px;
 }
 
@@ -105,22 +113,32 @@ button, input, select {
 
 .brand-name {
   margin: 0;
-  font-size: 1.15rem;
+  font-size: 1.08rem;
   font-weight: 800;
   letter-spacing: -0.02em;
+  line-height: 1;
   color: var(--ink);
 }
 
 .mono-stamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-family: var(--font-mono);
   font-size: 0.76rem;
   font-weight: 700;
   color: var(--ink);
   background: var(--sheet);
   border: 2px solid var(--ink);
-  padding: 4px 8px;
+  padding: 4px 9px;
   border-radius: 3px;
   font-variant-numeric: tabular-nums;
+}
+
+.bar-hw-group .mono-stamp {
+  height: 36px;
+  min-width: 74px;
+  box-shadow: 2px 2px 0 var(--ink);
 }
 
 .mono-stamp:empty {
@@ -135,12 +153,14 @@ button, input, select {
 }
 
 .zine-select {
+  height: 36px;
+  line-height: 32px;
   background-color: var(--sheet);
   color: var(--ink);
   border: 2px solid var(--ink);
   box-shadow: 2px 2px 0 var(--ink);
   border-radius: 3px;
-  padding: 4px 8px 4px 9px;
+  padding: 0 9px 0 10px;
   font-family: var(--font-mono);
   font-size: 0.76rem;
   font-weight: 700;
@@ -159,7 +179,8 @@ button, input, select {
 .res-popover {
   position: absolute;
   top: calc(100% + 8px);
-  left: 0;
+  right: 0;
+  left: auto;
   z-index: 60;
   width: 262px;
   background: var(--sheet);
@@ -240,12 +261,13 @@ button, input, select {
 
 .zine-btn-cam {
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: 0.76rem;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  max-width: 142px;
-  padding: 4px 9px;
+  height: 36px;
+  max-width: 152px;
+  padding: 0 10px;
 }
 
 .zine-btn-cam span:first-child {
@@ -257,7 +279,8 @@ button, input, select {
 .cam-popover {
   position: absolute;
   top: calc(100% + 8px);
-  left: 0;
+  right: 0;
+  left: auto;
   z-index: 65;
   width: min(416px, 94vw);
   background: var(--sheet);
@@ -523,6 +546,8 @@ button, input, select {
 }
 
 .zine-select-sm {
+  height: auto;
+  line-height: normal;
   padding: 4px 6px;
   font-size: 0.72rem;
 }
@@ -533,16 +558,13 @@ button, input, select {
 }
 
 .zine-select-pack {
-  appearance: none;
-  -webkit-appearance: none;
+  height: 36px;
+  line-height: 32px;
   background-color: var(--cobalt);
   color: #FFFFFF;
   font-weight: 800;
-  padding: 4px 26px 4px 10px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23FFFFFF' d='M2 4l4 4 4-4z'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 8px center;
-  background-size: 11px 11px;
+  padding: 0 10px 0 11px;
+  box-shadow: 3px 3px 0 var(--ink);
 }
 
 .zine-select-pack:hover {
@@ -564,6 +586,8 @@ button, input, select {
 
 .stamp-group {
   display: inline-flex;
+  align-items: stretch;
+  height: 34px;
   background: var(--sheet);
   border: 2px solid var(--ink);
   box-shadow: 2px 2px 0 var(--ink);
@@ -572,11 +596,13 @@ button, input, select {
 }
 
 .stamp-tab {
+  display: inline-flex;
+  align-items: center;
   border: none;
   border-right: 2px solid var(--ink);
   background: var(--sheet);
   color: var(--ink);
-  padding: 5px 9px;
+  padding: 0 11px;
   font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
@@ -599,7 +625,15 @@ button, input, select {
 .action-group {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  align-items: center;
+  gap: 8px;
+}
+
+.action-group .zine-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 11px;
 }
 
 .zine-btn {
@@ -1453,6 +1487,14 @@ button:focus-visible {
   .stage[data-mode="takeover"].has-meme .booth-panel {
     position: static;
     width: auto;
+  }
+}
+
+@media (max-width: 760px) {
+  .cam-popover,
+  .res-popover {
+    left: 0;
+    right: auto;
   }
 }
 

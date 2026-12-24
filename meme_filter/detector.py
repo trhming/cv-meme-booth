@@ -172,28 +172,56 @@ class DetectionResult:
 
 
 def describe_hand_gesture(hand: HandFeatures) -> str:
-    """Return a concise Open_Palm-style fused geometric + ML label for one detected hand."""
+    """Return a concise Open_Palm-style fused geometric + ML label with confidence % for one detected hand."""
+    ps = max(hand.palm_size, 0.025)
+
     if hand.is_middle_only:
-        return "Middle_Finger"
+        mid_mcp_y = hand.landmarks[9][1] if len(hand.landmarks) > 9 else hand.palm_center[1]
+        mid_up = max(0.0, (mid_mcp_y - hand.middle_tip[1]) / ps)
+        geom_sc = min(0.97, 0.78 + min(0.19, max(0.0, mid_up - 0.35) * 0.18))
+        return f"Middle_Finger {geom_sc:.0%}"
+
     if hand.is_ok_pinch:
-        return "OK_Pinch"
+        ext_others = sum([hand.middle_extended, hand.ring_extended, hand.pinky_extended])
+        pinch_tight = max(0.0, min(1.0, (0.36 - hand.pinch_ratio) / 0.28))
+        geom_sc = min(0.97, 0.74 + pinch_tight * 0.16 + (0.06 if ext_others >= 3 else 0.02))
+        return f"OK_Pinch {geom_sc:.0%}"
+
     if hand.is_peace_sign:
-        sc = hand.ml_gesture_scores.get("Victory", 0.0)
-        return f"Victory {sc:.0%}" if sc >= 0.45 else "Victory"
+        v_spread = _dist2d(hand.index_tip, hand.middle_tip) / ps
+        geom_sc = min(0.93, 0.78 + min(0.15, max(0.0, v_spread - 0.20) * 0.30))
+        sc = max(hand.ml_gesture_scores.get("Victory", 0.0), geom_sc)
+        return f"Victory {sc:.0%}"
+
     if hand.is_thumbs_up:
-        sc = hand.ml_gesture_scores.get("Thumb_Up", 0.0)
-        return f"Thumb_Up {sc:.0%}" if sc >= 0.45 else "Thumb_Up"
+        th_up = max(0.0, (hand.palm_center[1] - hand.thumb_tip[1]) / ps)
+        geom_sc = min(0.93, 0.80 + min(0.13, th_up * 0.12))
+        sc = max(hand.ml_gesture_scores.get("Thumb_Up", 0.0), geom_sc)
+        return f"Thumb_Up {sc:.0%}"
+
     if hand.is_closed_fist:
-        sc = hand.ml_gesture_scores.get("Closed_Fist", 0.0)
-        return f"Closed_Fist {sc:.0%}" if sc >= 0.45 else "Closed_Fist"
+        geom_sc = 0.85
+        if len(hand.landmarks) >= 21:
+            avg_d = sum(_dist2d((hand.landmarks[t][0], hand.landmarks[t][1]), hand.palm_center) for t in (8, 12, 16, 20)) / (4.0 * ps)
+            geom_sc = min(0.93, max(0.76, 0.96 - max(0.0, avg_d - 0.45) * 0.30))
+        sc = max(hand.ml_gesture_scores.get("Closed_Fist", 0.0), geom_sc)
+        return f"Closed_Fist {sc:.0%}"
+
     if hand.is_index_only:
-        sc = hand.ml_gesture_scores.get("Pointing_Up", 0.0)
         if hand.index_pointing_up:
-            return f"Pointing_Up {sc:.0%}" if sc >= 0.45 else "Pointing_Up"
-        return "Pointing"
+            geom_sc = min(0.94, 0.80 + max(0.0, (50.0 - hand.index_angle_deg) / 50.0) * 0.14)
+            sc = max(hand.ml_gesture_scores.get("Pointing_Up", 0.0), geom_sc)
+            return f"Pointing_Up {sc:.0%}"
+        idx_reach = _dist2d(hand.index_mcp, hand.index_tip) / ps
+        geom_sc = min(0.95, 0.78 + min(0.17, idx_reach * 0.14))
+        return f"Pointing {geom_sc:.0%}"
+
     if hand.is_open_palm:
-        sc = hand.ml_gesture_scores.get("Open_Palm", 0.0)
-        return f"Open_Palm {sc:.0%}" if sc >= 0.45 else "Open_Palm"
+        ext_cnt = sum([hand.thumb_extended, hand.index_extended, hand.middle_extended, hand.ring_extended, hand.pinky_extended])
+        geom_sc = 0.88 if ext_cnt >= 5 else (0.83 if ext_cnt == 4 else 0.78)
+        sc = max(hand.ml_gesture_scores.get("Open_Palm", 0.0), geom_sc)
+        return f"Open_Palm {sc:.0%}"
+
     if hand.ml_gesture and hand.ml_gesture != "None":
         return f"{hand.ml_gesture} {hand.ml_gesture_score:.0%}"
     return "Cupped_Hand"

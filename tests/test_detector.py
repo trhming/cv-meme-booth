@@ -258,12 +258,28 @@ def run_unit_tests():
         covered.add(got_id)
     assert covered == expected_ids
     assert len(HAND_MEME_GESTURE_LABELS) == 15
-    assert describe_hand_gesture(make_hand(is_middle_only=True)) == "Middle_Finger"
-    assert describe_hand_gesture(make_hand(is_ok_pinch=True)) == "OK_Pinch"
-    assert describe_hand_gesture(make_hand(is_peace_sign=True)) == "Victory"
-    assert describe_hand_gesture(make_hand(is_index_only=True, index_pointing_up=False)) == "Pointing"
+    # Verify every active hand gesture label includes real fused geometric+ML confidence % (not bare label!)
+    lbl_mid = describe_hand_gesture(make_hand(is_middle_only=True))
+    lbl_ok = describe_hand_gesture(make_hand(is_ok_pinch=True, pinch_ratio=0.18))
+    lbl_vic = describe_hand_gesture(make_hand(is_peace_sign=True))
+    lbl_thu = describe_hand_gesture(make_hand(is_thumbs_up=True))
+    lbl_fst = describe_hand_gesture(make_hand(is_closed_fist=True))
+    lbl_pup = describe_hand_gesture(make_hand(is_index_only=True, index_pointing_up=True))
+    lbl_pt = describe_hand_gesture(make_hand(is_index_only=True, index_pointing_up=False))
+    lbl_op = describe_hand_gesture(make_hand(is_open_palm=True))
+    for lbl, prefix in [
+        (lbl_mid, "Middle_Finger "),
+        (lbl_ok, "OK_Pinch "),
+        (lbl_vic, "Victory "),
+        (lbl_thu, "Thumb_Up "),
+        (lbl_fst, "Closed_Fist "),
+        (lbl_pup, "Pointing_Up "),
+        (lbl_pt, "Pointing "),
+        (lbl_op, "Open_Palm "),
+    ]:
+        assert lbl.startswith(prefix) and lbl.endswith("%"), f"Expected % confidence on hand badge: {lbl!r}"
     assert describe_hand_gesture(make_hand()) == "Cupped_Hand"
-    print("[PASS] All 21/21 Classic rules & 15 English Open_Palm-style hand debug gestures verified!")
+    print(f"[PASS] All 21/21 Classic rules & per-hand % badges verified ({lbl_mid}, {lbl_ok}, {lbl_pt})!")
 
     # Thinking Monkey Pack (17 non-overlapping variants + Staring Monkey Idle + Arms_Crossed Pose)
     packs_meta = list_packs(BASE_DIR)

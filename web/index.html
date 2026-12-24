@@ -23,30 +23,33 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Meme Booth — Phòng chụp bắt pose tự động</title>
-  <link rel="stylesheet" href="/styles.css?v=14" />
-  <script defer src="/app.js?v=14"></script>
+  <link rel="stylesheet" href="/styles.css?v=16" />
+  <script defer src="/app.js?v=16"></script>
 </head>
 <body>
   <div class="zine-sheet">
-    <!-- Top Zine Stamp Bar -->
+    <!-- Top Zine Stamp Bar (Balanced 2-Row Layout) -->
     <header class="zine-bar">
-      <div class="bar-identity">
-        <div class="brand-stamp">
-          <span class="stamp-dot" id="liveLed" aria-hidden="true"></span>
-          <h1 class="brand-name" id="brandName">Meme Booth</h1>
+      <div class="bar-row bar-row-top">
+        <div class="bar-group bar-brand-group">
+          <div class="brand-stamp">
+            <span class="stamp-dot" id="liveLed" aria-hidden="true"></span>
+            <h1 class="brand-name" id="brandName">Meme Booth</h1>
+          </div>
+
+          <!-- Meme Pack Selector (Hot-Switch without restarting webcam or reloading AI models) -->
+          <div class="pack-control" id="packControl">
+            <label class="sr-only" for="packSelect">Bộ meme</label>
+            <select class="zine-select zine-select-pack" id="packSelect" title="Chuyển bộ meme (Classic 21 ↔ Thinking Monkey 17)">
+              <option value="classic">Classic · 21</option>
+              <option value="thinking_monkey">Monkey · 17</option>
+            </select>
+          </div>
         </div>
 
-        <!-- Meme Pack Selector (Hot-Switch without restarting webcam or reloading AI models) -->
-        <div class="pack-control" id="packControl">
-          <label class="sr-only" for="packSelect">Bộ meme</label>
-          <select class="zine-select zine-select-pack" id="packSelect" title="Chuyển bộ meme (Classic 21 ↔ Thinking Monkey 17)">
-            <option value="classic">Classic · 21</option>
-            <option value="thinking_monkey">Monkey · 17</option>
-          </select>
-        </div>
-
-        <!-- Camera Source Picker (Local + Mode A URL + Mode B Phone QR + Mode C Android USB Linux) -->
-        <div class="cam-control" id="camControl">
+        <div class="bar-group bar-hw-group">
+          <!-- Camera Source Picker (Local + Mode A URL + Mode B Phone QR + Mode C Android USB Linux) -->
+          <div class="cam-control" id="camControl">
           <button type="button" class="zine-btn zine-btn-cam" id="btnCamSource" aria-expanded="false" aria-haspopup="dialog" title="Chọn camera máy tính hoặc điện thoại">
             <span id="camSourceLabel">Cam 0</span> <span class="caret" aria-hidden="true">▾</span>
           </button>
@@ -150,25 +153,28 @@
         </div>
 
         <span class="mono-stamp" id="fpsPill">-- fps</span>
+        </div>
       </div>
 
-      <div class="bar-controls">
-        <!-- Layout Switcher -->
-        <div class="stamp-group" role="group" aria-label="Bố cục hiển thị">
-          <button class="stamp-tab active" data-mode-btn="split">Chia đôi</button>
-          <button class="stamp-tab" data-mode-btn="overlay">Góc màn hình</button>
-          <button class="stamp-tab" data-mode-btn="takeover">Toàn màn hình</button>
-        </div>
+      <div class="bar-row bar-row-controls">
+        <div class="bar-group bar-switches-group">
+          <!-- Layout Switcher -->
+          <div class="stamp-group" role="group" aria-label="Bố cục hiển thị">
+            <button class="stamp-tab active" data-mode-btn="split">Chia đôi</button>
+            <button class="stamp-tab" data-mode-btn="overlay">Góc màn hình</button>
+            <button class="stamp-tab" data-mode-btn="takeover">Toàn màn hình</button>
+          </div>
 
-        <!-- Detection Engine Switcher -->
-        <div class="stamp-group" role="group" aria-label="Bộ nhận diện">
-          <button class="stamp-tab active" data-engine-btn="hybrid">Kết hợp</button>
-          <button class="stamp-tab" data-engine-btn="personal">Cá nhân</button>
-          <button class="stamp-tab" data-engine-btn="auto">Tự động</button>
+          <!-- Detection Engine Switcher -->
+          <div class="stamp-group" role="group" aria-label="Bộ nhận diện">
+            <button class="stamp-tab active" data-engine-btn="hybrid">Kết hợp</button>
+            <button class="stamp-tab" data-engine-btn="personal">Cá nhân</button>
+            <button class="stamp-tab" data-engine-btn="auto">Tự động</button>
+          </div>
         </div>
 
         <!-- Action Stamps -->
-        <div class="action-group">
+        <div class="bar-group action-group">
           <button class="zine-btn zine-btn-rec hidden" id="btnTopExitPreview" title="Thoát chế độ xem thử (ESC)">Tắt xem thử</button>
           <button class="zine-btn active" id="btnFaceExpr" aria-pressed="true" title="Bật/tắt 6 meme biểu cảm khuôn mặt (EmotiEffLib + LibreFace AU)">Biểu cảm mặt</button>
           <button class="zine-btn" id="btnDebug" aria-pressed="false">Khung xương</button>
