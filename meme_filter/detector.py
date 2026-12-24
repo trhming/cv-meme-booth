@@ -186,19 +186,19 @@ class DetectionResult:
 
 
 def describe_hand_gesture(hand: HandFeatures) -> str:
-    """Return the real HaGRIDv2 ONNX softmax label & confidence % for one detected hand (no geometric heuristics)."""
-    return format_hagrid_label(hand.ml_gesture, hand.ml_gesture_score, hand.ml_gesture_scores)
+    """Return the native HaGRIDv2 ONNX class name & real softmax % for one detected hand."""
+    return format_hagrid_label(hand.ml_gesture, hand.ml_gesture_score)
 
 
 def summarize_debug_gestures(result: DetectionResult, pack_id: str | None = None) -> tuple[str, bool]:
-    """Summarize active hand/object/arm meme gestures in Open_Palm style for the active pack."""
+    """Summarize active hand/object/arm meme gestures in native HaGRIDv2 snake_case for the active pack."""
     pid = normalize_pack_id(pack_id or result.pack_id)
     spec = load_pack(pid)
     return spec.summarize_debug_gestures_fn(result)
 
 
 def summarize_debug_gesture_ascii(result: DetectionResult, pack_id: str | None = None) -> str:
-    """Compact Open_Palm-style gesture badge for OpenCV frame overlay for the active pack."""
+    """Compact native HaGRIDv2-style gesture badge for OpenCV frame overlay for the active pack."""
     pid = normalize_pack_id(pack_id or result.pack_id)
     spec = load_pack(pid)
     return spec.summarize_debug_gesture_ascii_fn(result)

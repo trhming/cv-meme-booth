@@ -22,28 +22,28 @@ if TYPE_CHECKING:
 
 FACE_MEME_IDS = CLASSIC_FACE_MEME_IDS
 
-# Concise English gesture labels (Open_Palm style) for Classic hand/arm/cup memes only
+# Native HaGRIDv2 class names (and matching snake_case context poses) for Classic hand/arm/cup memes
 HAND_MEME_GESTURE_LABELS: dict[str, str] = {
-    "absolute_cinema": "Hands_Up",
-    "shocked_black_guy": "Hands_On_Head",
-    "thinking_monkey": "Finger_On_Chin",
-    "shushing": "Shush_Finger",
-    "roll_safe": "Finger_At_Temple",
-    "thumbs_up_cat": "Thumb_Up",
-    "peace_out": "Victory",
-    "success_kid": "Closed_Fist",
-    "leo_pointing": "Pointing",
-    "one_does_not_simply": "OK_Pinch",
-    "trade_offer": "Hands_Clasped",
-    "khaby_lame": "Palms_Low",
-    "six_seven_kid": "Six_Seven",
-    "disappointed_fan": "Hands_On_Hips",
-    "hide_the_pain_harold": "Holding_Cup",
+    "absolute_cinema": "hands_up",
+    "shocked_black_guy": "hands_on_head",
+    "thinking_monkey": "finger_on_chin",
+    "shushing": "mute",
+    "roll_safe": "finger_at_temple",
+    "thumbs_up_cat": "like",
+    "peace_out": "peace",
+    "success_kid": "fist",
+    "leo_pointing": "point",
+    "one_does_not_simply": "ok",
+    "trade_offer": "holy",
+    "khaby_lame": "palms_low",
+    "six_seven_kid": "six_seven",
+    "disappointed_fan": "hands_on_hips",
+    "hide_the_pain_harold": "holding_cup",
 }
 
 
 def summarize_debug_gestures(result: "DetectionResult") -> tuple[str, bool]:
-    """Summarize active Classic hand/arm/cup meme gestures in Open_Palm style for Debug telemetry."""
+    """Summarize active Classic hand/arm/cup meme gestures in native HaGRIDv2 style for Debug telemetry."""
     from meme_filter.detector import describe_hand_gesture
 
     sig = result.signals
@@ -65,7 +65,7 @@ def summarize_debug_gestures(result: "DetectionResult") -> tuple[str, bool]:
             break
 
     if "six_seven_kid" not in seen_ids and sig.six_seven_score >= 0.35:
-        matched_parts.append(f"Six_Seven {sig.six_seven_score:.0%}")
+        matched_parts.append(f"six_seven {sig.six_seven_score:.0%}")
 
     if matched_parts:
         return ", ".join(matched_parts), True
@@ -75,7 +75,7 @@ def summarize_debug_gestures(result: "DetectionResult") -> tuple[str, bool]:
 
 
 def summarize_debug_gesture_ascii(result: "DetectionResult") -> str:
-    """Compact Open_Palm-style gesture badge for OpenCV frame overlay (Classic pack)."""
+    """Compact native HaGRIDv2-style gesture badge for OpenCV frame overlay (Classic pack)."""
     sig = result.signals
     top_id = result.raw_meme_id or result.active_meme_id
     if top_id and top_id in HAND_MEME_GESTURE_LABELS:
@@ -85,7 +85,7 @@ def summarize_debug_gesture_ascii(result: "DetectionResult") -> str:
             conf = result.candidates[0][1]
         return f"{lbl} {conf:.0%}" if conf > 0 else lbl
     if sig.six_seven_score >= 0.35:
-        return f"Six_Seven {sig.six_seven_score:.0%}"
+        return f"six_seven {sig.six_seven_score:.0%}"
     return ""
 
 
@@ -414,15 +414,15 @@ def classify_classic(
             add("one_does_not_simply", max(0.91, p_ok), f"Chụm ngón cái + trỏ OK ({tag})")
         if h.is_peace_sign:
             ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_VICTORY_CLASSES)
-            tag = f"HaGRIDv2 Victory {ml_s:.0%}" if ml_s >= 0.45 else "Peace Sign"
+            tag = f"HaGRIDv2 peace {ml_s:.0%}" if ml_s >= 0.45 else "peace"
             add("peace_out", max(0.90, ml_s), f"Giơ 2 ngón chữ V ({tag})")
         if h.is_thumbs_up:
             ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_THUMBS_UP_CLASSES)
-            tag = f"HaGRIDv2 like {ml_s:.0%}" if ml_s >= 0.45 else "Thumbs Up"
+            tag = f"HaGRIDv2 like {ml_s:.0%}" if ml_s >= 0.45 else "like"
             add("thumbs_up_cat", max(0.92, ml_s), f"Giơ ngón cái ({tag})")
         if h.is_closed_fist and h.palm_center[1] < 0.82:
             ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_FIST_CLASSES)
-            tag = f"HaGRIDv2 fist {ml_s:.0%}" if ml_s >= 0.45 else "Fist Pump"
+            tag = f"HaGRIDv2 fist {ml_s:.0%}" if ml_s >= 0.45 else "fist"
             add("success_kid", max(0.87, ml_s), f"Nắm chặt nắm đấm ({tag})")
         if h.is_index_only:
             away_from_face = (

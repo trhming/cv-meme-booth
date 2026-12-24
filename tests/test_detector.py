@@ -262,21 +262,22 @@ def run_unit_tests():
         covered.add(got_id)
     assert covered == expected_ids
     assert len(HAND_MEME_GESTURE_LABELS) == 15
-    # Verify wrist Debug labels use pure HaGRIDv2 ONNX softmax % (ZERO fabricated geometric heuristics!)
-    assert describe_hand_gesture(make_hand(ml_gesture="middle_finger", ml_gesture_score=0.94)) == "Middle_Finger 94%"
-    assert describe_hand_gesture(make_hand(ml_gesture="ok", ml_gesture_score=0.91)) == "OK_Pinch 91%"
-    assert describe_hand_gesture(make_hand(ml_gesture="point", ml_gesture_score=0.89)) == "Pointing 89%"
-    assert describe_hand_gesture(make_hand(ml_gesture="one", ml_gesture_score=0.90)) == "Pointing_Up 90%"
-    assert describe_hand_gesture(make_hand(ml_gesture="mute", ml_gesture_score=0.93)) == "Shush 93%"
-    assert describe_hand_gesture(make_hand(ml_gesture="like", ml_gesture_score=0.96)) == "Thumb_Up 96%"
-    assert describe_hand_gesture(make_hand(ml_gesture="peace", ml_gesture_score=0.55, ml_gesture_scores={"peace": 0.55, "peace_inverted": 0.40})) == "Victory 95%"
-    assert describe_hand_gesture(make_hand(ml_gesture="fist", ml_gesture_score=0.92)) == "Closed_Fist 92%"
-    assert describe_hand_gesture(make_hand(ml_gesture="palm", ml_gesture_score=0.60, ml_gesture_scores={"palm": 0.60, "stop": 0.33})) == "Open_Palm 93%"
-    assert describe_hand_gesture(make_hand(ml_gesture="no_gesture", ml_gesture_score=0.88)) == "No_Gesture 88%"
+    # Verify wrist Debug labels use exact native HaGRIDv2 34-class names + real ONNX softmax % (ZERO heuristics!)
+    assert describe_hand_gesture(make_hand(ml_gesture="middle_finger", ml_gesture_score=0.94)) == "middle_finger 94%"
+    assert describe_hand_gesture(make_hand(ml_gesture="ok", ml_gesture_score=0.91)) == "ok 91%"
+    assert describe_hand_gesture(make_hand(ml_gesture="point", ml_gesture_score=0.89)) == "point 89%"
+    assert describe_hand_gesture(make_hand(ml_gesture="one", ml_gesture_score=0.90)) == "one 90%"
+    assert describe_hand_gesture(make_hand(ml_gesture="mute", ml_gesture_score=0.93)) == "mute 93%"
+    assert describe_hand_gesture(make_hand(ml_gesture="like", ml_gesture_score=0.96)) == "like 96%"
+    assert describe_hand_gesture(make_hand(ml_gesture="peace_inverted", ml_gesture_score=0.94)) == "peace_inverted 94%"
+    assert describe_hand_gesture(make_hand(ml_gesture="fist", ml_gesture_score=0.92)) == "fist 92%"
+    assert describe_hand_gesture(make_hand(ml_gesture="palm", ml_gesture_score=0.93)) == "palm 93%"
+    assert describe_hand_gesture(make_hand(ml_gesture="holy", ml_gesture_score=0.85)) == "holy 85%"
+    assert describe_hand_gesture(make_hand(ml_gesture="no_gesture", ml_gesture_score=0.88)) == "no_gesture 88%"
     # Confirm ZERO fake geometric % is fabricated when ml_gesture is unset
-    assert describe_hand_gesture(make_hand(is_middle_only=True, ml_gesture="None")) == "No_Gesture"
-    assert describe_hand_gesture(make_hand(is_ok_pinch=True, pinch_ratio=0.18, ml_gesture="None")) == "No_Gesture"
-    print("[PASS] All 21/21 Classic rules & pure HaGRIDv2 ONNX softmax wrist badges verified!")
+    assert describe_hand_gesture(make_hand(is_middle_only=True, ml_gesture="None")) == "no_gesture"
+    assert describe_hand_gesture(make_hand(is_ok_pinch=True, pinch_ratio=0.18, ml_gesture="None")) == "no_gesture"
+    print("[PASS] All 21/21 Classic rules & native HaGRIDv2 ONNX softmax wrist badges verified!")
 
     # Thinking Monkey Pack (17 non-overlapping variants + Staring Monkey Idle + Arms_Crossed Pose)
     packs_meta = list_packs(BASE_DIR)
@@ -326,7 +327,7 @@ def run_unit_tests():
     got_ap, conf_ap, reason_ap, cands_ap = classify_meme(arms_crossed, baseline=base, pack_id="thinking_monkey")
     assert got_ap == "monkey_angry"
     ap_res = DetectionResult(active_meme_id=got_ap, raw_meme_id=got_ap, confidence=conf_ap, reason=reason_ap, signals=arms_crossed, candidates=cands_ap, pack_id="thinking_monkey")
-    assert "Arms_Crossed" in summarize_debug_gestures(ap_res)[0] and "Arms_Crossed" in summarize_debug_gesture_ascii(ap_res)
+    assert "arms_crossed" in summarize_debug_gestures(ap_res)[0] and "arms_crossed" in summarize_debug_gesture_ascii(ap_res)
 
     desk_phone = FrameSignals(face=face, hands=[], phones=[CupBox(0.80, 0.72, 0.92, 0.95, score=0.88, label="cell phone", kind="phone")], phone_is_held=False)
     assert classify_meme(desk_phone, baseline=base, pack_id="thinking_monkey")[0] is None
@@ -339,8 +340,8 @@ def run_unit_tests():
     raw_mid[17], raw_mid[18], raw_mid[19], raw_mid[20] = (0.60, 0.60, 0.0), (0.59, 0.57, 0.0), (0.58, 0.62, 0.0), (0.58, 0.65, 0.0)
     hf_mid = extract_hand_features(raw_mid, ml_gesture="middle_finger", ml_gesture_score=0.95)
     assert hf_mid.is_middle_only and not hf_mid.is_peace_sign and not hf_mid.is_closed_fist
-    assert describe_hand_gesture(hf_mid) == "Middle_Finger 95%"
-    print("[PASS] All 17/17 Thinking Monkey rules + Arms_Crossed + Middle_Finger + Phone guards verified!")
+    assert describe_hand_gesture(hf_mid) == "middle_finger 95%"
+    print("[PASS] All 17/17 Thinking Monkey rules + arms_crossed + middle_finger + Phone guards verified!")
 
     # Guard 0: HaGRIDv2 34-class ONNX Hand Landmark Classifier validation & < 1.0 ms/hand CPU latency benchmark
     import time

@@ -55,44 +55,6 @@ HAGRID_CLASS_TO_IDX: dict[str, int] = {name: i for i, name in enumerate(HAGRID_C
 NUM_CLASSES = len(HAGRID_CLASSES)
 FEATURE_DIM = 102
 
-# Clean Open_Palm-style display names for Debug wrist overlay (paired with real ONNX softmax %)
-HAGRID_DISPLAY_LABELS: dict[str, str] = {
-    "call": "Call",
-    "dislike": "Thumb_Down",
-    "fist": "Closed_Fist",
-    "four": "Four",
-    "grabbing": "Grabbing",
-    "grip": "Grip",
-    "hand_heart": "Heart",
-    "hand_heart2": "Heart",
-    "holy": "Hands_Clasped",
-    "like": "Thumb_Up",
-    "little_finger": "Pinky",
-    "middle_finger": "Middle_Finger",
-    "mute": "Shush",
-    "no_gesture": "No_Gesture",
-    "ok": "OK_Pinch",
-    "one": "Pointing_Up",
-    "palm": "Open_Palm",
-    "peace": "Victory",
-    "peace_inverted": "Victory",
-    "point": "Pointing",
-    "rock": "Rock",
-    "stop": "Open_Palm",
-    "stop_inverted": "Open_Palm",
-    "take_picture": "Frame",
-    "three": "Three",
-    "three2": "Three",
-    "three3": "Three",
-    "three_gun": "Gun",
-    "thumb_index": "Thumb_Index",
-    "thumb_index2": "Thumb_Index",
-    "timeout": "Timeout",
-    "two_up": "Victory",
-    "two_up_inverted": "Victory",
-    "xsign": "X_Sign",
-}
-
 # Precomputed landmark index arrays for vectorized feature extraction (102 dims)
 _JOINT_TRIPLETS = np.asarray(
     [
@@ -196,13 +158,13 @@ def extract_landmark_features(
     return extract_landmark_features_batch(xy[None, :, :], aspect_ratios=aspect_ratio)[0]
 
 
-# Semantic HaGRIDv2 class groups used by downstream pack rules (backward-compatible with legacy test names)
-HAGRID_OPEN_PALM_CLASSES: tuple[str, ...] = ("palm", "stop", "stop_inverted", "Open_Palm")
-HAGRID_FIST_CLASSES: tuple[str, ...] = ("fist", "Closed_Fist")
-HAGRID_VICTORY_CLASSES: tuple[str, ...] = ("peace", "peace_inverted", "two_up", "two_up_inverted", "Victory")
-HAGRID_THUMBS_UP_CLASSES: tuple[str, ...] = ("like", "Thumb_Up")
-HAGRID_POINT_UP_CLASSES: tuple[str, ...] = ("one", "mute", "Pointing_Up")
-HAGRID_POINT_CLASSES: tuple[str, ...] = ("point", "one", "mute", "Pointing_Up")
+# Semantic HaGRIDv2 class groups used by downstream pack rules (native 34-class taxonomy only)
+HAGRID_OPEN_PALM_CLASSES: tuple[str, ...] = ("palm", "stop", "stop_inverted")
+HAGRID_FIST_CLASSES: tuple[str, ...] = ("fist",)
+HAGRID_VICTORY_CLASSES: tuple[str, ...] = ("peace", "peace_inverted", "two_up", "two_up_inverted")
+HAGRID_THUMBS_UP_CLASSES: tuple[str, ...] = ("like",)
+HAGRID_POINT_UP_CLASSES: tuple[str, ...] = ("one", "mute")
+HAGRID_POINT_CLASSES: tuple[str, ...] = ("point", "one", "mute")
 HAGRID_OK_CLASSES: tuple[str, ...] = ("ok",)
 HAGRID_MIDDLE_CLASSES: tuple[str, ...] = ("middle_finger",)
 HAGRID_MUTE_CLASSES: tuple[str, ...] = ("mute",)
@@ -216,25 +178,11 @@ def hagrid_group_score(scores: dict[str, float] | None, group: tuple[str, ...]) 
     return float(min(1.0, sum(scores.get(name, 0.0) for name in group)))
 
 
-def format_hagrid_label(
-    gesture_name: str,
-    score: float,
-    scores: dict[str, float] | None = None,
-) -> str:
-    """Format a HaGRIDv2 class + real ONNX softmax score into a concise Debug wrist badge."""
+def format_hagrid_label(gesture_name: str, score: float) -> str:
+    """Format native HaGRIDv2 class name + real ONNX softmax % for Debug wrist overlay."""
     if not gesture_name or gesture_name == "None":
-        return "No_Gesture"
-    display = HAGRID_DISPLAY_LABELS.get(gesture_name, gesture_name)
-    final_score = float(score)
-    if scores:
-        # Marginalize exact softmax mass over classes sharing the same display label (e.g. palm+stop -> Open_Palm)
-        grouped = sum(
-            float(sc)
-            for cls, sc in scores.items()
-            if HAGRID_DISPLAY_LABELS.get(cls, cls) == display
-        )
-        final_score = min(1.0, max(final_score, grouped))
-    return f"{display} {final_score:.0%}" if final_score > 0.0 else display
+        return "no_gesture"
+    return f"{gesture_name} {score:.0%}" if score > 0.0 else gesture_name
 
 
 @dataclass(frozen=True)

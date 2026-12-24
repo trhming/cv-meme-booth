@@ -21,18 +21,18 @@ if TYPE_CHECKING:
 
 FACE_MEME_IDS = THINKING_MONKEY_FACE_MEME_IDS
 
-# Concise English gesture labels (Open_Palm style) for Thinking Monkey hand/object/pose memes only
+# Native HaGRIDv2 class names (and matching snake_case context poses) for Thinking Monkey hand/object/pose memes
 HAND_MEME_GESTURE_LABELS: dict[str, str] = {
-    "monkey_holding_cup": "Holding_Cup",
-    "monkey_holding_phone": "Holding_Phone",
-    "monkey_absolute_cinema": "Hands_Up",
-    "monkey_shy_polite": "Hands_Clasped",
-    "monkey_thinking": "Finger_On_Chin",
-    "monkey_shushing": "Shush_Finger",
-    "monkey_idea": "Index_Up",
-    "monkey_thumbs_up": "Thumb_Up",
-    "monkey_peace_out": "Victory",
-    "monkey_middle_finger": "Middle_Finger",
+    "monkey_holding_cup": "holding_cup",
+    "monkey_holding_phone": "holding_phone",
+    "monkey_absolute_cinema": "hands_up",
+    "monkey_shy_polite": "holy",
+    "monkey_thinking": "finger_on_chin",
+    "monkey_shushing": "mute",
+    "monkey_idea": "one",
+    "monkey_thumbs_up": "like",
+    "monkey_peace_out": "peace",
+    "monkey_middle_finger": "middle_finger",
 }
 
 
@@ -45,7 +45,7 @@ def _resolve_hand_gesture_label(mid: str | None, reason: str, sig: "FrameSignals
         return HAND_MEME_GESTURE_LABELS[mid]
     if mid == "monkey_angry":
         if "Khoanh" in (reason or ""):
-            return "Arms_Crossed"
+            return "arms_crossed"
         pose = sig.pose
         if pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:
             ls, rs = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
@@ -53,12 +53,12 @@ def _resolve_hand_gesture_label(mid: str | None, reason: str, sig: "FrameSignals
             if all(p[2] > 0.58 for p in (ls, rs, lw, rw)):
                 sw = max(abs(ls[0] - rs[0]), 0.10)
                 if (lw[0] - rw[0]) * (ls[0] - rs[0]) < -0.05 * sw:
-                    return "Arms_Crossed"
+                    return "arms_crossed"
     return None
 
 
 def summarize_debug_gestures(result: "DetectionResult") -> tuple[str, bool]:
-    """Summarize active Thinking Monkey hand/object/arm gestures in Open_Palm style for Debug telemetry."""
+    """Summarize active Thinking Monkey hand/object/arm gestures in native HaGRIDv2 style for Debug telemetry."""
     from meme_filter.detector import describe_hand_gesture
 
     sig = result.signals
@@ -88,7 +88,7 @@ def summarize_debug_gestures(result: "DetectionResult") -> tuple[str, bool]:
 
 
 def summarize_debug_gesture_ascii(result: "DetectionResult") -> str:
-    """Compact Open_Palm-style gesture badge for OpenCV frame overlay (Thinking Monkey pack)."""
+    """Compact native HaGRIDv2-style gesture badge for OpenCV frame overlay (Thinking Monkey pack)."""
     sig = result.signals
     top_id = result.raw_meme_id or result.active_meme_id
     top_reason = result.reason
@@ -356,11 +356,11 @@ def classify_thinking_monkey(
 
         if h.is_peace_sign:
             ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_VICTORY_CLASSES)
-            tag = f"HaGRIDv2 Victory {ml_s:.0%}" if ml_s >= 0.45 else "Peace Sign"
+            tag = f"HaGRIDv2 peace {ml_s:.0%}" if ml_s >= 0.45 else "peace"
             add("monkey_peace_out", max(0.90, ml_s), f"Giơ 2 ngón chữ V ({tag})")
         if h.is_thumbs_up:
             ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_THUMBS_UP_CLASSES)
-            tag = f"HaGRIDv2 like {ml_s:.0%}" if ml_s >= 0.45 else "Thumbs Up"
+            tag = f"HaGRIDv2 like {ml_s:.0%}" if ml_s >= 0.45 else "like"
             add("monkey_thumbs_up", max(0.92, ml_s), f"Giơ ngón cái ({tag})")
         if h.is_index_only:
             away_from_face = (
