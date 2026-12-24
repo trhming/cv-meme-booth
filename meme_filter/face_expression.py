@@ -1,7 +1,9 @@
-"""Option 1 + Option 2 Dual Facial Expression ONNX Engine:
+"""Option 1 + Option 2 + Option 3 Facial Expression ONNX Engine:
 - Option 1: EmotiEffLib / HSEmotion (`enet_b0_8_va_mtl.onnx`) -> 8 AffectNet emotions + Valence/Arousal
 - Option 2: LibreFace 2.0 (`libreface_au_encoder/intensity/presence.onnx`) -> 12 FACS AU presence,
   12 FACS AU intensities (0..5), and a 512-dim ResNet-18 facial-muscle embedding for Personal ML.
+- Option 3: face-lens (`face_lens_student.onnx`, CC BY 4.0, snakajima/face-lens) -> Mouth-gated
+  ONNX tongue-out classifier (0 ms CPU when mouth closed; combined with CIE-Lab dark-cavity guard).
 
 100% pure ONNX Runtime + OpenCV + NumPy (zero PyTorch dependency).
 """
@@ -30,10 +32,13 @@ EMOTION_NAMES: tuple[str, ...] = (
 AU_INTENSITY_IDS: tuple[int, ...] = (1, 2, 4, 5, 6, 9, 12, 15, 17, 20, 25, 26)
 AU_PRESENCE_IDS: tuple[int, ...] = (1, 2, 4, 6, 7, 10, 12, 14, 15, 17, 23, 24)
 
-# MediaPipe 478-landmark indices for left/right eye contours & mouth corners (for LibreFace alignment)
+# MediaPipe 478-landmark indices for left/right eye contours, mouth corners, inner lips & cheek skin
 MP_LEFT_EYE_RING = (33, 133, 160, 159, 158, 144, 145, 153)
 MP_RIGHT_EYE_RING = (362, 263, 387, 386, 385, 373, 374, 380)
 MP_MOUTH_CORNERS = (61, 291)
+MP_INNER_LIP_RING = (78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95)
+MP_CHEEK_LEFT = (116, 123, 147, 187, 205, 50)
+MP_CHEEK_RIGHT = (345, 352, 376, 411, 425, 280)
 
 _IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 _IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
@@ -53,9 +58,14 @@ class FaceExpressionSignals:
     au_embedding: np.ndarray | None = None
     has_emotion: bool = False
     has_au: bool = False
+    tongue_out_score: float = 0.0
+    mouth_dark_frac: float = 0.0
+    has_tongue: bool = False
 
     def active_au_tags(self, pres_thr: float = 0.50, int_thr: float = 1.2) -> list[str]:
         tags: list[str] = []
+        if self.has_tongue and self.tongue_out_score >= 0.45:
+            tags.append(f"tongue:{self.tongue_out_score:.0%}")
         seen: set[int] = set()
         for au in AU_PRESENCE_IDS:
             p = self.au_presence.get(au, 0.0)
@@ -166,6 +176,91 @@ def align_face_libreface(
     return aligned_256[16:240, 16:240]
 
 
+def crop_face_lens(
+    bgr_frame: np.ndarray,
+    face_landmarks: list[tuple[float, float, float]],
+    scale: float = 1.7,
+    shift_y: float = -0.12,
+    out_size: int = 256,
+) -> np.ndarray | None:
+    """Exact square crop around MediaPipe face landmark box matching snakajima/face-lens (`student.onnx`)."""
+    h, w = bgr_frame.shape[:2]
+    if not face_landmarks or h < 16 or w < 16:
+        return None
+    xs = [lm[0] for lm in face_landmarks]
+    ys = [lm[1] for lm in face_landmarks]
+    min_x, max_x = min(xs), max(xs)
+    min_y, max_y = min(ys), max(ys)
+    fw = (max_x - min_x) * w
+    fh = (max_y - min_y) * h
+    size = max(fw, fh) * scale
+    if size < 16.0:
+        return None
+    cx = ((min_x + max_x) * 0.5) * w
+    cy = ((min_y + max_y) * 0.5) * h + fh * shift_y
+    x0 = cx - size * 0.5
+    y0 = cy - size * 0.5
+    k = out_size / size
+    mat = np.array([[k, 0.0, -x0 * k], [0.0, k, -y0 * k]], dtype=np.float32)
+    return cv2.warpAffine(
+        bgr_frame,
+        mat,
+        (out_size, out_size),
+        flags=cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=(0, 0, 0),
+    )
+
+
+def compute_mouth_dark_fraction(
+    bgr_frame: np.ndarray,
+    face_landmarks: list[tuple[float, float, float]],
+) -> float:
+    """Fraction of dark hollow throat pixels inside the inner-lip polygon relative to user's cheek luminance.
+
+    A real protruding tongue fills the inner-lip opening with illuminated tissue (~0.01..0.28),
+    whereas a wide-open shocked/yawning O-mouth leaves a dark cavity (~0.45..0.75).
+    """
+    h, w = bgr_frame.shape[:2]
+    if len(face_landmarks) < 430 or h < 16 or w < 16:
+        return 0.0
+
+    # Work only on a tight face ROI to keep latency < 0.15 ms on CPU
+    roi_idxs = MP_INNER_LIP_RING + MP_CHEEK_LEFT + MP_CHEEK_RIGHT
+    pxs = [int(round(face_landmarks[i][0] * w)) for i in roi_idxs]
+    pys = [int(round(face_landmarks[i][1] * h)) for i in roi_idxs]
+    rx1 = max(0, min(pxs) - 2)
+    ry1 = max(0, min(pys) - 2)
+    rx2 = min(w, max(pxs) + 3)
+    ry2 = min(h, max(pys) + 3)
+    if rx2 - rx1 < 8 or ry2 - ry1 < 8:
+        return 0.0
+
+    roi_lab = cv2.cvtColor(bgr_frame[ry1:ry2, rx1:rx2], cv2.COLOR_BGR2LAB)
+    rh, rw = roi_lab.shape[:2]
+
+    def _mask(idxs: tuple[int, ...]) -> np.ndarray:
+        pts = np.array(
+            [[int(round(face_landmarks[i][0] * w)) - rx1, int(round(face_landmarks[i][1] * h)) - ry1] for i in idxs],
+            dtype=np.int32,
+        )
+        m = np.zeros((rh, rw), dtype=np.uint8)
+        cv2.fillPoly(m, [pts], 255)
+        return m > 0
+
+    m_inner = _mask(MP_INNER_LIP_RING)
+    if int(m_inner.sum()) < 10:
+        return 0.0
+    m_cheek = _mask(MP_CHEEK_LEFT) | _mask(MP_CHEEK_RIGHT)
+    if int(m_cheek.sum()) < 12:
+        return 0.0
+
+    ck_l = float(roi_lab[:, :, 0][m_cheek].mean())
+    in_l = roi_lab[:, :, 0][m_inner]
+    dark_thr = min(65.0, ck_l * 0.42)
+    return float((in_l < dark_thr).mean())
+
+
 class DualFaceExpressionAnalyzer:
     """Runs Option 1 (EmotiEffLib ONNX) + Option 2 (LibreFace 2.0 AU ONNX) in pure ONNX Runtime."""
 
@@ -183,6 +278,8 @@ class DualFaceExpressionAnalyzer:
         self._au_enc: ort.InferenceSession | None = None
         self._au_int: ort.InferenceSession | None = None
         self._au_pre: ort.InferenceSession | None = None
+        self._tongue_sess: ort.InferenceSession | None = None
+        self._tongue_in: str = "input"
 
         emo_path = self.models_dir / "enet_b0_8_va_mtl.onnx"
         if emo_path.exists():
@@ -205,6 +302,13 @@ class DualFaceExpressionAnalyzer:
                 str(pre_path), sess_options=opts, providers=["CPUExecutionProvider"]
             )
 
+        tongue_path = self.models_dir / "face_lens_student.onnx"
+        if tongue_path.exists():
+            self._tongue_sess = ort.InferenceSession(
+                str(tongue_path), sess_options=opts, providers=["CPUExecutionProvider"]
+            )
+            self._tongue_in = self._tongue_sess.get_inputs()[0].name
+
     @property
     def has_emotion_model(self) -> bool:
         return self._emo_sess is not None
@@ -213,13 +317,18 @@ class DualFaceExpressionAnalyzer:
     def has_au_model(self) -> bool:
         return self._au_enc is not None and self._au_int is not None and self._au_pre is not None
 
+    @property
+    def has_tongue_model(self) -> bool:
+        return self._tongue_sess is not None
+
     def analyze(
         self,
         bgr_frame: np.ndarray,
         face_landmarks: list[tuple[float, float, float]],
+        run_tongue: bool = False,
     ) -> FaceExpressionSignals:
         out = FaceExpressionSignals()
-        if not face_landmarks or (not self.has_emotion_model and not self.has_au_model):
+        if not face_landmarks or (not self.has_emotion_model and not self.has_au_model and not self.has_tongue_model):
             return out
 
         # Option 1: EmotiEffLib enet_b0_8_va_mtl (8 emotions + Valence/Arousal)
@@ -257,5 +366,16 @@ class DualFaceExpressionAnalyzer:
                 norm = float(np.linalg.norm(emb))
                 out.au_embedding = (emb / norm) if norm > 1e-6 else emb
                 out.has_au = True
+
+        # Option 3: Mouth-gated face-lens ONNX tongue-out classifier (0 ms when mouth closed!)
+        if run_tongue and self._tongue_sess is not None:
+            fl_crop = crop_face_lens(bgr_frame, face_landmarks)
+            if fl_crop is not None:
+                x_t = _to_imagenet_nchw(fl_crop)
+                logits = self._tongue_sess.run(["tongue"], {self._tongue_in: x_t})[0][0]
+                probs = _softmax(logits[:2])
+                out.tongue_out_score = float(probs[1])
+                out.mouth_dark_frac = compute_mouth_dark_fraction(bgr_frame, face_landmarks)
+                out.has_tongue = True
 
         return out

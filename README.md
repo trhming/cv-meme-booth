@@ -22,7 +22,7 @@
   - **Bộ Thinking Monkey (`thinking_monkey` — 17 biến thể + 1 Staring Monkey mặc định):** cùng chú khỉ Barbary macaque trước cảng Gibraltar gồm **cầm Ly & cầm Điện Thoại** (YOLO11n 1 lượt), *Absolute Cinema*, *Shy/Polite*, *Thinking*, *Shushing*, *Idea*, *Thumbs Up*, *Peace Out*, *Middle Finger*, và 7 biểu cảm mặt (*Angry/khoanh tay*, *Shocked*, *Winking*, *Demonic*, *Freaky Tongue Out*, *Side-Eye*, *Trying Not to Laugh*).
   - **Nhắc hiệu chuẩn lần đầu (First-Run Calibration Prompt):** Tự tô vàng nút `Hiệu chuẩn 2s` và hiện banner nhắc nhẹ ở đáy khung camera (cùng stamp `[B]` trên Desktop) khi chưa hiệu chuẩn, lưu profile riêng cho từng bộ trong `profiles/<pack>_profile.json`.
 - **Kiến trúc CV lai V3 chạy 30 FPS trên CPU (không cần GPU rời):**
-  - 9 model gọn nhẹ chạy thuần ONNXRuntime / MediaPipe: `FaceLandmarker`, `HandLandmarker` (21 khớp 3D) + **`HaGRIDv2` 34-class Landmark ResMLP ONNX** (~338 KB, < 0.1 ms/tay CPU — nhận trực tiếp 33 cử chỉ bàn tay + `no_gesture` với xác suất softmax thật), `PoseLandmarker Full`, `YOLO11n`, `EmotiEffLib` (`enet_b0_8_va_mtl.onnx`), và 3 nhánh `LibreFace AU` (`encoder` / `intensity` / `presence`).
+  - 10 model gọn nhẹ chạy thuần ONNXRuntime / MediaPipe: `FaceLandmarker`, `HandLandmarker` (21 khớp 3D) + **`HaGRIDv2` 34-class Landmark ResMLP ONNX** (~338 KB, < 0.1 ms/tay CPU — nhận trực tiếp 33 cử chỉ bàn tay + `no_gesture` với xác suất softmax thật), `PoseLandmarker Full`, `YOLO11n`, `EmotiEffLib` (`enet_b0_8_va_mtl.onnx`), 3 nhánh `LibreFace AU` (`encoder` / `intensity` / `presence`), và **`face-lens` ONNX** (`face_lens_student.onnx`, chỉ kích chạy nền khi mở miệng để bắt chính xác cử chỉ lè lưỡi, 0 ms lúc khép miệng).
   - Tách luồng đọc camera (`AsyncCVWorker`), chạy nền không chặn cho YOLO & Face Expression, tự mở khóa 30 FPS cho webcam Linux V4L2 (`BUFFERSIZE=2`, `exposure_dynamic_framerate=0`) và luồng `/cam.mjpg` đẩy theo sự kiện.
   - **Personal Few-Shot Learning (512-dim AU Embedding):** dạy máy học đúng dáng tay hoặc biểu cảm của riêng bạn chỉ trong 2 giây + hiệu chuẩn trạng thái bình thường (`Hiệu chuẩn 2s`).
 - **Bộ chọn nguồn Camera & 3 chế độ dùng Camera Điện Thoại:**
@@ -81,4 +81,4 @@ python3 run.py --setup-only
 
 ## License
 
-Mã nguồn được phát hành theo giấy phép [MIT License](LICENSE). Các hình ảnh meme minh họa trong thư mục `packs/` thuộc bản quyền của các chủ sở hữu tương ứng và chỉ được đính kèm phục vụ mục đích cá nhân, học tập và minh họa.
+Mã nguồn được phát hành theo giấy phép [MIT License](LICENSE). Các hình ảnh meme minh họa trong thư mục `packs/` thuộc bản quyền của các chủ sở hữu tương ứng và chỉ được đính kèm phục vụ mục đích cá nhân, học tập và minh họa. Model nhận diện lè lưỡi sử dụng `student.onnx` từ [face-lens (snakajima)](https://huggingface.co/snakajima/face-lens) theo giấy phép CC BY 4.0 (tự động tải khi cài đặt).

@@ -426,16 +426,35 @@ def classify_thinking_monkey(
         yaw_abs = abs(face.yaw_deg - base.yaw_deg)
         iris_delta = abs(face.iris_gaze_x - base.iris_gaze_x)
 
-        if tongue_out >= 0.42:
-            conf = min(0.97, 0.80 + (tongue_out - 0.42) * 0.30)
-            add("monkey_tongue_out", conf, f"Lè lưỡi (tongueOut={tongue_out:.2f})")
+        has_tongue = fx is not None and fx.has_tongue
+        tongue_ml = fx.tongue_out_score if has_tongue else 0.0
+        mouth_dark = fx.mouth_dark_frac if has_tongue else 0.0
+        lip_gap = (
+            abs(face.landmarks[14][1] - face.landmarks[13][1]) / max(face.height, 0.04)
+            if len(face.landmarks) > 14
+            else 0.0
+        )
+        mouth_parted = (jaw_open >= 0.07) or (lip_gap >= 0.04)
+        # Guard against wide-open dark shocked/screaming O-mouths (e.g. dark hollow throat cavity)
+        is_dark_shock_hole = has_tongue and (
+            mouth_dark >= 0.45 or ((emo_surp + emo_fear) >= 0.65 and mouth_dark >= 0.30)
+        )
+        tongue_active = (
+            (has_tongue and mouth_parted and tongue_ml >= 0.65 and not is_dark_shock_hole)
+            or (tongue_out >= 0.42)
+        )
+        if tongue_active:
+            t_sc = tongue_ml if (has_tongue and tongue_ml >= 0.65 and not is_dark_shock_hole) else tongue_out
+            conf = min(0.97, 0.80 + max(0.0, t_sc - 0.50) * 0.34)
+            tag = f"ONNX tongue={t_sc:.0%}" if (has_tongue and not is_dark_shock_hole and tongue_ml >= 0.65) else f"tongueOut={t_sc:.2f}"
+            add("monkey_tongue_out", conf, f"Lè lưỡi ({tag})")
 
         close_zoom = (zoom_ratio >= 1.32) if base.calibrated else (face.height >= 0.46)
         demonic_eyes = (
             max(brow_l_d, brow_r_d, brow_in_d) >= 0.22
             or (has_au and (au1_p >= 0.45 or au2_p >= 0.45 or au5_i >= 0.85))
         )
-        if close_zoom and demonic_eyes and jaw_open < 0.14 and pitch_delta <= 10.0 and tongue_out < 0.35:
+        if close_zoom and demonic_eyes and jaw_open < 0.14 and pitch_delta <= 10.0 and not tongue_active:
             conf = min(0.96, 0.82 + max(0.0, zoom_ratio - 1.25) * 0.25)
             add("monkey_demonic", conf, f"Ghé sát cam ({zoom_ratio:.2f}x) + trợn mắt")
 
@@ -447,7 +466,7 @@ def classify_thinking_monkey(
             and blink_min <= 0.24
             and blink_asym >= 0.34
             and jaw_open < 0.14
-            and tongue_out < 0.35
+            and not tongue_active
         ):
             side = "trái" if blink_l > blink_r else "phải"
             conf = min(0.95, 0.80 + min(blink_asym, 0.6) * 0.24)
@@ -466,7 +485,7 @@ def classify_thinking_monkey(
             (eyes_shut_sustain or eyes_squint_hard)
             and lips_suppressed
             and jaw_open < 0.10
-            and tongue_out < 0.35
+            and not tongue_active
             and speed_au_ok
             and speed_emo_ok
         ):
@@ -480,7 +499,7 @@ def classify_thinking_monkey(
         )
         shock_emo_ok = (not has_emo) or ((emo_surp + emo_fear) >= 0.40 and emo_hap < 0.40 and arousal >= 0.18)
         shock_au_ok = (not has_au) or (au1_p >= 0.45 or au2_p >= 0.45 or au5_i >= 0.70 or au25_i >= 0.65 or au26_i >= 0.55)
-        if jaw_delta >= 0.24 and jaw_open >= 0.26 and shock_brow and shock_emo_ok and shock_au_ok and tongue_out < 0.35:
+        if jaw_delta >= 0.24 and jaw_open >= 0.26 and shock_brow and shock_emo_ok and shock_au_ok and not tongue_active:
             conf = min(0.96, 0.76 + (emo_surp + emo_fear) * 0.16 + min(jaw_open, 0.6) * 0.12)
             tag = f"{fx.top_emotion} {fx.top_emotion_score:.0%}, AU5={au5_i:.1f}" if (has_emo and has_au) else f"jaw={jaw_open:.2f}"
             add("monkey_shocked", conf, f"Há miệng chữ O sốc ({tag})")
@@ -500,7 +519,7 @@ def classify_thinking_monkey(
             and blink_r < 0.45
             and jaw_open < 0.14
             and smile_delta < 0.20
-            and tongue_out < 0.35
+            and not tongue_active
             and not close_zoom
         ):
             conf = min(0.95, 0.77 + min(brow_down_raw, 0.7) * 0.18 + (0.08 if emo_ang >= 0.45 else 0.0))
@@ -515,7 +534,7 @@ def classify_thinking_monkey(
             and blink_l < 0.45
             and blink_r < 0.45
             and jaw_open < 0.12
-            and tongue_out < 0.35
+            and not tongue_active
             and ((not has_emo) or emo_hap < 0.55)
         ):
             side = "trái" if (eye_look_left > eye_look_right) else "phải"

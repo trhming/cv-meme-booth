@@ -31,6 +31,7 @@ REQUIRED_MODELS = [
     "pose_landmarker_full.task",
     "yolo11n.onnx",
     "enet_b0_8_va_mtl.onnx",
+    "face_lens_student.onnx",
     "libreface_au_encoder.onnx",
     "libreface_au_intensity.onnx",
     "libreface_au_presence.onnx",
@@ -236,7 +237,7 @@ def ensure_assets(py: Path):
     else:
         print(
             f"[ok] Đủ {len(REQUIRED_MODELS)} model AI "
-            "(MediaPipe + HaGRIDv2 ONNX + YOLO11n + EmotiEffLib + LibreFace AU) trong models/"
+            "(MediaPipe + HaGRIDv2 + YOLO11n + EmotiEffLib + LibreFace AU + face-lens Tongue) trong models/"
         )
 
     total_assets, missing_assets = _verify_pack_assets()

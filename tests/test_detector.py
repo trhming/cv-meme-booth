@@ -89,6 +89,9 @@ def make_fx(
     au_presence: dict[int, float] | None = None,
     au_intensity: dict[int, float] | None = None,
     au_embedding: np.ndarray | None = None,
+    tongue_out_score: float = 0.0,
+    mouth_dark_frac: float = 0.0,
+    has_tongue: bool = False,
 ) -> FaceExpressionSignals:
     emos = {"Neutral": 0.8} | (emotions or {})
     top_e = max(emos.items(), key=lambda kv: kv[1])
@@ -103,6 +106,9 @@ def make_fx(
         au_embedding=au_embedding,
         has_emotion=True,
         has_au=True,
+        tongue_out_score=tongue_out_score,
+        mouth_dark_frac=mouth_dark_frac,
+        has_tongue=has_tongue,
     )
 
 
@@ -301,7 +307,7 @@ def run_unit_tests():
         ("monkey_shocked", FrameSignals(face=make_face(blendshapes={"jawOpen": 0.52, "browInnerUp": 0.62, "browOuterUpLeft": 0.55, "browOuterUpRight": 0.55}), face_expr=make_fx(emotions={"Surprise": 0.82, "Fear": 0.10, "Neutral": 0.03, "Happiness": 0.01}, arousal=0.72, au_presence={1: 0.90, 2: 0.88}, au_intensity={5: 2.1, 25: 1.5, 26: 1.2}))),
         ("monkey_winking", FrameSignals(face=make_face(blendshapes={"eyeBlinkLeft": 0.82, "eyeBlinkRight": 0.08, "mouthSmileLeft": 0.25, "jawOpen": 0.01}), face_expr=make_fx(emotions={"Happiness": 0.40, "Neutral": 0.35}))),
         ("monkey_demonic", FrameSignals(face=make_face(height=0.42, pitch_deg=-5.0, blendshapes={"browInnerUp": 0.45, "browOuterUpLeft": 0.40, "browOuterUpRight": 0.42, "jawOpen": 0.02}), face_expr=make_fx(emotions={"Contempt": 0.35, "Neutral": 0.40}, au_presence={1: 0.72, 2: 0.68}))),
-        ("monkey_tongue_out", FrameSignals(face=make_face(blendshapes={"tongueOut": 0.74, "jawOpen": 0.25}), face_expr=make_fx(emotions={"Happiness": 0.35, "Neutral": 0.30}))),
+        ("monkey_tongue_out", FrameSignals(face=make_face(blendshapes={"jawOpen": 0.25}), face_expr=make_fx(emotions={"Happiness": 0.35, "Neutral": 0.30}, tongue_out_score=0.95, mouth_dark_frac=0.14, has_tongue=True))),
         ("monkey_side_eye", FrameSignals(face=make_face(yaw_deg=4.0, iris_gaze_x=0.35, blendshapes={"eyeLookOutRight": 0.68, "eyeLookInLeft": 0.62, "jawOpen": 0.02}), face_expr=make_fx(emotions={"Neutral": 0.65, "Happiness": 0.05}))),
         ("monkey_speed_laugh", FrameSignals(face=make_face(blendshapes={"eyeBlinkLeft": 0.78, "eyeBlinkRight": 0.72, "eyeSquintLeft": 0.65, "eyeSquintRight": 0.60, "mouthPucker": 0.52, "jawOpen": 0.0}), eyes_closed_duration=0.45, face_expr=make_fx(emotions={"Disgust": 0.45, "Happiness": 0.18, "Neutral": 0.08}, au_presence={6: 0.62, 7: 0.94, 12: 0.65, 24: 0.52}))),
     ]
@@ -331,6 +337,23 @@ def run_unit_tests():
 
     desk_phone = FrameSignals(face=face, hands=[], phones=[CupBox(0.80, 0.72, 0.92, 0.95, score=0.88, label="cell phone", kind="phone")], phone_is_held=False)
     assert classify_meme(desk_phone, baseline=base, pack_id="thinking_monkey")[0] is None
+
+    # Dark hollow shocked O-mouth guard: even if face-lens ONNX outputs high tongue score on wide-open dark mouth,
+    # monkey_shocked must win and monkey_tongue_out must NOT false-trigger!
+    dark_shock = FrameSignals(
+        face=make_face(blendshapes={"jawOpen": 0.56, "browInnerUp": 0.62, "browOuterUpLeft": 0.55, "browOuterUpRight": 0.55}),
+        face_expr=make_fx(
+            emotions={"Surprise": 0.85, "Fear": 0.10, "Neutral": 0.02, "Happiness": 0.01},
+            arousal=0.75,
+            au_presence={1: 0.90, 2: 0.88},
+            au_intensity={5: 2.1, 25: 1.5, 26: 1.2},
+            tongue_out_score=0.99,
+            mouth_dark_frac=0.62,
+            has_tongue=True,
+        ),
+    )
+    got_ds, _, rsn_ds, _ = classify_meme(dark_shock, baseline=base, pack_id="thinking_monkey")
+    assert got_ds == "monkey_shocked", f"Dark hollow shocked mouth must fire monkey_shocked, got {got_ds} ({rsn_ds})"
 
     raw_mid = [(0.5, 0.7, 0.0)] * 21
     raw_mid[0] = (0.50, 0.72, 0.0)
@@ -704,6 +727,7 @@ def run_web_studio_and_gui_tests():
         )
         assert det.face_expr_analyzer.has_emotion_model, "EmotiEffLib ONNX missing!"
         assert det.face_expr_analyzer.has_au_model, "LibreFace AU ONNX missing!"
+        assert det.face_expr_analyzer.has_tongue_model, "face-lens Tongue ONNX missing!"
         assert det.hand_gesture_clf.is_ready, "HaGRIDv2 Hand Landmark ONNX missing!"
 
         classic_assets = BASE_DIR / "packs" / "classic" / "assets"

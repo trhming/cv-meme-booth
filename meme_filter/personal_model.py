@@ -245,8 +245,13 @@ def extract_feature_vector(signals: "FrameSignals", baseline: PersonalBaseline) 
     face = signals.face
     bs = face.blendshapes if face else {}
 
-    # 1. Face blendshapes (23) + calibrated deltas + iris gaze + wink asymmetry (8) = 31 dims
-    bs_vec = [float(bs.get(name, 0.0)) for name in KEY_BLENDSHAPES]
+    # 1. Face blendshapes (23, with real face-lens ONNX tongue_out_score fused into tongueOut slot) + calibrated deltas (8) = 31 dims
+    fx_cur = getattr(signals, "face_expr", None)
+    tongue_val = max(
+        float(bs.get("tongueOut", 0.0)),
+        float(fx_cur.tongue_out_score) if (fx_cur is not None and fx_cur.has_tongue) else 0.0,
+    )
+    bs_vec = [tongue_val if name == "tongueOut" else float(bs.get(name, 0.0)) for name in KEY_BLENDSHAPES]
     if face is not None:
         brow_l_d = bs.get("browOuterUpLeft", 0.0) - baseline.brow_l
         brow_r_d = bs.get("browOuterUpRight", 0.0) - baseline.brow_r

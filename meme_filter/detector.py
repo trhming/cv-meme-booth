@@ -1088,11 +1088,28 @@ class MemeDetector:
         six_seven_score = self.motion_tracker.update(now, hands_feat, pose=pose_feat, face=face_feat)
         is_talking, jaw_std = self.speech_tracker.update(now, face_feat)
 
-        # 6. Option 1 (EmotiEffLib) + Option 2 (LibreFace FACS AU)
+        # 6. Option 1 (EmotiEffLib) + Option 2 (LibreFace FACS AU) + Option 3 (Mouth-gated face-lens tongue ONNX)
+        want_tongue = False
+        if (
+            face_feat is not None
+            and self.face_expressions_enabled
+            and self.face_expr_analyzer.has_tongue_model
+        ):
+            jaw_v = face_feat.blendshapes.get("jawOpen", 0.0)
+            lip_gap = (
+                abs(face_feat.landmarks[LM_MOUTH_BOTTOM][1] - face_feat.landmarks[LM_MOUTH_TOP][1])
+                / max(face_feat.height, 0.04)
+                if len(face_feat.landmarks) > LM_MOUTH_BOTTOM
+                else 0.0
+            )
+            want_tongue = (jaw_v >= 0.07) or (lip_gap >= 0.04)
+
         if face_feat is None or not self.face_expressions_enabled:
             self._last_face_expr = None
         elif force_face_expr_check or not self.video_mode:
-            self._last_face_expr = self.face_expr_analyzer.analyze(bgr_frame, face_feat.landmarks)
+            self._last_face_expr = self.face_expr_analyzer.analyze(
+                bgr_frame, face_feat.landmarks, run_tongue=want_tongue
+            )
         else:
             if self._bg_fx_fut is not None and self._bg_fx_fut.done():
                 try:
@@ -1100,8 +1117,13 @@ class MemeDetector:
                 except Exception:
                     pass
                 self._bg_fx_fut = None
+            if not want_tongue and self._last_face_expr is not None and self._last_face_expr.has_tongue:
+                self._last_face_expr.tongue_out_score = 0.0
+                self._last_face_expr.has_tongue = False
+            tongue_edge = want_tongue and (self._last_face_expr is None or not self._last_face_expr.has_tongue)
             want_fx = (
                 self._last_face_expr is None
+                or tongue_edge
                 or self.face_expr_every <= 1
                 or (self._frame_idx % self.face_expr_every == 1)
             )
@@ -1110,6 +1132,7 @@ class MemeDetector:
                     self.face_expr_analyzer.analyze,
                     mp_bgr.copy(),
                     face_feat.landmarks,
+                    want_tongue,
                 )
 
         return FrameSignals(

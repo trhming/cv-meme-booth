@@ -4,6 +4,7 @@
 - Object: YOLO11n ONNX (held cup & cell phone)
 - Option 1 (Facial Emotion + Valence/Arousal + 1280-dim Embedding): EmotiEffLib enet_b0_8_va_mtl.onnx
 - Option 2 (FACS Action Unit Presence + Intensity): LibreFace 2.0 ONNX (extracted from official NuGet)
+- Option 3 (Tongue-Out Detection, mouth-gated): face-lens student.onnx (CC BY 4.0, snakajima/face-lens)
 """
 
 from __future__ import annotations
@@ -37,6 +38,10 @@ MODELS: dict[str, list[str]] = {
     "enet_b0_8_va_mtl.onnx": [
         "https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/main/models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx",
         "https://github.com/sb-ai-lab/EmotiEffLib/raw/main/models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx",
+    ],
+    "face_lens_student.onnx": [
+        "https://huggingface.co/snakajima/face-lens/resolve/main/student.onnx",
+        "https://huggingface.co/snakajima/face-lens/resolve/v1/student.onnx",
     ],
 }
 
