@@ -55,6 +55,12 @@ Meme images are bundled in `packs/`. On first launch, the scripts set up a Pytho
 - **macOS** — Double-click `run.command` or run `./run.sh --lang en`.
 - **Linux** — Run `./run.sh --lang en` or `python3 run.py --lang en`.
 
+### Hands-free photos
+
+Turn on **Auto capture 3s** next to **Take photo** in Web Booth or press **A** on the desktop. Once the booth recognizes your pose, hold it through the countdown. The booth saves one photo in `snapshots/`. Switch poses or relax until the pose unlocks, then pose again for another photo.
+
+Auto capture starts off and pauses during previews, calibration and training. You can still use **Take photo** or press **S** to capture manually.
+
 ### Change the language
 
 The interface starts in Vietnamese by default. Use `--lang en` for English or `--lang vi` for Vietnamese. Terminal output is always in English.

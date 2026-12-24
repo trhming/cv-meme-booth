@@ -43,6 +43,12 @@ Toàn bộ ảnh của các bộ meme đã được đóng gói sẵn trong `pac
 - **macOS:** double-click `run.command` hoặc chạy `./run.sh`
 - **Linux:** chạy `./run.sh` (hoặc `python3 run.py`)
 
+### Tự chụp khi giữ dáng
+
+Bật **Tự chụp 3s** cạnh **Chụp ảnh** trên Web hoặc nhấn **A** trên Desktop. Khi máy nhận ra tư thế, giữ nguyên dáng đến hết đếm ngược. Ứng dụng lưu một ảnh vào `snapshots/`. Để chụp tiếp, hãy đổi dáng hoặc thả tay, chờ máy bỏ khóa rồi tạo lại dáng.
+
+Tự chụp mặc định tắt và tạm dừng khi xem thử, hiệu chuẩn hoặc dạy mẫu. Bạn vẫn có thể chụp thủ công bằng **Chụp ảnh** hoặc phím **S**.
+
 ### Đổi ngôn ngữ
 
 Mặc định giao diện dùng tiếng Việt. Chạy `python3 run.py --lang en` để mở bằng tiếng Anh hoặc `python3 run.py --lang vi` để mở bằng tiếng Việt. Trên Windows có thể dùng `run.bat --lang en`.

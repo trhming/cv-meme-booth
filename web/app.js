@@ -107,6 +107,8 @@
   const btnDebug = document.getElementById("btnDebug");
   const btnCalib = document.getElementById("btnCalib");
   const btnSnap = document.getElementById("btnSnap");
+  const btnAutoCapture = document.getElementById("btnAutoCapture");
+  const captureNotice = document.getElementById("captureNotice");
   const indexSection = document.getElementById("indexSection");
   const indexTitle = document.getElementById("indexTitle");
   const filterChips = document.getElementById("filterChips");
@@ -587,6 +589,7 @@
   btnDebug.addEventListener("click", () => sendControl("toggle", "debug"));
   btnCalib.addEventListener("click", () => sendControl("calibrate", "1"));
   btnSnap.addEventListener("click", () => sendControl("snapshot", "1"));
+  btnAutoCapture.addEventListener("click", () => sendControl("toggle", "auto_capture"));
   btnExitPreview.addEventListener("click", () => sendControl("preview", ""));
   btnTopExitPreview.addEventListener("click", () => sendControl("preview", ""));
 
@@ -671,6 +674,12 @@
     }
 
     syncCalibrationPrompt(state);
+    const enabled = Boolean(state.auto_capture);
+    btnAutoCapture.classList.toggle("active", enabled);
+    btnAutoCapture.setAttribute("aria-pressed", String(enabled));
+    const notice = i18n.captureNotice(state);
+    if (captureNotice.textContent !== notice) captureNotice.textContent = notice;
+    captureNotice.classList.toggle("hidden", !notice);
 
     const manualId = state.manual_meme_id || null;
     const shownId = manualId || state.active_meme_id;

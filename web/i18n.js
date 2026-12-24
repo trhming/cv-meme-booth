@@ -28,5 +28,12 @@ const i18n = (() => {
   }
 
   apply(boothLocale.language);
-  return { t, apply, selector };
+  function captureNotice({ countdown, photo_saved }) {
+    if (countdown > 0) return t("Photo in {}s", countdown);
+    if (photo_saved === true) return t("Photo saved");
+    if (photo_saved === false) return t("Could not save the photo to snapshots/");
+    return "";
+  }
+
+  return { t, apply, selector, captureNotice };
 })();

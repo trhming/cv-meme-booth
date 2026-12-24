@@ -489,6 +489,8 @@ class MemeRenderer:
         trained_counts: dict[str, int] | None = None,
         train_overlay: dict | None = None,
         banner_overlay: dict | None = None,
+        auto_capture: bool = False,
+        countdown: int | None = None,
     ) -> np.ndarray:
         trained_counts = trained_counts or {}
         cam_work = draw_debug_on_cam(cam_bgr, result, show_phone=self.pack.uses_phone) if debug else cam_bgr
@@ -724,6 +726,7 @@ class MemeRenderer:
                 ("P", tr("Engine")),
                 ("L", "EN/VI"),
                 ("D", "Debug"),
+                ("A", tr("Auto capture 3s")),
                 ("S", tr("Capture")),
                 ("Q", tr("Quit")),
             ]:
@@ -796,6 +799,14 @@ class MemeRenderer:
             )
             if debug:
                 self._draw_debug_strip(d, result, 26, 66, calibrated, det_mode)
+
+        if auto_capture:
+            # Keep the timer away from the face, telemetry and training prompts.
+            label = tr("Photo in {}s", countdown) if countdown else tr("Auto capture 3s")
+            self._draw_stamp(
+                d, 42, 310, label, fg_rgb=COL_INK, bg_rgb=COL_LEMON,
+                shadow_offset=3, size=22 if countdown else 13, bold=True,
+            )
 
         if banner_overlay is not None:
             cw_c, _ = canvas.size

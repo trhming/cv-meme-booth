@@ -210,7 +210,14 @@
       let streamSize = null;
       let retrying = false;
       let error = null;
-      let memeName = "";
+      let boothState = {};
+
+      function renderBanner() {
+        const name = boothState.active_meme_name;
+        const label = i18n.captureNotice(boothState) || (name ? t("Now showing: {}", t(name)) : "");
+        memeBanner.textContent = label;
+        memeBanner.classList.toggle("show", Boolean(label));
+      }
 
       function renderLabels() {
         btnToggle.textContent = running ? t("Stop streaming") : t("Stream camera to PC");
@@ -218,7 +225,7 @@
         else if (running) statusText.textContent = t("Streaming {}×{} to PC...", ...streamSize);
         else if (streamSize) statusText.textContent = t("Camera stream stopped.");
         if (error) errBox.textContent = t(...error);
-        if (memeName) memeBanner.textContent = t("Now showing: {}", t(memeName));
+        renderBanner();
       }
 
       i18n.selector.addEventListener("change", () => {
@@ -244,7 +251,7 @@
         btnToggle.className = "btn btn-start";
         fpsTag.textContent = "0 fps";
         retrying = false;
-        memeName = "";
+        boothState = {};
         renderLabels();
         memeBanner.classList.remove("show");
       }
@@ -307,13 +314,8 @@
                     retrying = false;
                     renderLabels();
                   }
-                  memeName = data.active_meme_name;
-                  if (memeName) {
-                    memeBanner.textContent = t("Now showing: {}", t(memeName));
-                    memeBanner.classList.add("show");
-                  } else {
-                    memeBanner.classList.remove("show");
-                  }
+                  boothState = data;
+                  renderBanner();
                   sentCount++;
                   const dt = (performance.now() - fpsWindowStart) / 1000;
                   if (dt >= 0.8) {

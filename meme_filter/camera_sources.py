@@ -499,6 +499,8 @@ class PhoneCameraServer:
                     "h": bgr.shape[0],
                     "active_meme_id": st.get("active_meme_id"),
                     "active_meme_name": st.get("active_meme_name", ""),
+                    "countdown": st.get("countdown"),
+                    "photo_saved": st.get("photo_saved"),
                     "reason": st.get("reason", ""),
                 }
                 self._send(

@@ -667,6 +667,40 @@ def run_unit_tests():
     print(f"[PASS] Camera sources verified (QR decoded, non-blocking HTTPS /phone={pinfo['https']}, {len(cams)} local cams, Android USB status OK)!")
 
 
+def test_auto_capture():
+    from app import AutoCapture
+
+    timer = AutoCapture()
+    pose = DetectionResult("absolute_cinema", "absolute_cinema", 0.95, "OK", FrameSignals())
+    idle = DetectionResult(None, None, 0.0, "Idle", FrameSignals())
+    other = DetectionResult("trade_offer", "trade_offer", 0.95, "OK", FrameSignals())
+    grace = DetectionResult("absolute_cinema", None, 0.95, "Grace", FrameSignals())
+
+    assert timer.update(idle, 0, 0) is None
+    for tick in range(12):
+        t = tick / 4
+        assert timer.update(pose, t, t) == 3 - int(t)
+    assert timer.update(grace, 3, 3) is None  # No shot on a stale lock.
+    assert timer.update(pose, 3.25, 3.25) == 0
+    for tick in range(14, 32):
+        t = tick / 4
+        assert timer.update(pose, t, t) is None
+
+    assert timer.update(other, 8, 8) == 3
+    assert timer.update(idle, 8.25, 8.25) is None
+    assert timer.update(pose, 8.5, 8.5) == 3
+    assert timer.update(pose, 8.5, 12) is None  # Repeated frames cannot advance the timer.
+    assert timer.update(pose, 12, 12) == 3
+    assert timer.update(pose, 12.5, 12.5) == 3
+    assert timer.update(pose, 13, 13) == 2
+    assert timer.update(other, 13.25, 13.25) == 3
+    timer.reset()
+    assert timer.update(other, 13.5, 13.5) == 3
+    assert timer.update(other, 14, 14, manual=True) is None
+    assert timer.update(other, 14.5, 14.5) is None
+    print("[PASS] Auto capture countdown, release, stale frames and duplicate prevention verified!")
+
+
 def test_languages():
     translations = json.loads((BASE_DIR / "meme_filter" / "vi.json").read_text(encoding="utf-8"))
     formatter = string.Formatter()
@@ -724,6 +758,7 @@ def run_web_studio_and_gui_tests():
             ("/", b"langSelect"),
             ("/i18n.js", b"boothLocale"),
             ("/", b"btnFaceExpr"),
+            ("/", b"btnAutoCapture"),
             ("/styles.css", b".calib-prompt"),
             ("/app.js", b"calibDismissed"),
             ("/api/packs", b"thinking_monkey"),
@@ -827,5 +862,6 @@ def run_web_studio_and_gui_tests():
 
 if __name__ == "__main__":
     run_unit_tests()
+    test_auto_capture()
     test_languages()
     run_web_studio_and_gui_tests()

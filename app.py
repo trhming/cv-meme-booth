@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import platform
 import shutil
@@ -162,6 +163,46 @@ def _make_waiting_frame(title: str, subtitle: str, width: int = 1280, height: in
     return frame
 
 
+class AutoCapture:
+    """Count a single hold using camera timestamps, independent of UI frame rate."""
+
+    HOLD_SECONDS = 3
+    MAX_GAP = 0.5
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.pose = None
+        self.started = self.last_match = 0.0
+        self.captured = False
+
+    def update(self, result: DetectionResult, frame_time: float, now: float, manual: bool = False) -> int | None:
+        """Return seconds left, zero once to take a photo, or None when idle."""
+        pose = result.active_meme_id
+        if pose != self.pose:
+            self.reset()
+        if manual and pose:
+            # A manual shot during the countdown replaces the pending automatic shot.
+            self.pose = pose
+            self.captured = True
+        if not pose or self.captured:
+            return None
+        # A locked label can briefly outlive the gesture. Never shoot on that
+        # grace period, or advance the timer by polling the same CV result.
+        if now - frame_time > self.MAX_GAP or result.raw_meme_id != pose:
+            return None
+        if self.pose is None or frame_time - self.last_match > self.MAX_GAP:
+            self.pose = pose
+            self.started = frame_time
+        self.last_match = frame_time
+        remaining = self.HOLD_SECONDS - (frame_time - self.started)
+        if remaining <= 0:
+            self.captured = True
+            return 0
+        return math.ceil(remaining)
+
+
 class AsyncCVWorker:
     """Runs MemeDetector.process_frame() on a dedicated background thread (1-slot latest-frame).
 
@@ -183,6 +224,8 @@ class AsyncCVWorker:
             signals=FrameSignals(),
         )
         self._result_seq: int = 0
+        self._result_frame: np.ndarray | None = None
+        self._result_time = 0.0
         self._running = True
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
@@ -192,9 +235,9 @@ class AsyncCVWorker:
             self._pending = (frame_bgr, now)
             self._cond.notify()
 
-    def latest(self) -> tuple[DetectionResult, int]:
+    def latest(self) -> tuple[DetectionResult, int, np.ndarray | None, float]:
         with self._lock:
-            return self._latest_result, self._result_seq
+            return self._latest_result, self._result_seq, self._result_frame, self._result_time
 
     def reset(self, pack_id: str | None = None) -> None:
         with self._lock:
@@ -211,6 +254,8 @@ class AsyncCVWorker:
                 signals=FrameSignals(),
                 pack_id=pid,
             )
+            self._result_frame = None
+            self._result_time = 0.0
             self._result_seq += 1
 
     def _run(self) -> None:
@@ -230,6 +275,8 @@ class AsyncCVWorker:
                 continue
             with self._lock:
                 self._latest_result = res
+                self._result_frame = frame_bgr
+                self._result_time = ts
                 self._result_seq += 1
 
     def stop(self) -> None:
@@ -335,6 +382,10 @@ def main() -> int:
         "toast": "",
         "toast_until": 0.0,
         "save_requested": False,
+        "auto_capture": False,
+        "countdown": None,
+        "photo_saved": None,
+        "photo_notice_until": 0.0,
         "job": None,
         "cur_res": (cur_w, cur_h),
         "pending_res": None,
@@ -350,6 +401,7 @@ def main() -> int:
     }
 
     cv_worker = AsyncCVWorker(detector)
+    auto_capture = AutoCapture()
     cam_fps_times: deque[float] = deque(maxlen=25)
     last_phone_ts: float = 0.0
 
@@ -360,6 +412,8 @@ def main() -> int:
         status_provider=lambda: {
             "active_meme_id": state["last_active_meme_id"],
             "active_meme_name": state["last_active_meme_name"],
+            "countdown": state["countdown"] if state["source_id"] == "phone_web" else None,
+            "photo_saved": state["photo_saved"] if state["source_id"] == "phone_web" else None,
             "reason": state["last_reason"],
         },
     )
@@ -377,6 +431,21 @@ def main() -> int:
     def set_toast(msg: str, duration: float = 3.0):
         state["toast"] = msg
         state["toast_until"] = time.monotonic() + duration
+
+    def toggle_auto_capture():
+        state["auto_capture"] = not state["auto_capture"]
+        set_toast(tr("Hold a pose for 3 seconds to take a photo.") if state["auto_capture"] else tr("Auto capture off"))
+
+    def save_snapshot(image: np.ndarray):
+        fname = snapshots_dir / f"meme_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.jpg"
+        try:
+            snapshots_dir.mkdir(parents=True, exist_ok=True)
+            saved = cv2.imwrite(str(fname), image, [cv2.IMWRITE_JPEG_QUALITY, 94])
+        except (OSError, cv2.error):
+            saved = False
+        state["photo_saved"] = saved
+        state["photo_notice_until"] = time.monotonic() + 1.5
+        set_toast(tr("Snapshot saved: snapshots/{}", fname.name) if saved else tr("Could not save the photo to snapshots/"))
 
     def start_calibration():
         now = time.monotonic()
@@ -479,7 +548,9 @@ def main() -> int:
                         state["manual_idx"] = idx
                         set_toast(tr("Previewing {} (click again or press Esc to exit)", name_map.get(value, value)))
             elif key == "toggle":
-                if value == "debug":
+                if value == "auto_capture":
+                    toggle_auto_capture()
+                elif value == "debug":
                     state["debug"] = not state["debug"]
                     set_toast(tr("Skeleton and telemetry: {}", on_off(state["debug"])))
                 elif value == "face_expr":
@@ -579,6 +650,7 @@ def main() -> int:
                     set_toast(tr("Android USB camera stopped. Returning to the default webcam."))
             return {
                 "language": get_language(),
+                "auto_capture": state["auto_capture"],
                 "pack_id": detector.pack_id,
                 "pack": renderer.pack.summary_dict(),
                 "catalog": renderer.catalog,
@@ -624,7 +696,8 @@ def main() -> int:
             "  [L] Switch language  |  [K] Switch meme packs  |  [G] Show pose guide\n"
             "  [M] Change layout (split / PiP / full screen)  |  [F] Toggle facial expressions\n"
             "  [R] Change resolution  |  [B] Calibrate for 2s  |  [C] Switch cameras\n"
-            "  [T] Teach a pose ([ / ], SPACE, X)  |  [P] Engine  |  [D] Debug  |  [S] Capture  |  [Q] Quit\n"
+            "  [A] Toggle auto capture (hold a pose for 3s)  |  [S] Capture  |  [Q] Quit\n"
+            "  [T] Teach a pose ([ / ], SPACE, X)  |  [P] Engine  |  [D] Debug\n"
         )
 
     window_name = "Meme Booth"
@@ -635,6 +708,7 @@ def main() -> int:
             # 1. Hot-switch camera source safely on capture thread
             pending_src = state["pending_source"]
             if pending_src is not None:
+                auto_capture.reset()
                 state["pending_source"] = None
                 prev_src = state["source_id"]
                 prev_label = state["source_label"]
@@ -722,6 +796,9 @@ def main() -> int:
             if state["source_id"] == "phone_web":
                 frame = phone_server.get_latest_frame()
                 if frame is None:
+                    auto_capture.reset()
+                    state["countdown"] = None
+                    state["photo_saved"] = None
                     placeholder = _make_waiting_frame(
                         tr("Waiting for phone camera (/phone)..."),
                         tr("Scan the QR code or open {}", phone_server.url),
@@ -732,6 +809,8 @@ def main() -> int:
                         web_server.update_state(
                             {
                                 "language": get_language(),
+                                "auto_capture": state["auto_capture"],
+                                "countdown": None,
                                 "pack_id": detector.pack_id,
                                 "pack_name": renderer.pack.name,
                                 "pack_short_name": renderer.pack.short_name,
@@ -804,7 +883,7 @@ def main() -> int:
 
             # Non-blocking submit to background CV worker so capture + MJPEG stays locked at full 30 FPS!
             cv_worker.submit(frame, now)
-            result, res_seq = cv_worker.latest()
+            result, res_seq, matched_frame, frame_time = cv_worker.latest()
 
             meme_ids = pack_ctx["meme_ids"]
             train_targets = pack_ctx["train_targets"]
@@ -854,7 +933,6 @@ def main() -> int:
                         set_toast(tr("Learned '{}' ({} samples total)!", target_label, cnt), 4.0)
                     state["job"] = None
 
-            toast = state["toast"] if now < state["toast_until"] else ""
             manual_id = meme_ids[state["manual_idx"]] if 0 <= state["manual_idx"] < len(meme_ids) else None
             train_overlay = {"target_id": train_targets[state["train_idx"]]} if state["train_mode"] else None
             trained_counts = {k: len(v) for k, v in detector.personal.samples.items()}
@@ -864,6 +942,37 @@ def main() -> int:
             state["last_reason"] = result.reason
             display_fps = phone_server.phone_fps() if state["source_id"] == "phone_web" else cam_fps
 
+            countdown = None
+            if (
+                state["auto_capture"]
+                and matched_frame is not None
+                and result.pack_id == detector.pack_id
+                and not (manual_id or job or train_overlay or state["guide"])
+            ):
+                countdown = auto_capture.update(result, frame_time, now, manual=state["save_requested"])
+            else:
+                auto_capture.reset()
+            state["countdown"] = countdown
+            if now >= state["photo_notice_until"]:
+                state["photo_saved"] = None
+
+            # Save the exact frame that passed detection, before adding a live countdown.
+            if countdown == 0 or (web_server is not None and state["save_requested"]):
+                state["save_requested"] = False
+                snapshot = renderer.render(
+                    cam_bgr=matched_frame if countdown == 0 else frame,
+                    result=result,
+                    mode=MODES[state["mode_idx"]],
+                    debug=state["debug"],
+                    manual_meme_id=manual_id,
+                    calibrated=detector.personal.baseline.calibrated,
+                    det_mode=detector.detection_mode,
+                    face_expressions=detector.face_expressions_enabled,
+                    trained_counts=trained_counts,
+                )
+                save_snapshot(snapshot)
+
+            toast = state["toast"] if now < state["toast_until"] else ""
             if web_server is not None:
                 # Stream clean HD webcam (with optional zine debug landmarks) at full native 30 FPS!
                 cam_out = draw_debug_on_cam(frame, result, show_phone=renderer.pack.uses_phone) if state["debug"] else frame
@@ -878,6 +987,9 @@ def main() -> int:
                 web_server.update_state(
                     {
                         "language": get_language(),
+                        "auto_capture": state["auto_capture"],
+                        "countdown": countdown,
+                        "photo_saved": state["photo_saved"],
                         "pack_id": detector.pack_id,
                         "pack_name": renderer.pack.name,
                         "pack_short_name": renderer.pack.short_name,
@@ -921,23 +1033,6 @@ def main() -> int:
                     }
                 )
 
-                if state["save_requested"]:
-                    snap_img = renderer.render(
-                        cam_bgr=frame,
-                        result=result,
-                        mode=MODES[state["mode_idx"]],
-                        debug=state["debug"],
-                        manual_meme_id=manual_id,
-                        calibrated=detector.personal.baseline.calibrated,
-                        det_mode=detector.detection_mode,
-                        face_expressions=detector.face_expressions_enabled,
-                        trained_counts=trained_counts,
-                    )
-                    snapshots_dir.mkdir(parents=True, exist_ok=True)
-                    fname = snapshots_dir / f"meme_{datetime.now().strftime('%Y%m%d_%H%M%S')}.jpg"
-                    cv2.imwrite(str(fname), snap_img, [cv2.IMWRITE_JPEG_QUALITY, 94])
-                    set_toast(tr("Snapshot saved: snapshots/{}", fname.name))
-                    state["save_requested"] = False
             else:
                 rendered = renderer.render(
                     cam_bgr=frame,
@@ -953,14 +1048,13 @@ def main() -> int:
                     trained_counts=trained_counts,
                     train_overlay=train_overlay,
                     banner_overlay=banner_overlay,
+                    auto_capture=state["auto_capture"] and not state["save_requested"],
+                    countdown=countdown if not state["save_requested"] else None,
                 )
 
                 if state["save_requested"]:
-                    snapshots_dir.mkdir(parents=True, exist_ok=True)
-                    fname = snapshots_dir / f"meme_{datetime.now().strftime('%Y%m%d_%H%M%S')}.jpg"
-                    cv2.imwrite(str(fname), rendered, [cv2.IMWRITE_JPEG_QUALITY, 94])
-                    set_toast(tr("Snapshot saved: snapshots/{}", fname.name))
                     state["save_requested"] = False
+                    save_snapshot(rendered)
 
                 try:
                     if not window_created:
@@ -991,6 +1085,8 @@ def main() -> int:
                 key = cv2.waitKey(1) & 0xFF
                 if key in (ord("q"), ord("Q"), 27):
                     break
+                elif key in (ord("a"), ord("A")):
+                    toggle_auto_capture()
                 elif key in (ord("l"), ord("L")):
                     switch_language("en" if get_language() == "vi" else "vi")
                 elif key in (ord("k"), ord("K")):

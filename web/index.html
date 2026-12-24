@@ -23,9 +23,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n>Meme Booth — Automatic pose detection</title>
-  <link rel="stylesheet" href="/styles.css?v=17" />
+  <link rel="stylesheet" href="/styles.css?v=18" />
   <script defer src="/i18n.js"></script>
-  <script defer src="/app.js?v=17"></script>
+  <script defer src="/app.js?v=18"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -184,6 +184,7 @@
           <button class="zine-btn active" id="btnFaceExpr" aria-pressed="true" title="Toggle facial expressions (EmotiEffLib + LibreFace AU)" data-i18n>Expressions</button>
           <button class="zine-btn" id="btnDebug" aria-pressed="false" data-i18n>Skeleton</button>
           <button class="zine-btn" id="btnCalib" data-i18n>Calibrate 2s</button>
+          <button class="zine-btn" id="btnAutoCapture" aria-pressed="false" title="Hold a pose for 3 seconds to take a photo." data-i18n>Auto capture 3s</button>
           <button class="zine-btn" id="btnSnap" data-i18n>Take photo</button>
         </div>
       </div>
@@ -203,6 +204,7 @@
 
         <div class="booth-frame">
           <img id="camStream" src="/cam.mjpg" alt="Live webcam feed" />
+          <span class="capture-notice hidden" id="captureNotice" role="status" aria-live="polite"></span>
 
           <!-- Debug Telemetry Strip (visible only when debug mode is on) -->
           <div class="booth-telemetry hidden" id="debugChips">
