@@ -1,11 +1,11 @@
-"""Personal Baseline Auto-Calibrator and Few-Shot Pose + Facial Expression Classifier (V3).
+"""Personal Baseline Auto-Calibrator and Pack-Aware Few-Shot Pose + Facial Expression Classifier.
 
 Combines:
-- Calibrated MediaPipe Blendshapes + Hands + Pose + YOLO Cup structured features
+- Calibrated MediaPipe Blendshapes (including tongueOut + asymmetric wink) + Hands (including middle-only) + Pose + YOLO Cup/Phone features
 - Option 1: EmotiEffLib (8 AffectNet emotions + Valence/Arousal)
 - Option 2: LibreFace 2.0 (12 FACS AU presence + 12 AU intensities + 512-dim ResNet-18 AU embedding)
 
-Persists cleanly into `personal_profile.json` (backwards-compatible with v2 profiles).
+Persists per-pack profiles cleanly under `profiles/<pack_id>_profile.json`.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import json
 import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Collection
 
 import numpy as np
 
@@ -56,11 +56,12 @@ KEY_BLENDSHAPES = [
     "browInnerUp",
     "browDownLeft",
     "browDownRight",
+    "tongueOut",
 ]
 
 NEUTRAL_CLASS = "neutral"
 
-FACE_MEME_IDS: frozenset[str] = frozenset(
+CLASSIC_FACE_MEME_IDS: frozenset[str] = frozenset(
     {
         "the_rock_eyebrow",
         "monkey_puppet",
@@ -71,6 +72,21 @@ FACE_MEME_IDS: frozenset[str] = frozenset(
     }
 )
 
+THINKING_MONKEY_FACE_MEME_IDS: frozenset[str] = frozenset(
+    {
+        "monkey_angry",
+        "monkey_shocked",
+        "monkey_winking",
+        "monkey_demonic",
+        "monkey_tongue_out",
+        "monkey_side_eye",
+        "monkey_speed_laugh",
+    }
+)
+
+# Combined default set across all built-in packs
+FACE_MEME_IDS: frozenset[str] = CLASSIC_FACE_MEME_IDS | THINKING_MONKEY_FACE_MEME_IDS
+
 
 @dataclass
 class PersonalBaseline:
@@ -80,6 +96,7 @@ class PersonalBaseline:
     brow_l: float = 0.05
     brow_r: float = 0.05
     brow_in: float = 0.05
+    brow_down: float = 0.06
     smile: float = 0.06
     jaw_open: float = 0.03
     mouth_pucker: float = 0.03
@@ -119,6 +136,10 @@ def calibrate_baseline_from_frames(signals_list: list["FrameSignals"]) -> Person
         brow_l=med([f.blendshapes.get("browOuterUpLeft", 0.0) for f in faces], 0.05),
         brow_r=med([f.blendshapes.get("browOuterUpRight", 0.0) for f in faces], 0.05),
         brow_in=med([f.blendshapes.get("browInnerUp", 0.0) for f in faces], 0.05),
+        brow_down=med(
+            [(f.blendshapes.get("browDownLeft", 0.0) + f.blendshapes.get("browDownRight", 0.0)) * 0.5 for f in faces],
+            0.06,
+        ),
         smile=med(
             [(f.blendshapes.get("mouthSmileLeft", 0.0) + f.blendshapes.get("mouthSmileRight", 0.0)) * 0.5 for f in faces],
             0.06,
@@ -152,9 +173,9 @@ def _dist2d(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 
 def _encode_single_hand(hand: "HandFeatures | None", face) -> list[float]:
-    """Encode 1 hand slot into a 29-dim scale/position-normalized feature vector."""
+    """Encode 1 hand slot into a 30-dim scale/position-normalized feature vector."""
     if hand is None:
-        return [0.0] * 29
+        return [0.0] * 30
 
     fw = face.width if face is not None else 0.22
     fcx, fcy = face.center if face is not None else (0.5, 0.45)
@@ -189,6 +210,7 @@ def _encode_single_hand(hand: "HandFeatures | None", face) -> list[float]:
         1.0 if hand.middle_extended else 0.0,
         1.0 if hand.ring_extended else 0.0,
         1.0 if hand.pinky_extended else 0.0,
+        1.4 if getattr(hand, "is_middle_only", False) else 0.0,
         float(np.clip(hand.pinch_ratio, 0.0, 2.0) * 0.5),
         float(np.clip(hand.index_angle_deg / 90.0, 0.0, 1.5)),
     ]
@@ -207,18 +229,19 @@ def _encode_single_hand(hand: "HandFeatures | None", face) -> list[float]:
 
 
 def extract_feature_vector(signals: "FrameSignals", baseline: PersonalBaseline) -> np.ndarray:
-    """Build a normalized 137-dim structured feature vector:
-    Face BS (29) + Hands (62) + Pose (8) + Cup/Motion (4) + EmotiEffLib (10) + LibreFace AU (24).
+    """Build a normalized 143-dim structured feature vector:
+    Face BS (31) + Hands (64) + Pose (8) + Cup/Phone/Motion (6) + EmotiEffLib (10) + LibreFace AU (24).
     """
     face = signals.face
     bs = face.blendshapes if face else {}
 
-    # 1. Face blendshapes (22) + calibrated deltas + iris gaze (7) = 29 dims
+    # 1. Face blendshapes (23) + calibrated deltas + iris gaze + wink asymmetry (8) = 31 dims
     bs_vec = [float(bs.get(name, 0.0)) for name in KEY_BLENDSHAPES]
     if face is not None:
         brow_l_d = bs.get("browOuterUpLeft", 0.0) - baseline.brow_l
         brow_r_d = bs.get("browOuterUpRight", 0.0) - baseline.brow_r
         brow_asym = abs(brow_l_d - brow_r_d) * 1.8
+        blink_asym = abs(bs.get("eyeBlinkLeft", 0.0) - bs.get("eyeBlinkRight", 0.0)) * 2.0
         zoom_delta = float(np.clip((face.height / max(baseline.face_height, 0.12)) - 1.0, -0.5, 1.5)) * 1.4
         yaw_delta = float(np.clip((face.yaw_deg - baseline.yaw_deg) / 45.0, -1.5, 1.5)) * 1.2
         pitch_delta = float(np.clip((face.pitch_deg - baseline.pitch_deg) / 35.0, -1.5, 1.5)) * 0.8
@@ -226,11 +249,11 @@ def extract_feature_vector(signals: "FrameSignals", baseline: PersonalBaseline) 
         jaw_delta = float(max(0.0, bs.get("jawOpen", 0.0) - baseline.jaw_open)) * 1.5
         iris_delta = float(np.clip((getattr(face, "iris_gaze_x", 0.0) - baseline.iris_gaze_x) * 2.5, -1.8, 1.8))
     else:
-        brow_asym = zoom_delta = yaw_delta = pitch_delta = eyes_shut_t = jaw_delta = iris_delta = 0.0
+        brow_asym = blink_asym = zoom_delta = yaw_delta = pitch_delta = eyes_shut_t = jaw_delta = iris_delta = 0.0
 
-    face_block = bs_vec + [brow_asym, zoom_delta, yaw_delta, pitch_delta, eyes_shut_t, jaw_delta, iris_delta]
+    face_block = bs_vec + [brow_asym, blink_asym, zoom_delta, yaw_delta, pitch_delta, eyes_shut_t, jaw_delta, iris_delta]
 
-    # 2. Hands (left slot + right slot = 58 dims + 4 relational dims = 62 dims)
+    # 2. Hands (left slot + right slot = 60 dims + 4 relational dims = 64 dims)
     fcx = face.center[0] if face is not None else 0.5
     left_hand = None
     right_hand = None
@@ -248,18 +271,16 @@ def extract_feature_vector(signals: "FrameSignals", baseline: PersonalBaseline) 
 
     if left_hand is not None and right_hand is not None:
         fw = face.width if face is not None else 0.22
-        avg_p = max((left_hand.palm_size + right_hand.palm_size) * 0.5, 0.03)
-        chin_y = face.chin[1] if face is not None else 0.52
-        rel2 = [
-            1.6,
-            float(np.clip(abs(left_hand.palm_center[0] - right_hand.palm_center[0]) / max(fw, 0.05), 0.0, 5.0) * 0.35),
-            float(np.clip(_dist2d(left_hand.palm_center, right_hand.palm_center) / avg_p, 0.0, 6.0) * 0.25),
-            float(np.clip(((left_hand.palm_center[1] + right_hand.palm_center[1]) * 0.5 - chin_y) * 2.0, -1.5, 1.5)),
-        ]
+        hand_sep_x = float(np.clip(abs(left_hand.palm_center[0] - right_hand.palm_center[0]) / max(fw, 0.05), 0.0, 5.0) * 0.3)
+        hand_dist = float(np.clip(_dist2d(left_hand.palm_center, right_hand.palm_center) / max(fw, 0.05), 0.0, 5.0) * 0.3)
+        hand_avg_y = (left_hand.palm_center[1] + right_hand.palm_center[1]) * 0.5
+        two_hands_flag = 1.6
     else:
-        rel2 = [0.0, 0.0, 0.0, 0.0]
+        hand_sep_x = hand_dist = hand_avg_y = two_hands_flag = 0.0
 
-    # 3. Upper-body Pose ratios (8 dims)
+    hand_block += [two_hands_flag, hand_sep_x, hand_dist, hand_avg_y]
+
+    # 3. Pose Full upper body (8 dims)
     pose_block = [0.0] * 8
     if signals.pose is not None and len(signals.pose.landmarks) > 16:
         lms = signals.pose.landmarks
@@ -268,291 +289,286 @@ def extract_feature_vector(signals: "FrameSignals", baseline: PersonalBaseline) 
         lw, rw = lms[15], lms[16]
         if ls[2] > 0.45 and rs[2] > 0.45:
             sw = max(abs(ls[0] - rs[0]), 0.10)
-            ew = abs(le[0] - re[0]) if (le[2] > 0.4 and re[2] > 0.4) else sw
-            ww = abs(lw[0] - rw[0]) if (lw[2] > 0.4 and rw[2] > 0.4) else sw
+            shoulder_y = (ls[1] + rs[1]) * 0.5
+            elbow_w = abs(le[0] - re[0]) / sw if (le[2] > 0.4 and re[2] > 0.4) else 1.0
+            wrist_w = abs(lw[0] - rw[0]) / sw if (lw[2] > 0.4 and rw[2] > 0.4) else 1.0
+            lw_rel = (lw[1] - shoulder_y) / sw if lw[2] > 0.4 else 0.5
+            rw_rel = (rw[1] - shoulder_y) / sw if rw[2] > 0.4 else 0.5
+            le_rel = (le[1] - shoulder_y) / sw if le[2] > 0.4 else 0.5
+            re_rel = (re[1] - shoulder_y) / sw if re[2] > 0.4 else 0.5
+            wrists_crossed = 1.5 if (lw[2] > 0.45 and rw[2] > 0.45 and (lw[0] - rw[0]) * (ls[0] - rs[0]) < -0.02 * sw) else 0.0
             pose_block = [
-                float(np.clip(ew / sw, 0.0, 3.0) * 0.5),
-                float(np.clip(ww / max(ew, 0.05), 0.0, 2.5) * 0.5),
-                1.0 if (lw[2] > 0.45 and lw[1] < ls[1] + 0.05) else 0.0,
-                1.0 if (rw[2] > 0.45 and rw[1] < rs[1] + 0.05) else 0.0,
-                1.0 if (lw[2] > 0.45 and le[2] > 0.45 and lw[1] >= le[1] - 0.02) else 0.0,
-                1.0 if (rw[2] > 0.45 and re[2] > 0.45 and rw[1] >= re[1] - 0.02) else 0.0,
-                float(np.clip(ww / sw, 0.0, 3.5) * 0.4),
-                1.0 if (ew / sw > 1.32 and ew > ww * 1.05) else 0.0,
+                1.0,
+                float(np.clip(elbow_w * 0.5, 0.0, 2.0)),
+                float(np.clip(wrist_w * 0.5, 0.0, 2.0)),
+                float(np.clip(lw_rel * 0.5, -1.5, 1.5)),
+                float(np.clip(rw_rel * 0.5, -1.5, 1.5)),
+                float(np.clip(le_rel * 0.5, -1.5, 1.5)),
+                float(np.clip(re_rel * 0.5, -1.5, 1.5)),
+                wrists_crossed,
             ]
 
-    # 4. Cup & Dynamic 6-7 motion (4 dims)
-    cup_held = 1.0 if signals.cup_is_held else 0.0
+    # 4. YOLO Cup + Phone + Motion (6 dims)
+    cup_held_flag = 2.0 if signals.cup_is_held else 0.0
     cup_score = max((c.score for c in signals.cups), default=0.0) if signals.cup_is_held else 0.0
-    obj_block = [
-        cup_held * 2.5,
-        cup_score * 1.5,
-        float(signals.six_seven_score) * 2.0,
-        float(len(signals.hands)) * 0.6,
-    ]
+    phone_held_flag = 2.0 if getattr(signals, "phone_is_held", False) else 0.0
+    phones = getattr(signals, "phones", [])
+    phone_score = max((p.score for p in phones), default=0.0) if phone_held_flag > 0 else 0.0
+    obj_block = [cup_held_flag, cup_score, phone_held_flag, phone_score, signals.six_seven_score * 1.8, float(len(signals.hands)) * 0.5]
 
-    # 5. Option 1 (EmotiEffLib 10 dims) + Option 2 (LibreFace FACS AU 24 dims) = 34 dims
+    # 5. Option 1: EmotiEffLib (8 emotions + valence + arousal = 10 dims)
     fx = getattr(signals, "face_expr", None)
     if fx is not None and fx.has_emotion:
-        emo_block = [float(fx.emotions.get(e, 0.0)) * 0.9 for e in EMOTION_NAMES] + [
-            float(np.clip(fx.valence, -1.0, 1.0)) * 0.5,
-            float(np.clip(fx.arousal, -1.0, 1.0)) * 0.5,
+        emo_block = [float(fx.emotions.get(e, 0.0)) * 1.3 for e in EMOTION_NAMES] + [
+            float(np.clip(fx.valence, -1.0, 1.0)),
+            float(np.clip(fx.arousal, -1.0, 1.0)),
         ]
     else:
         emo_block = [0.0] * 10
 
+    # 6. Option 2: LibreFace 2.0 FACS AU (12 presence + 12 intensity/5 = 24 dims)
     if fx is not None and fx.has_au:
-        au_pre_block = [float(fx.au_presence.get(au, 0.0)) * 0.85 for au in AU_PRESENCE_IDS]
-        au_int_block = [float(fx.au_intensity.get(au, 0.0) / 5.0) * 1.1 for au in AU_INTENSITY_IDS]
-        au_block = au_pre_block + au_int_block
+        au_block = [float(fx.au_presence.get(au, 0.0)) * 1.2 for au in AU_PRESENCE_IDS] + [
+            float(np.clip(fx.au_intensity.get(au, 0.0) / 5.0, 0.0, 1.0)) * 1.2 for au in AU_INTENSITY_IDS
+        ]
     else:
         au_block = [0.0] * 24
 
-    vec = np.asarray(
-        face_block + hand_block + rel2 + pose_block + obj_block + emo_block + au_block,
-        dtype=np.float32,
-    )
-    return vec
+    return np.asarray(face_block + hand_block + pose_block + obj_block + emo_block + au_block, dtype=np.float32)
 
 
 class PersonalMemeClassifier:
-    """Few-shot personal pose + dual-embedding facial expression classifier persisted in personal_profile.json."""
+    """Pack-aware few-shot personal classifier combining structured features + LibreFace 512-dim AU embeddings."""
 
-    def __init__(self, profile_path: Path | str | None = None):
+    def __init__(
+        self,
+        profile_path: Path | str | None = None,
+        face_meme_ids: Collection[str] | None = None,
+    ):
         self.profile_path = (
             Path(profile_path)
             if profile_path is not None
-            else Path(__file__).resolve().parent.parent / "personal_profile.json"
+            else Path(__file__).resolve().parent.parent / "profiles" / "classic_profile.json"
+        )
+        self.face_meme_ids: frozenset[str] = (
+            frozenset(face_meme_ids) if face_meme_ids is not None else FACE_MEME_IDS
         )
         self.baseline = PersonalBaseline()
-        # class_id -> list of structured feature vectors
         self.samples: dict[str, list[list[float]]] = {}
-        # class_id -> list of 512-dim LibreFace ResNet-18 AU appearance embeddings (for 0-hand face expressions!)
         self.au_embeddings: dict[str, list[list[float]]] = {}
-        # class_id -> typical hand count (median) for structural sanity guard
-        self.hand_counts: dict[str, int] = {}
-
-        # Cached numpy matrices for <0.4ms live inference
-        self._norm_samples: dict[str, np.ndarray] = {}
-        self._prototypes: dict[str, np.ndarray] = {}
-        self._au_norm_samples: dict[str, np.ndarray] = {}
-        self._au_prototypes: dict[str, np.ndarray] = {}
+        self._centroids: dict[str, np.ndarray] = {}
+        self._au_centroids: dict[str, np.ndarray] = {}
+        self._inv_scale: np.ndarray | None = None
+        self._dim: int = 0
         self.load()
 
     def load(self):
+        self.baseline = PersonalBaseline()
+        self.samples = {}
+        self.au_embeddings = {}
         if not self.profile_path.exists():
+            self._rebuild_index()
             return
         try:
             data = json.loads(self.profile_path.read_text(encoding="utf-8"))
-            if "baseline" in data:
-                self.baseline = PersonalBaseline.from_dict(data["baseline"])
+            self.baseline = PersonalBaseline.from_dict(data.get("baseline", {}))
+            raw_samples = data.get("samples", {})
             self.samples = {
-                k: v for k, v in data.get("samples", {}).items() if isinstance(v, list) and len(v) > 0
+                str(k): [[float(x) for x in vec] for vec in vecs]
+                for k, vecs in raw_samples.items()
+                if isinstance(vecs, list) and vecs
             }
+            raw_au = data.get("au_embeddings", {})
             self.au_embeddings = {
-                k: v for k, v in data.get("au_embeddings", {}).items() if isinstance(v, list) and len(v) > 0
+                str(k): [[float(x) for x in vec] for vec in vecs]
+                for k, vecs in raw_au.items()
+                if isinstance(vecs, list) and vecs
             }
-            self.hand_counts = {k: int(v) for k, v in data.get("hand_counts", {}).items()}
             self._rebuild_index()
-        except Exception as e:
-            print(f"[warn] Could not load {self.profile_path}: {e}")
+        except Exception:
+            self.baseline = PersonalBaseline()
+            self.samples = {}
+            self.au_embeddings = {}
+            self._rebuild_index()
 
     def save(self):
+        self.profile_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
-            "version": 3,
+            "version": 4,
             "baseline": self.baseline.to_dict(),
             "samples": self.samples,
             "au_embeddings": self.au_embeddings,
-            "hand_counts": self.hand_counts,
         }
         self.profile_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
-    def _rebuild_index(self):
-        self._norm_samples.clear()
-        self._prototypes.clear()
-        self._au_norm_samples.clear()
-        self._au_prototypes.clear()
-
-        for cid, vecs in self.samples.items():
-            if not vecs:
-                continue
-            # Keep consistent vector length within a class (handles v2->v3 seamless migration)
-            target_dim = len(vecs[-1])
-            aligned = [v for v in vecs if len(v) == target_dim]
-            if not aligned:
-                continue
-            mat = np.asarray(aligned, dtype=np.float32)
-            norms = np.maximum(np.linalg.norm(mat, axis=1, keepdims=True), 1e-6)
-            normed = mat / norms
-            self._norm_samples[cid] = normed
-            proto = normed.mean(axis=0)
-            self._prototypes[cid] = proto / max(float(np.linalg.norm(proto)), 1e-6)
-
-        for cid, embs in self.au_embeddings.items():
-            if not embs:
-                continue
-            mat = np.asarray(embs, dtype=np.float32)
-            if mat.ndim != 2 or mat.shape[1] != 512:
-                continue
-            norms = np.maximum(np.linalg.norm(mat, axis=1, keepdims=True), 1e-6)
-            normed = mat / norms
-            self._au_norm_samples[cid] = normed
-            proto = normed.mean(axis=0)
-            self._au_prototypes[cid] = proto / max(float(np.linalg.norm(proto)), 1e-6)
-
-    def trained_meme_ids(self) -> set[str]:
-        return {k for k in self.samples if k != NEUTRAL_CLASS and len(self.samples[k]) >= 5}
-
-    def sample_count(self, class_id: str) -> int:
-        return len(self.samples.get(class_id, []))
+    def set_baseline_from_frames(self, signals_list: list["FrameSignals"]):
+        self.baseline = calibrate_baseline_from_frames(signals_list)
+        vecs = [extract_feature_vector(s, self.baseline).tolist() for s in signals_list]
+        if vecs:
+            self.samples[NEUTRAL_CLASS] = vecs[-80:]
+        embs = [
+            s.face_expr.au_embedding.tolist()
+            for s in signals_list
+            if s.face_expr is not None and s.face_expr.au_embedding is not None
+        ]
+        if embs:
+            self.au_embeddings[NEUTRAL_CLASS] = embs[-80:]
+        self._rebuild_index()
+        self.save()
 
     def add_recorded_batch(
         self,
-        class_id: str,
+        meme_id: str,
         signals_list: list["FrameSignals"],
         replace: bool = False,
-        max_samples_per_class: int = 80,
     ) -> int:
-        """Record a batch of frames for a meme (or 'neutral') including LibreFace 512-dim AU embeddings."""
-        if not signals_list:
-            return 0
-        new_vecs = [extract_feature_vector(s, self.baseline).tolist() for s in signals_list]
-        cur_dim = len(new_vecs[0])
-        existing = [v for v in self.samples.get(class_id, []) if len(v) == cur_dim]
-        if replace or not existing:
-            self.samples[class_id] = new_vecs[-max_samples_per_class:]
+        vecs = [extract_feature_vector(s, self.baseline).tolist() for s in signals_list]
+        if not vecs:
+            return len(self.samples.get(meme_id, []))
+        if replace or meme_id not in self.samples:
+            self.samples[meme_id] = vecs[-90:]
         else:
-            self.samples[class_id] = (existing + new_vecs)[-max_samples_per_class:]
+            self.samples[meme_id] = (self.samples[meme_id] + vecs)[-120:]
 
-        # Store compact subset (up to 30 frames) of 512-dim LibreFace AU embeddings for face-expression matching
-        new_au = [
-            np.round(s.face_expr.au_embedding, 4).tolist()
+        embs = [
+            s.face_expr.au_embedding.tolist()
             for s in signals_list
-            if getattr(s, "face_expr", None) is not None and s.face_expr.au_embedding is not None
+            if s.face_expr is not None and s.face_expr.au_embedding is not None
         ]
-        if new_au:
-            if replace or class_id not in self.au_embeddings:
-                self.au_embeddings[class_id] = new_au[-30:]
+        if embs:
+            if replace or meme_id not in self.au_embeddings:
+                self.au_embeddings[meme_id] = embs[-90:]
             else:
-                self.au_embeddings[class_id] = (self.au_embeddings[class_id] + new_au)[-30:]
+                self.au_embeddings[meme_id] = (self.au_embeddings[meme_id] + embs)[-120:]
 
-        hc = int(round(float(np.median([len(s.hands) for s in signals_list]))))
-        self.hand_counts[class_id] = hc
         self._rebuild_index()
         self.save()
-        return len(self.samples[class_id])
+        return len(self.samples[meme_id])
 
-    def clear_class(self, class_id: str):
-        self.samples.pop(class_id, None)
-        self.au_embeddings.pop(class_id, None)
-        self.hand_counts.pop(class_id, None)
-        self._rebuild_index()
-        self.save()
-
-    def set_baseline_from_frames(self, signals_list: list["FrameSignals"]):
-        """Calibrate baseline AND store resting frames as 'neutral' negative samples."""
-        self.baseline = calibrate_baseline_from_frames(signals_list)
-        if signals_list:
-            self.add_recorded_batch(NEUTRAL_CLASS, signals_list, replace=False, max_samples_per_class=100)
-        else:
+    def clear_class(self, meme_id: str):
+        changed = False
+        if meme_id in self.samples:
+            del self.samples[meme_id]
+            changed = True
+        if meme_id in self.au_embeddings:
+            del self.au_embeddings[meme_id]
+            changed = True
+        if changed:
+            self._rebuild_index()
             self.save()
+
+    def trained_meme_ids(self) -> list[str]:
+        return sorted(k for k, v in self.samples.items() if k != NEUTRAL_CLASS and len(v) >= 5)
+
+    def sample_count(self, meme_id: str) -> int:
+        return len(self.samples.get(meme_id, []))
+
+    def _rebuild_index(self):
+        self._centroids = {}
+        self._au_centroids = {}
+        self._inv_scale = None
+        self._dim = 0
+
+        dims = [len(v[0]) for v in self.samples.values() if v]
+        if not dims:
+            return
+        target_dim = max(dims)
+        self._dim = target_dim
+
+        all_vecs = [
+            np.asarray(v, dtype=np.float32)
+            for v in self.samples.values()
+            if len(v) >= 3 and len(v[0]) == target_dim
+        ]
+        if all_vecs:
+            stacked = np.vstack(all_vecs)
+            std = np.std(stacked, axis=0)
+            self._inv_scale = 1.0 / np.maximum(std, 0.25)
+            for cid, vecs in self.samples.items():
+                if len(vecs) >= 3 and len(vecs[0]) == target_dim:
+                    arr = np.asarray(vecs, dtype=np.float32)
+                    self._centroids[cid] = np.median(arr, axis=0)
+
+        for cid, embs in self.au_embeddings.items():
+            if len(embs) >= 3:
+                arr = np.asarray(embs, dtype=np.float32)
+                mean_v = np.mean(arr, axis=0)
+                n = float(np.linalg.norm(mean_v))
+                if n > 1e-6:
+                    self._au_centroids[cid] = mean_v / n
+
+    def _scaled_dist(self, a: np.ndarray, b: np.ndarray) -> float:
+        d = (a - b) * self._inv_scale if self._inv_scale is not None else (a - b)
+        return float(np.sqrt(np.mean(d * d)))
 
     def predict(
         self,
         signals: "FrameSignals",
-        min_sim: float = 0.80,
-        neutral_margin: float = 0.06,
-        second_margin: float = 0.03,
         face_expressions_enabled: bool = True,
     ) -> tuple[str | None, float, str]:
-        """Classify against personally trained memes using structured cosine k-NN + LibreFace 512-dim AU fusion."""
-        trained = self.trained_meme_ids()
-        if not trained:
-            return None, 0.0, ""
+        """Classify live frame using personal recorded prototypes (+ LibreFace 512-dim AU cosine fusion)."""
+        if not self._centroids:
+            return None, 0.0, "Chưa có dữ liệu tự dạy"
+
+        trained_memes = [k for k in self._centroids if k != NEUTRAL_CLASS]
+        if not trained_memes:
+            return None, 0.0, "Chưa dạy meme nào"
 
         vec = extract_feature_vector(signals, self.baseline)
-        vnorm = float(np.linalg.norm(vec))
-        if vnorm < 1e-5:
-            return None, 0.0, ""
-        q = vec / vnorm
-        q_dim = len(q)
+        if self._dim > 0 and len(vec) != self._dim:
+            vec = vec[: self._dim] if len(vec) > self._dim else np.pad(vec, (0, self._dim - len(vec)))
 
         fx = getattr(signals, "face_expr", None)
-        q_au = fx.au_embedding if (fx is not None and fx.au_embedding is not None) else None
+        live_au_emb = fx.au_embedding if (fx is not None and fx.au_embedding is not None) else None
+        is_talking = bool(getattr(signals, "is_talking", False))
 
-        def struct_score(cid: str) -> float:
-            mat = self._norm_samples.get(cid)
-            if mat is None:
-                return 0.0
-            # Backwards-compatible slice if an old v2 (102-dim) sample coexists with v3 (137-dim)
-            if mat.shape[1] != q_dim:
-                d = min(mat.shape[1], q_dim)
-                q_sub = vec[:d]
-                qn = float(np.linalg.norm(q_sub))
-                if qn < 1e-5:
-                    return 0.0
-                q_sub = q_sub / qn
-                m_sub = mat[:, :d]
-                m_sub = m_sub / np.maximum(np.linalg.norm(m_sub, axis=1, keepdims=True), 1e-6)
-                sims = m_sub @ q_sub
-                k = min(5, len(sims))
-                return float(np.mean(np.partition(sims, -k)[-k:]))
-            sims = mat @ q
-            k = min(5, len(sims))
-            top_k = float(np.mean(np.partition(sims, -k)[-k:]))
-            proto_sim = float(self._prototypes[cid] @ q)
-            return 0.65 * top_k + 0.35 * proto_sim
+        scores: dict[str, float] = {}
+        au_cos_map: dict[str, float] = {}
+        for cid, cent in self._centroids.items():
+            if cid in self.face_meme_ids:
+                if (not face_expressions_enabled) or is_talking or len(signals.hands) > 0:
+                    continue
 
-        def au_emb_score(cid: str) -> float | None:
-            if q_au is None or cid not in self._au_norm_samples:
-                return None
-            mat = self._au_norm_samples[cid]
-            sims = mat @ q_au
-            k = min(5, len(sims))
-            top_k = float(np.mean(np.partition(sims, -k)[-k:]))
-            proto_sim = float(self._au_prototypes[cid] @ q_au)
-            return 0.60 * top_k + 0.40 * proto_sim
-
-        cur_hands = len(signals.hands)
-        neutral_struct = struct_score(NEUTRAL_CLASS) if NEUTRAL_CLASS in self._norm_samples else 0.0
-        neutral_au = au_emb_score(NEUTRAL_CLASS)
-
-        scored: list[tuple[str, float, float]] = []
-        for cid in trained:
-            if not face_expressions_enabled and cid in FACE_MEME_IDS:
-                continue
-            if cid in FACE_MEME_IDS and getattr(signals, "is_talking", False):
-                continue
-            if cid == "hide_the_pain_harold" and not signals.cup_is_held:
-                continue
-            exp_hands = self.hand_counts.get(cid, cur_hands)
-            if exp_hands >= 2 and cur_hands == 0:
-                continue
-            if exp_hands == 0 and cur_hands >= 2:
-                continue
-
-            s_struct = struct_score(cid)
-            s_au = au_emb_score(cid) if (exp_hands == 0 and cur_hands == 0) else None
-            if s_au is not None:
-                fused = 0.55 * s_struct + 0.45 * s_au
-                n_ref = (0.55 * neutral_struct + 0.45 * neutral_au) if neutral_au is not None else neutral_struct
+            arr = np.asarray(self.samples[cid], dtype=np.float32)
+            d_cent = self._scaled_dist(vec, cent)
+            if self._inv_scale is not None:
+                diffs = (arr - vec[None, :]) * self._inv_scale[None, :]
             else:
-                fused = s_struct
-                n_ref = neutral_struct
-            scored.append((cid, fused, n_ref))
+                diffs = arr - vec[None, :]
+            dists = np.sqrt(np.mean(diffs * diffs, axis=1))
+            k = min(5, len(dists))
+            d_knn = float(np.mean(np.partition(dists, k - 1)[:k]))
+            dist = 0.45 * d_cent + 0.55 * d_knn
+            struct_sim = math.exp(-dist * 1.15)
 
-        if not scored:
-            return None, 0.0, ""
+            if live_au_emb is not None and cid in self._au_centroids and (cid in self.face_meme_ids or cid == NEUTRAL_CLASS):
+                cos_sim = float(np.clip(np.dot(live_au_emb, self._au_centroids[cid]), -1.0, 1.0))
+                au_cos_map[cid] = cos_sim
+                au_sim = max(0.0, (cos_sim - 0.15) / 0.85)
+                scores[cid] = 0.50 * struct_sim + 0.50 * au_sim
+            else:
+                scores[cid] = struct_sim
 
-        scored.sort(key=lambda x: x[1], reverse=True)
-        best_id, best_sim, best_neutral = scored[0]
-        second_sim = scored[1][1] if len(scored) > 1 else 0.0
+        neutral_sim = scores.get(NEUTRAL_CLASS, 0.0)
+        meme_scores = sorted(
+            ((cid, sc) for cid, sc in scores.items() if cid != NEUTRAL_CLASS),
+            key=lambda x: x[1],
+            reverse=True,
+        )
+        if not meme_scores:
+            return None, 0.0, "Chưa dạy meme phù hợp"
 
+        best_id, best_sim = meme_scores[0]
+        second_sim = meme_scores[1][1] if len(meme_scores) > 1 else 0.0
+
+        min_sim = 0.62 if best_id in self.face_meme_ids else 0.58
         if best_sim < min_sim:
-            return None, best_sim, ""
-        if NEUTRAL_CLASS in self._norm_samples and best_sim < best_neutral + neutral_margin:
-            return None, best_sim, ""
-        if len(scored) > 1 and best_sim < second_sim + second_margin:
-            return None, best_sim, ""
+            return None, best_sim, f"Personal ML: chưa khớp ({best_id} {best_sim:.0%})"
+        if neutral_sim > 0.0 and best_sim < neutral_sim + 0.06:
+            return None, best_sim, f"Personal ML: gần trạng thái bình thường ({neutral_sim:.0%})"
+        if second_sim > 0.0 and (best_sim - second_sim) < 0.035:
+            return None, best_sim, f"Personal ML: phân vân {best_id}/{meme_scores[1][0]}"
 
-        return best_id, best_sim, f"Personal ML ({best_sim:.0%}, neutral={best_neutral:.0%})"
+        conf = min(0.99, best_sim)
+        au_note = f" | AU-emb {au_cos_map[best_id]:.0%}" if best_id in au_cos_map else ""
+        return best_id, conf, f"Personal ML khớp {best_id} ({conf:.0%}{au_note})"

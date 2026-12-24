@@ -23,8 +23,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Meme Booth — Phòng chụp bắt pose tự động</title>
-  <link rel="stylesheet" href="/styles.css?v=12" />
-  <script defer src="/app.js?v=12"></script>
+  <link rel="stylesheet" href="/styles.css?v=14" />
+  <script defer src="/app.js?v=14"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -33,7 +33,16 @@
       <div class="bar-identity">
         <div class="brand-stamp">
           <span class="stamp-dot" id="liveLed" aria-hidden="true"></span>
-          <h1 class="brand-name">Meme Booth</h1>
+          <h1 class="brand-name" id="brandName">Meme Booth</h1>
+        </div>
+
+        <!-- Meme Pack Selector (Hot-Switch without restarting webcam or reloading AI models) -->
+        <div class="pack-control" id="packControl">
+          <label class="sr-only" for="packSelect">Bộ meme</label>
+          <select class="zine-select zine-select-pack" id="packSelect" title="Chuyển bộ meme (Classic 21 ↔ Thinking Monkey 17)">
+            <option value="classic">Classic · 21</option>
+            <option value="thinking_monkey">Monkey · 17</option>
+          </select>
         </div>
 
         <!-- Camera Source Picker (Local + Mode A URL + Mode B Phone QR + Mode C Android USB Linux) -->
@@ -194,6 +203,20 @@
             <span id="dbgRaw">Thô: —</span>
           </div>
 
+          <!-- First-Run Calibration Prompt (anchored at bottom of .booth-frame, clear of face center) -->
+          <div class="calib-prompt hidden" id="calibPrompt" role="region" aria-label="Gợi ý hiệu chuẩn lần đầu">
+            <div class="calib-prompt-copy">
+              <div class="calib-prompt-title">Lần đầu sử dụng?</div>
+              <p class="calib-prompt-desc">
+                Ngồi tự nhiên, không giơ tay rồi hiệu chuẩn 2 giây để máy ghi nhớ khuôn mặt bạn và hạn chế báo nhầm biểu cảm.
+              </p>
+            </div>
+            <div class="calib-prompt-actions">
+              <button type="button" class="zine-btn zine-btn-lemon zine-btn-sm" id="btnCalibPromptNow">Hiệu chuẩn ngay (2s)</button>
+              <button type="button" class="zine-btn zine-btn-sm" id="btnCalibPromptLater">Để sau</button>
+            </div>
+          </div>
+
           <!-- Calibration / 2s Recording Overlay -->
           <div class="job-sheet hidden" id="jobOverlay" role="status" aria-live="polite">
             <div class="job-head">
@@ -256,8 +279,8 @@
       </aside>
     </main>
 
-    <!-- Bottom: 21-Meme Zine Index -->
-    <section class="index-section" aria-label="Danh mục 21 tư thế và biểu cảm">
+    <!-- Bottom: Multi-Pack Zine Index -->
+    <section class="index-section" id="indexSection" aria-label="Danh mục 21 tư thế và biểu cảm">
       <div class="index-head">
         <div>
           <h2 class="index-title" id="indexTitle">Danh mục 21 tư thế &amp; biểu cảm</h2>

@@ -35,6 +35,10 @@ from meme_filter.detector import (  # noqa: E402
     summarize_debug_gestures,
 )
 from meme_filter.face_expression import FaceExpressionSignals  # noqa: E402
+from meme_filter.packs import list_packs, load_pack  # noqa: E402
+from meme_filter.packs.thinking_monkey import (  # noqa: E402
+    HAND_MEME_GESTURE_LABELS as MONKEY_HAND_LABELS,
+)
 from meme_filter.personal_model import (  # noqa: E402
     NEUTRAL_CLASS,
     PersonalBaseline,
@@ -115,6 +119,7 @@ def make_hand(
     is_thumbs_up=False,
     is_ok_pinch=False,
     is_index_only=False,
+    is_middle_only=False,
     index_extended=False,
     pinch_ratio=0.8,
     ml_gesture="None",
@@ -141,7 +146,7 @@ def make_hand(
         thumb_up=is_thumbs_up,
         thumb_extended=is_thumbs_up or is_open_palm,
         index_extended=index_extended or is_index_only or is_open_palm or is_peace_sign,
-        middle_extended=is_open_palm or is_peace_sign,
+        middle_extended=is_open_palm or is_peace_sign or is_middle_only,
         ring_extended=is_open_palm,
         pinky_extended=is_open_palm,
         pinch_ratio=pinch_ratio,
@@ -153,6 +158,7 @@ def make_hand(
         is_thumbs_up=is_thumbs_up,
         is_ok_pinch=is_ok_pinch,
         is_index_only=is_index_only,
+        is_middle_only=is_middle_only,
         ml_gesture=ml_gesture,
         ml_gesture_score=ml_gesture_score,
         ml_gesture_scores=scores,
@@ -252,11 +258,75 @@ def run_unit_tests():
         covered.add(got_id)
     assert covered == expected_ids
     assert len(HAND_MEME_GESTURE_LABELS) == 15
+    assert describe_hand_gesture(make_hand(is_middle_only=True)) == "Middle_Finger"
     assert describe_hand_gesture(make_hand(is_ok_pinch=True)) == "OK_Pinch"
     assert describe_hand_gesture(make_hand(is_peace_sign=True)) == "Victory"
     assert describe_hand_gesture(make_hand(is_index_only=True, index_pointing_up=False)) == "Pointing"
     assert describe_hand_gesture(make_hand()) == "Cupped_Hand"
-    print("[PASS] All 21/21 meme rules & 15 English Open_Palm-style hand debug gestures verified!")
+    print("[PASS] All 21/21 Classic rules & 15 English Open_Palm-style hand debug gestures verified!")
+
+    # Thinking Monkey Pack (17 non-overlapping variants + Staring Monkey Idle + Arms_Crossed Pose)
+    packs_meta = list_packs(BASE_DIR)
+    assert [p["id"] for p in packs_meta] == ["classic", "thinking_monkey"]
+    tm_spec = load_pack("thinking_monkey", BASE_DIR)
+    assert len(tm_spec.memes) == 17 and tm_spec.idle is not None and tm_spec.uses_phone is True
+    tm_expected = {m["id"] for m in tm_spec.memes}
+
+    monkey_cases = [
+        ("monkey_holding_cup", FrameSignals(face=face, hands=[make_hand(palm=(0.48, 0.72), is_closed_fist=True)], cups=[CupBox(0.42, 0.62, 0.58, 0.84, score=0.78, label="cup", kind="cup")], cup_is_held=True)),
+        ("monkey_holding_phone", FrameSignals(face=face, hands=[make_hand(palm=(0.56, 0.70), is_closed_fist=True)], phones=[CupBox(0.50, 0.56, 0.64, 0.82, score=0.81, label="cell phone", kind="phone")], phone_is_held=True)),
+        ("monkey_absolute_cinema", FrameSignals(face=face, hands=[make_hand(palm=(0.16, 0.36), is_open_palm=True, ml_gesture="Open_Palm", ml_gesture_score=0.9), make_hand(palm=(0.84, 0.36), is_open_palm=True, ml_gesture="Open_Palm", ml_gesture_score=0.9)])),
+        ("monkey_shy_polite", FrameSignals(face=face, hands=[make_hand(palm=(0.47, 0.68), middle_tip=(0.49, 0.57), is_open_palm=True), make_hand(palm=(0.53, 0.68), middle_tip=(0.51, 0.57), is_open_palm=True)])),
+        ("monkey_thinking", FrameSignals(face=face, hands=[make_hand(palm=(0.56, 0.60), index_tip=(0.54, 0.53), index_angle_deg=55.0, is_index_only=True)])),
+        ("monkey_shushing", FrameSignals(face=face, hands=[make_hand(palm=(0.50, 0.66), index_tip=(0.50, 0.52), index_angle_deg=6.0, index_pointing_up=True, is_index_only=True)])),
+        ("monkey_idea", FrameSignals(face=face, hands=[make_hand(palm=(0.20, 0.55), index_tip=(0.20, 0.38), index_angle_deg=8.0, index_pointing_up=True, is_index_only=True, ml_gesture="Pointing_Up", ml_gesture_score=0.88)])),
+        ("monkey_thumbs_up", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.62), is_thumbs_up=True, ml_gesture="Thumb_Up", ml_gesture_score=0.92)])),
+        ("monkey_peace_out", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.58), is_peace_sign=True, ml_gesture="Victory", ml_gesture_score=0.91)])),
+        ("monkey_middle_finger", FrameSignals(face=face, hands=[make_hand(palm=(0.28, 0.58), is_middle_only=True)])),
+        ("monkey_angry", FrameSignals(face=make_face(blendshapes={"browDownLeft": 0.58, "browDownRight": 0.56, "jawOpen": 0.02}), face_expr=make_fx(emotions={"Anger": 0.78, "Neutral": 0.08, "Happiness": 0.01}, au_presence={4: 0.92}, au_intensity={4: 2.3}))),
+        ("monkey_shocked", FrameSignals(face=make_face(blendshapes={"jawOpen": 0.52, "browInnerUp": 0.62, "browOuterUpLeft": 0.55, "browOuterUpRight": 0.55}), face_expr=make_fx(emotions={"Surprise": 0.82, "Fear": 0.10, "Neutral": 0.03, "Happiness": 0.01}, arousal=0.72, au_presence={1: 0.90, 2: 0.88}, au_intensity={5: 2.1, 25: 1.5, 26: 1.2}))),
+        ("monkey_winking", FrameSignals(face=make_face(blendshapes={"eyeBlinkLeft": 0.82, "eyeBlinkRight": 0.08, "mouthSmileLeft": 0.25, "jawOpen": 0.01}), face_expr=make_fx(emotions={"Happiness": 0.40, "Neutral": 0.35}))),
+        ("monkey_demonic", FrameSignals(face=make_face(height=0.42, pitch_deg=-5.0, blendshapes={"browInnerUp": 0.45, "browOuterUpLeft": 0.40, "browOuterUpRight": 0.42, "jawOpen": 0.02}), face_expr=make_fx(emotions={"Contempt": 0.35, "Neutral": 0.40}, au_presence={1: 0.72, 2: 0.68}))),
+        ("monkey_tongue_out", FrameSignals(face=make_face(blendshapes={"tongueOut": 0.74, "jawOpen": 0.25}), face_expr=make_fx(emotions={"Happiness": 0.35, "Neutral": 0.30}))),
+        ("monkey_side_eye", FrameSignals(face=make_face(yaw_deg=4.0, iris_gaze_x=0.35, blendshapes={"eyeLookOutRight": 0.68, "eyeLookInLeft": 0.62, "jawOpen": 0.02}), face_expr=make_fx(emotions={"Neutral": 0.65, "Happiness": 0.05}))),
+        ("monkey_speed_laugh", FrameSignals(face=make_face(blendshapes={"eyeBlinkLeft": 0.78, "eyeBlinkRight": 0.72, "eyeSquintLeft": 0.65, "eyeSquintRight": 0.60, "mouthPucker": 0.52, "jawOpen": 0.0}), eyes_closed_duration=0.45, face_expr=make_fx(emotions={"Disgust": 0.45, "Happiness": 0.18, "Neutral": 0.08}, au_presence={6: 0.62, 7: 0.94, 12: 0.65, 24: 0.52}))),
+    ]
+    tm_covered = set()
+    for expected_id, sig in monkey_cases:
+        got_id, conf, reason, cands = classify_meme(sig, baseline=base, face_expressions_enabled=True, pack_id="thinking_monkey")
+        assert got_id == expected_id, f"[thinking_monkey] Expected {expected_id!r}, got {got_id!r} ({reason})"
+        dbg_res = DetectionResult(active_meme_id=got_id, raw_meme_id=got_id, confidence=conf, reason=reason, signals=sig, candidates=cands, pack_id="thinking_monkey")
+        dbg_txt, dbg_act = summarize_debug_gestures(dbg_res)
+        if expected_id in MONKEY_HAND_LABELS:
+            assert dbg_act and MONKEY_HAND_LABELS[expected_id] in dbg_txt
+            assert MONKEY_HAND_LABELS[expected_id] in summarize_debug_gesture_ascii(dbg_res)
+        else:
+            assert not dbg_act and dbg_txt == "—"
+        tm_covered.add(got_id)
+    assert tm_covered == tm_expected
+
+    # Arms-crossed Angry Monkey path + Arms_Crossed debug badge + desk phone rejection + middle-finger geometry
+    arms_crossed = FrameSignals(
+        face=face,
+        pose=make_pose({11: (0.38, 0.44, 0.92), 12: (0.62, 0.44, 0.92), 13: (0.32, 0.64, 0.90), 14: (0.68, 0.64, 0.90), 15: (0.58, 0.60, 0.88), 16: (0.42, 0.60, 0.88)}),
+    )
+    got_ap, conf_ap, reason_ap, cands_ap = classify_meme(arms_crossed, baseline=base, pack_id="thinking_monkey")
+    assert got_ap == "monkey_angry"
+    ap_res = DetectionResult(active_meme_id=got_ap, raw_meme_id=got_ap, confidence=conf_ap, reason=reason_ap, signals=arms_crossed, candidates=cands_ap, pack_id="thinking_monkey")
+    assert "Arms_Crossed" in summarize_debug_gestures(ap_res)[0] and "Arms_Crossed" in summarize_debug_gesture_ascii(ap_res)
+
+    desk_phone = FrameSignals(face=face, hands=[], phones=[CupBox(0.80, 0.72, 0.92, 0.95, score=0.88, label="cell phone", kind="phone")], phone_is_held=False)
+    assert classify_meme(desk_phone, baseline=base, pack_id="thinking_monkey")[0] is None
+
+    raw_mid = [(0.5, 0.7, 0.0)] * 21
+    raw_mid[0] = (0.50, 0.72, 0.0)
+    raw_mid[5], raw_mid[6], raw_mid[7], raw_mid[8] = (0.45, 0.58, 0.0), (0.45, 0.55, 0.0), (0.46, 0.60, 0.0), (0.46, 0.63, 0.0)
+    raw_mid[9], raw_mid[10], raw_mid[11], raw_mid[12] = (0.50, 0.57, 0.0), (0.50, 0.47, 0.0), (0.50, 0.39, 0.0), (0.50, 0.31, 0.0)
+    raw_mid[13], raw_mid[14], raw_mid[15], raw_mid[16] = (0.55, 0.58, 0.0), (0.55, 0.55, 0.0), (0.54, 0.60, 0.0), (0.54, 0.63, 0.0)
+    raw_mid[17], raw_mid[18], raw_mid[19], raw_mid[20] = (0.60, 0.60, 0.0), (0.59, 0.57, 0.0), (0.58, 0.62, 0.0), (0.58, 0.65, 0.0)
+    hf_mid = extract_hand_features(raw_mid)
+    assert hf_mid.is_middle_only and not hf_mid.is_peace_sign and not hf_mid.is_closed_fist
+    print("[PASS] All 17/17 Thinking Monkey rules + Arms_Crossed + Middle_Finger + Phone guards verified!")
 
     # Guard 1: Toggle face_expressions_enabled=False blocks all 6 face memes!
     for expected_id, sig in cases[15:]:
@@ -507,7 +577,7 @@ def run_unit_tests():
                     raw_resp = plain.recv(1024)
                     assert b"302 Found" in raw_resp and b"https://" in raw_resp, f"Expected 302 HTTPS redirect, got {raw_resp!r}"
 
-            jpg_bytes = (BASE_DIR / "memes" / "absolute_cinema.jpg").read_bytes()
+            jpg_bytes = (BASE_DIR / "packs" / "classic" / "assets" / "absolute_cinema.jpg").read_bytes()
             req_f = urllib.request.Request(
                 f"{base_p}/phone/frame",
                 data=jpg_bytes,
@@ -528,26 +598,36 @@ def run_unit_tests():
 
 
 def run_web_studio_and_gui_tests():
-    # 1. Test Web Studio HTTP server routes + toggles
-    renderer = MemeRenderer(base_dir=BASE_DIR)
+    # 1. Test Multi-Pack Web Studio HTTP server routes + Pack API + Calibration Prompt DOM + MJPEG framing
+    renderer = MemeRenderer(base_dir=BASE_DIR, pack_id="classic")
     ctrl_log = []
     srv = WebStreamServer("127.0.0.1", 0, lambda k, v: (ctrl_log.append((k, v)) or {"ok": True, "toast": "ok"}), base_dir=BASE_DIR, catalog=renderer.catalog)
     srv.start()
     port = srv._server.server_address[1]
-    srv.update_state({"active_meme_id": "the_rock_eyebrow", "fps": 25.0, "face_expressions": True})
+    srv.update_state({"pack_id": "classic", "active_meme_id": "the_rock_eyebrow", "fps": 25.0, "face_expressions": True, "calibrated": False})
     try:
         for route, must_contain in [
+            ("/", b"calibPrompt"),
+            ("/", b"packSelect"),
             ("/", b"btnFaceExpr"),
-            ("/styles.css", b"--paper: #F4EFE2"),
-            ("/app.js", b"face_expr"),
+            ("/styles.css", b".calib-prompt"),
+            ("/app.js", b"calibDismissed"),
+            ("/api/packs", b"thinking_monkey"),
             ("/api/catalog", b"the_rock_eyebrow"),
+            ("/api/catalog?pack=thinking_monkey", b"monkey_holding_phone"),
             ("/api/state", b"the_rock_eyebrow"),
+            ("/packs/classic/assets/the_rock_eyebrow.png", b"\x89PNG"),
+            ("/packs/thinking_monkey/assets/monkey_staring.jpg", b"\xff\xd8"),
             ("/memes/the_rock_eyebrow.png", b"\x89PNG"),
         ]:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}{route}", timeout=5) as r:
                 body = r.read()
                 assert r.status == 200 and must_contain in body, f"Route {route} failed"
-        for k, v in [("mode", "overlay"), ("resolution", "1920x1080"), ("toggle", "face_expr")]:
+        srv.update_cam_frame(np.zeros((240, 320, 3), dtype=np.uint8))
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/cam.mjpg", timeout=5) as r:
+            chunk = r.read(64)
+            assert chunk.startswith(b"--FRAME\r\nContent-Type: image/jpeg\r\n")
+        for k, v in [("pack", "thinking_monkey"), ("mode", "overlay"), ("resolution", "1920x1080"), ("toggle", "face_expr")]:
             req = urllib.request.Request(
                 f"http://127.0.0.1:{port}/control",
                 data=json.dumps({"key": k, "value": v}).encode("utf-8"),
@@ -556,23 +636,25 @@ def run_web_studio_and_gui_tests():
             )
             with urllib.request.urlopen(req, timeout=5) as r:
                 assert r.status == 200
-        assert ctrl_log == [("mode", "overlay"), ("resolution", "1920x1080"), ("toggle", "face_expr")]
+        assert ctrl_log == [("pack", "thinking_monkey"), ("mode", "overlay"), ("resolution", "1920x1080"), ("toggle", "face_expr")]
         from app import parse_resolution_str
 
         assert parse_resolution_str("1920x1080") == (1920, 1080)
         assert parse_resolution_str("1280×720") == (1280, 720)
         assert parse_resolution_str("99999x10") is None
-        print(f"[PASS] Web Studio HTTP server + face_expr toggle + resolution parser verified (port {port})!")
+        print(f"[PASS] Multi-Pack Web Studio HTTP server (/api/packs, /packs/*, calibPrompt, /cam.mjpg) verified (port {port})!")
     finally:
         srv.stop()
 
-    # 2. Real-photo self-recognition tests (Pose + Cup + Dual ONNX Facial Expressions!)
+    # 2. Real-photo self-recognition + hot-switch Pack + Desktop First-Run Calibration Stamp tests!
     with tempfile.TemporaryDirectory() as tmp:
         scratch_ui = Path(tmp) / "ui_zine_v3"
         scratch_ui.mkdir(parents=True, exist_ok=True)
         det = MemeDetector(
             models_dir=BASE_DIR / "models",
             profile_path=Path(tmp) / "p.json",
+            pack_id="classic",
+            base_dir=BASE_DIR,
             cup_detect_every=1,
             face_expr_every=1,
             video_mode=False,
@@ -581,6 +663,7 @@ def run_web_studio_and_gui_tests():
         assert det.face_expr_analyzer.has_emotion_model, "EmotiEffLib ONNX missing!"
         assert det.face_expr_analyzer.has_au_model, "LibreFace AU ONNX missing!"
 
+        classic_assets = BASE_DIR / "packs" / "classic" / "assets"
         for fname, expected in [
             ("absolute_cinema.jpg", "absolute_cinema"),
             ("shocked_black_guy.jpg", "shocked_black_guy"),
@@ -589,33 +672,41 @@ def run_web_studio_and_gui_tests():
             ("the_rock_eyebrow.png", "the_rock_eyebrow"),
             ("speed_trying_not_to_laugh.jpg", "speed_trying_not_to_laugh"),
         ]:
-            img = cv2.imread(str(BASE_DIR / "memes" / fname))
+            img = cv2.imread(str(classic_assets / fname))
             det.reset_temporal_state()
             sig = det.extract_signals(img, now=1.0, force_cup_check=True, force_face_expr_check=True)
-            got, _, reason, _ = classify_meme(sig, baseline=det.personal.baseline, face_expressions_enabled=True)
+            got, _, reason, _ = classify_meme(sig, baseline=det.personal.baseline, face_expressions_enabled=True, pack_id="classic")
             assert got == expected, f"Real photo {fname}: expected {expected}, got {got} ({reason})"
             print(f"  [REAL MATCH] {fname:30s} -> {got} ({reason})")
 
-        # Render Desktop Zine 21-meme UI previews (including held-cup debug overlay regression test!)
+        # Render Desktop Zine UI previews (held-cup + First-Run Calibration Prompt stamp diff + Thinking Monkey hot-switch!)
         from meme_filter.renderer import draw_debug_on_cam
-        im_cup = cv2.imread(str(BASE_DIR / "memes" / "hide_the_pain_harold.jpg"))
+        im_cup = cv2.imread(str(classic_assets / "hide_the_pain_harold.jpg"))
         det.reset_temporal_state()
         for step in range(4):
             res_cup = det.process_frame(im_cup, now=2.0 + step * 0.08)
         assert res_cup.signals.cups and any(c.is_held for c in res_cup.signals.cups), "Expected held YoloCupBox on Harold photo"
         dbg_cup = draw_debug_on_cam(im_cup, res_cup)
         assert dbg_cup.shape == im_cup.shape
-        ren_cup = renderer.render(im_cup, res_cup, mode="split", debug=True, calibrated=True)
-        assert ren_cup.shape[0] > 0
+        ren_uncal = renderer.render(im_cup, res_cup, mode="split", debug=False, calibrated=False)
+        ren_cal = renderer.render(im_cup, res_cup, mode="split", debug=False, calibrated=True)
+        # Verify Desktop bottom webcam stamp renders when uncalibrated and hides when calibrated
+        roi_uncal = ren_uncal[595:642, 42:520]
+        roi_cal = ren_cal[595:642, 42:520]
+        assert float(np.mean(np.abs(roi_uncal.astype(np.float32) - roi_cal.astype(np.float32)))) > 8.0, "Desktop calibration prompt stamp missing!"
 
-        im_hd = cv2.resize(cv2.imread(str(BASE_DIR / "memes" / "the_rock_eyebrow.png")), (1280, 720))
-        det.reset_temporal_state()
-        for step in range(6):
-            res = det.process_frame(im_hd, now=1.0 + step * 0.08)
-        cv2.imwrite(str(scratch_ui / "desktop_rock_debug.jpg"), renderer.render(im_hd, res, mode="split", debug=True, calibrated=True), [cv2.IMWRITE_JPEG_QUALITY, 92])
-        cv2.imwrite(str(scratch_ui / "desktop_guide_21.jpg"), renderer.render(im_hd, res, mode="split", show_guide=True, calibrated=True), [cv2.IMWRITE_JPEG_QUALITY, 92])
+        # Hot-switch detector + renderer to Thinking Monkey pack
+        det.set_pack("thinking_monkey")
+        renderer.set_pack("thinking_monkey")
+        assert det.pack_id == "thinking_monkey" and len(renderer.images) == 17 and renderer.idle_image is not None
+        im_hd = cv2.resize(cv2.imread(str(classic_assets / "the_rock_eyebrow.png")), (1280, 720))
+        res_tm = det.process_frame(im_hd, now=3.0)
+        assert res_tm.pack_id == "thinking_monkey"
+        ren_tm_idle = renderer.render(im_hd, DetectionResult(None, None, 0.0, "Idle", FrameSignals(), pack_id="thinking_monkey"), mode="split", debug=True, calibrated=False)
+        ren_tm_guide = renderer.render(im_hd, res_tm, mode="split", show_guide=True, calibrated=True)
+        assert ren_tm_idle.shape[0] > 0 and ren_tm_guide.shape[0] > 0
         det.close()
-        print(f"[PASS] Rendered Desktop Zine V3 (21-meme guide + held-cup & AU debug) screenshots -> {scratch_ui}")
+        print("[PASS] Multi-Pack hot-switch + Desktop First-Run Calibration stamp + Thinking Monkey Staring Idle verified!")
 
 
 if __name__ == "__main__":

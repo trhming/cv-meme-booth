@@ -1,0 +1,290 @@
+{
+  "id": "classic",
+  "name": "Bộ Cổ Điển (21 Meme)",
+  "short_name": "Classic · 21",
+  "brand_name": "Meme Booth",
+  "description": "21 meme chọn lọc (15 tư thế tay, cơ thể & cầm ly + 6 biểu cảm mặt)",
+  "uses_phone": false,
+  "idle": null,
+  "memes": [
+    {
+      "id": "absolute_cinema",
+      "name": "Absolute Cinema",
+      "category": "2 Tay",
+      "rank": "#26 Imgflip Top 100",
+      "pose_vi": "Giơ 2 tay cao ngang vai/đầu, dang rộng, xòe lòng bàn tay",
+      "cv_signals": [
+        "hands_both_raised",
+        "open_palms"
+      ],
+      "file": "packs/classic/assets/absolute_cinema.jpg",
+      "width": 1025,
+      "height": 891
+    },
+    {
+      "id": "shocked_black_guy",
+      "name": "Shocked Black Guy",
+      "category": "2 Tay + Đầu",
+      "rank": "Viral Reaction",
+      "pose_vi": "Đưa 2 tay ôm sát 2 bên đầu (có thể há miệng thêm)",
+      "cv_signals": [
+        "hands_on_head"
+      ],
+      "file": "packs/classic/assets/shocked_black_guy.jpg",
+      "width": 1175,
+      "height": 1080
+    },
+    {
+      "id": "thinking_monkey",
+      "name": "Thinking Monkey",
+      "category": "1 Tay + Mặt",
+      "rank": "Viral TikTok / CV Filter",
+      "pose_vi": "Đặt ngón trỏ nghiêng/ngang chạm khóe miệng hoặc cằm",
+      "cv_signals": [
+        "index_finger_near_mouth"
+      ],
+      "file": "packs/classic/assets/thinking_monkey.jpg",
+      "width": 507,
+      "height": 503
+    },
+    {
+      "id": "shushing",
+      "name": "Shushing Face",
+      "category": "1 Tay + Mặt",
+      "rank": "Viral Gesture Meme",
+      "pose_vi": "Đặt ngón trỏ dựng thẳng đứng ngay giữa môi (suỵt)",
+      "cv_signals": [
+        "shush_finger_on_lips"
+      ],
+      "file": "packs/classic/assets/shushing.png",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "id": "roll_safe",
+      "name": "Roll Safe (Think About It)",
+      "category": "1 Tay + Mặt",
+      "rank": "#45 Imgflip Top 100",
+      "pose_vi": "Chỉ ngón trỏ chạm vào vùng thái dương",
+      "cv_signals": [
+        "index_finger_at_temple"
+      ],
+      "file": "packs/classic/assets/roll_safe.jpg",
+      "width": 702,
+      "height": 395
+    },
+    {
+      "id": "thumbs_up_cat",
+      "name": "Thumbs Up Cat",
+      "category": "Cử Chỉ 1 Tay",
+      "rank": "Viral Cat Reaction",
+      "pose_vi": "Giơ ngón cái hướng thẳng lên (Thumbs Up)",
+      "cv_signals": [
+        "thumbs_up"
+      ],
+      "file": "packs/classic/assets/thumbs_up_cat.jpg",
+      "width": 736,
+      "height": 736
+    },
+    {
+      "id": "peace_out",
+      "name": "Peace Out (Vanishing Guy)",
+      "category": "Cử Chỉ 1 Tay",
+      "rank": "Classic Gesture Meme",
+      "pose_vi": "Giơ 2 ngón trỏ + giữa chữ V (Peace Sign)",
+      "cv_signals": [
+        "peace_sign"
+      ],
+      "file": "packs/classic/assets/peace_out.jpg",
+      "width": 225,
+      "height": 224
+    },
+    {
+      "id": "success_kid",
+      "name": "Success Kid",
+      "category": "Cử Chỉ 1 Tay",
+      "rank": "Classic Gesture Meme",
+      "pose_vi": "Nắm chặt nắm đấm (Fist Pump) giơ lên trước ngực",
+      "cv_signals": [
+        "closed_fist_near_chest"
+      ],
+      "file": "packs/classic/assets/success_kid.jpg",
+      "width": 500,
+      "height": 332
+    },
+    {
+      "id": "leo_pointing",
+      "name": "Leonardo DiCaprio Pointing",
+      "category": "Cử Chỉ 1 Tay",
+      "rank": "Classic Pose Meme",
+      "pose_vi": "Chỉ 1 ngón trỏ ra xa mặt về phía trước / sang bên",
+      "cv_signals": [
+        "pointing_forward"
+      ],
+      "file": "packs/classic/assets/leo_pointing.jpg",
+      "width": 1067,
+      "height": 1091
+    },
+    {
+      "id": "one_does_not_simply",
+      "name": "One Does Not Simply",
+      "category": "Cử Chỉ 1 Tay",
+      "rank": "#22 Imgflip Top 100",
+      "pose_vi": "Chụm đầu ngón cái + ngón trỏ thành vòng tròn (OK)",
+      "cv_signals": [
+        "pinch_ok_gesture"
+      ],
+      "file": "packs/classic/assets/one_does_not_simply.jpg",
+      "width": 568,
+      "height": 335
+    },
+    {
+      "id": "trade_offer",
+      "name": "Trade Offer",
+      "category": "2 Tay",
+      "rank": "#19 Imgflip Top 100",
+      "pose_vi": "Chắp 2 bàn tay sát vào nhau trước ngực",
+      "cv_signals": [
+        "hands_clasped_together"
+      ],
+      "file": "packs/classic/assets/trade_offer.jpg",
+      "width": 607,
+      "height": 794
+    },
+    {
+      "id": "khaby_lame",
+      "name": "Khaby Lame",
+      "category": "2 Tay",
+      "rank": "Viral TikTok Pose",
+      "pose_vi": "Xòe 2 lòng bàn tay thấp dưới cằm hướng về trước",
+      "cv_signals": [
+        "both_palms_open_low"
+      ],
+      "file": "packs/classic/assets/khaby_lame.jpg",
+      "width": 1073,
+      "height": 1054
+    },
+    {
+      "id": "six_seven_kid",
+      "name": "6-7 Kid",
+      "category": "Chuyển Động 2 Tay",
+      "rank": "Viral 2025-2026",
+      "pose_vi": "Giơ 2 lòng bàn tay ngửa nhấp lên–xuống luân phiên",
+      "cv_signals": [
+        "two_open_palms_alternating"
+      ],
+      "file": "packs/classic/assets/six_seven_kid.png",
+      "width": 153,
+      "height": 168
+    },
+    {
+      "id": "disappointed_fan",
+      "name": "Disappointed Cricket Fan",
+      "category": "Dáng Toàn Thân",
+      "rank": "Classic Pose Meme",
+      "pose_vi": "Chống 2 tay lên hông (khuỷu tay cong rộng ra 2 bên)",
+      "cv_signals": [
+        "hands_on_hips"
+      ],
+      "file": "packs/classic/assets/disappointed_fan.jpg",
+      "width": 861,
+      "height": 484
+    },
+    {
+      "id": "hide_the_pain_harold",
+      "name": "Hide the Pain Harold",
+      "category": "Vật Thể (Cầm Ly)",
+      "rank": "#43 Imgflip Top 100",
+      "pose_vi": "Cầm ly / cốc nước giơ lên trước camera (YOLO bắt ly)",
+      "cv_signals": [
+        "holding_cup"
+      ],
+      "file": "packs/classic/assets/hide_the_pain_harold.jpg",
+      "width": 480,
+      "height": 601
+    },
+    {
+      "id": "the_rock_eyebrow",
+      "name": "The Rock Eyebrow Raise",
+      "category": "Biểu Cảm Mặt",
+      "rank": "Viral Reaction",
+      "pose_vi": "Nhướn cao 1 bên lông mày, bên kia hạ/giữ nguyên (AU1/AU2 lệch bên)",
+      "cv_signals": [
+        "asymmetric_eyebrow_raise",
+        "libreface_au1_au2"
+      ],
+      "file": "packs/classic/assets/the_rock_eyebrow.png",
+      "width": 708,
+      "height": 720
+    },
+    {
+      "id": "monkey_puppet",
+      "name": "Monkey Puppet (Side Eye)",
+      "category": "Biểu Cảm Mặt",
+      "rank": "#18 Imgflip Top 100",
+      "pose_vi": "Giữ đầu thẳng nhưng liếc tròng mắt mạnh sang trái hoặc phải",
+      "cv_signals": [
+        "extreme_side_eye_gaze"
+      ],
+      "file": "packs/classic/assets/monkey_puppet.jpg",
+      "width": 923,
+      "height": 768
+    },
+    {
+      "id": "surprised_pikachu",
+      "name": "Surprised Pikachu",
+      "category": "Biểu Cảm Mặt",
+      "rank": "#31 Imgflip Top 100",
+      "pose_vi": "Há miệng chữ O giữ yên + trợn mắt & nhướn mày (Surprise + AU5/AU26)",
+      "cv_signals": [
+        "emotion_surprise",
+        "libreface_au5_au26"
+      ],
+      "file": "packs/classic/assets/surprised_pikachu.jpg",
+      "width": 1893,
+      "height": 1892
+    },
+    {
+      "id": "speed_trying_not_to_laugh",
+      "name": "IShowSpeed (Nhịn Cười)",
+      "category": "Biểu Cảm Mặt",
+      "rank": "Viral TikTok / Stream",
+      "pose_vi": "Nhắm tịt / nheo chặt 2 mắt + bậm chặt môi nhịn cười (AU6/AU7 + AU23/AU24)",
+      "cv_signals": [
+        "eyes_squint_shut",
+        "libreface_au23_au24"
+      ],
+      "file": "packs/classic/assets/speed_trying_not_to_laugh.jpg",
+      "width": 239,
+      "height": 211
+    },
+    {
+      "id": "megamind_no_bitches",
+      "name": "Megamind Peeking",
+      "category": "Biểu Cảm Mặt",
+      "rank": "Viral Reaction",
+      "pose_vi": "Ghé sát mặt vào gần camera + cúi nhẹ đầu nhìn lên & nhướn mày (AU1/AU2)",
+      "cv_signals": [
+        "close_face_zoom",
+        "brow_raise_pitch_down"
+      ],
+      "file": "packs/classic/assets/megamind_no_bitches.jpg",
+      "width": 674,
+      "height": 734
+    },
+    {
+      "id": "chill_guy",
+      "name": "Just a Chill Guy",
+      "category": "Biểu Cảm Mặt",
+      "rank": "Viral 2024-2025",
+      "pose_vi": "Khép kín môi và cười mỉm nhẹ bình thản (AU12 nhẹ, AU25=0, giữ yên)",
+      "cv_signals": [
+        "closed_lip_smirk",
+        "libreface_au12_calm"
+      ],
+      "file": "packs/classic/assets/chill_guy.jpg",
+      "width": 715,
+      "height": 582
+    }
+  ]
+}

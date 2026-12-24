@@ -527,6 +527,33 @@ button, input, select {
   font-size: 0.72rem;
 }
 
+.pack-control {
+  display: inline-flex;
+  align-items: center;
+}
+
+.zine-select-pack {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--cobalt);
+  color: #FFFFFF;
+  font-weight: 800;
+  padding: 4px 26px 4px 10px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23FFFFFF' d='M2 4l4 4 4-4z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 11px 11px;
+}
+
+.zine-select-pack:hover {
+  background-color: #1E40AF;
+}
+
+.zine-select-pack option {
+  background: var(--sheet);
+  color: var(--ink);
+}
+
 /* ==================== Top Bar Switches & Buttons ==================== */
 .bar-controls {
   display: flex;
@@ -763,6 +790,56 @@ button:focus-visible {
 
 .booth-telemetry span.chip-active {
   background: var(--lemon);
+}
+
+/* First-Run Calibration Prompt (Direction B Zine — anchored at bottom inside .booth-frame) */
+.calib-prompt {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  background: var(--sheet);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--lemon);
+  border-radius: 3px;
+  padding: 10px 12px;
+}
+
+.calib-prompt-copy {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.calib-prompt-title {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.calib-prompt-desc {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.calib-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
 }
 
 /* Calibration / 2s Recording Overlay */

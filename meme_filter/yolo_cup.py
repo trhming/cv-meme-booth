@@ -1,4 +1,4 @@
-"""Fast CPU YOLO11n / YOLOv8n ONNX detector specialized for held cups & mugs (COCO classes 40, 41)."""
+"""Fast CPU YOLO11n / YOLOv8n ONNX detector for held cups, mugs & smartphones (COCO classes 40, 41, 67)."""
 
 from __future__ import annotations
 
@@ -12,12 +12,18 @@ import onnxruntime as ort
 # Standard COCO 80-class indices
 COCO_WINE_GLASS = 40
 COCO_CUP = 41
-CUP_CLASS_IDS = {COCO_WINE_GLASS: "wine glass", COCO_CUP: "cup"}
+COCO_CELL_PHONE = 67
+
+TARGET_CLASS_MAP: dict[int, tuple[str, str]] = {
+    COCO_WINE_GLASS: ("wine glass", "cup"),
+    COCO_CUP: ("cup", "cup"),
+    COCO_CELL_PHONE: ("cell phone", "phone"),
+}
 
 
 @dataclass
 class YoloCupBox:
-    """Normalized [0..1] bounding box for a detected cup/mug."""
+    """Normalized [0..1] bounding box for a detected handheld object (cup/mug or cell phone)."""
 
     x1: float
     y1: float
@@ -25,6 +31,7 @@ class YoloCupBox:
     y2: float
     score: float
     label: str = "cup"
+    kind: str = "cup"  # "cup" or "phone"
     is_held: bool = False
 
     @property
@@ -44,6 +51,10 @@ class YoloCupBox:
         return max(0.0, self.y2 - self.y1)
 
 
+# Semantic alias
+YoloObjectBox = YoloCupBox
+
+
 def _letterbox(
     bgr: np.ndarray,
     target: int = 640,
@@ -61,17 +72,19 @@ def _letterbox(
 
 
 class YoloCupDetector:
-    """ONNXRuntime YOLO11n/v8n detector filtering exclusively for COCO cup & wine glass."""
+    """ONNXRuntime YOLO11n/v8n detector filtering for COCO cup, wine glass, and cell phone in 1 pass."""
 
     def __init__(
         self,
         model_path: Path | str,
         score_threshold: float = 0.42,
+        phone_threshold: float = 0.40,
         iou_threshold: float = 0.45,
-        num_threads: int = 4,
+        num_threads: int = 2,
     ):
         self.model_path = Path(model_path)
         self.score_threshold = score_threshold
+        self.phone_threshold = phone_threshold
         self.iou_threshold = iou_threshold
 
         opts = ort.SessionOptions()
@@ -88,7 +101,8 @@ class YoloCupDetector:
         self.input_name = inp.name
         self.input_size = int(inp.shape[2]) if isinstance(inp.shape[2], int) else 640
 
-    def detect(self, bgr: np.ndarray) -> list[YoloCupBox]:
+    def detect_objects(self, bgr: np.ndarray) -> tuple[list[YoloCupBox], list[YoloCupBox]]:
+        """Detect cups/wine glasses AND cell phones in a single YOLO11n ONNX pass."""
         h_orig, w_orig = bgr.shape[:2]
         padded, scale, pad_x, pad_y = _letterbox(bgr, self.input_size)
 
@@ -96,64 +110,66 @@ class YoloCupDetector:
         blob = (rgb.astype(np.float32) * (1.0 / 255.0)).transpose(2, 0, 1)[None, ...]
 
         out = self.session.run(None, {self.input_name: blob})[0]
-        # Ultralytics YOLO output: [1, 84, 8400] -> transpose to [8400, 84]
-        preds = out[0].T
+        preds = out[0].T  # [8400, 84]
 
-        # Only inspect COCO cup (41) and wine glass (40) scores
-        cup_scores = preds[:, 4 + COCO_CUP]
-        glass_scores = preds[:, 4 + COCO_WINE_GLASS]
-        best_scores = np.maximum(cup_scores, glass_scores)
-        is_cup = cup_scores >= glass_scores
+        def _extract_group(class_ids: list[int], thr: float) -> list[YoloCupBox]:
+            cls_scores = np.stack([preds[:, 4 + cid] for cid in class_ids], axis=1)
+            best_col = np.argmax(cls_scores, axis=1)
+            best_scores = cls_scores[np.arange(len(preds)), best_col]
 
-        mask = best_scores >= self.score_threshold
-        if not np.any(mask):
-            return []
+            mask = best_scores >= thr
+            if not np.any(mask):
+                return []
 
-        sel_preds = preds[mask]
-        sel_scores = best_scores[mask]
-        sel_is_cup = is_cup[mask]
+            sel_preds = preds[mask]
+            sel_scores = best_scores[mask]
+            sel_cols = best_col[mask]
 
-        cx = sel_preds[:, 0]
-        cy = sel_preds[:, 1]
-        bw = sel_preds[:, 2]
-        bh = sel_preds[:, 3]
+            cx, cy, bw, bh = sel_preds[:, 0], sel_preds[:, 1], sel_preds[:, 2], sel_preds[:, 3]
+            x1 = (cx - bw * 0.5 - pad_x) / scale
+            y1 = (cy - bh * 0.5 - pad_y) / scale
+            x2 = (cx + bw * 0.5 - pad_x) / scale
+            y2 = (cy + bh * 0.5 - pad_y) / scale
 
-        x1 = (cx - bw * 0.5 - pad_x) / scale
-        y1 = (cy - bh * 0.5 - pad_y) / scale
-        x2 = (cx + bw * 0.5 - pad_x) / scale
-        y2 = (cy + bh * 0.5 - pad_y) / scale
+            boxes_xywh = np.stack([x1, y1, x2 - x1, y2 - y1], axis=1).tolist()
+            indices = cv2.dnn.NMSBoxes(boxes_xywh, sel_scores.tolist(), thr, self.iou_threshold)
+            if len(indices) == 0:
+                return []
 
-        boxes_xywh = np.stack([x1, y1, x2 - x1, y2 - y1], axis=1).tolist()
-        indices = cv2.dnn.NMSBoxes(
-            boxes_xywh,
-            sel_scores.tolist(),
-            self.score_threshold,
-            self.iou_threshold,
-        )
-        if len(indices) == 0:
-            return []
-
-        results: list[YoloCupBox] = []
-        for idx in np.asarray(indices).flatten():
-            nx1 = float(np.clip(x1[idx] / max(w_orig, 1), 0.0, 1.0))
-            ny1 = float(np.clip(y1[idx] / max(h_orig, 1), 0.0, 1.0))
-            nx2 = float(np.clip(x2[idx] / max(w_orig, 1), 0.0, 1.0))
-            ny2 = float(np.clip(y2[idx] / max(h_orig, 1), 0.0, 1.0))
-            if (nx2 - nx1) < 0.03 or (ny2 - ny1) < 0.04:
-                continue
-            results.append(
-                YoloCupBox(
-                    x1=nx1,
-                    y1=ny1,
-                    x2=nx2,
-                    y2=ny2,
-                    score=float(sel_scores[idx]),
-                    label="cup" if sel_is_cup[idx] else "wine glass",
+            items: list[YoloCupBox] = []
+            for idx in np.asarray(indices).flatten():
+                nx1 = float(np.clip(x1[idx] / max(w_orig, 1), 0.0, 1.0))
+                ny1 = float(np.clip(y1[idx] / max(h_orig, 1), 0.0, 1.0))
+                nx2 = float(np.clip(x2[idx] / max(w_orig, 1), 0.0, 1.0))
+                ny2 = float(np.clip(y2[idx] / max(h_orig, 1), 0.0, 1.0))
+                if (nx2 - nx1) < 0.028 or (ny2 - ny1) < 0.038:
+                    continue
+                cid = class_ids[int(sel_cols[idx])]
+                lbl, kind = TARGET_CLASS_MAP[cid]
+                items.append(
+                    YoloCupBox(
+                        x1=nx1,
+                        y1=ny1,
+                        x2=nx2,
+                        y2=ny2,
+                        score=float(sel_scores[idx]),
+                        label=lbl,
+                        kind=kind,
+                    )
                 )
-            )
-        results.sort(key=lambda b: b.score, reverse=True)
-        return results[:3]
+            items.sort(key=lambda b: b.score, reverse=True)
+            return items[:3]
+
+        cups = _extract_group([COCO_CUP, COCO_WINE_GLASS], self.score_threshold)
+        phones = _extract_group([COCO_CELL_PHONE], self.phone_threshold)
+        return cups, phones
+
+    def detect(self, bgr: np.ndarray) -> list[YoloCupBox]:
+        cups, _ = self.detect_objects(bgr)
+        return cups
 
     def close(self):
-        # ONNXRuntime session releases cleanly on GC
         self.session = None
+
+
+YoloObjectDetector = YoloCupDetector

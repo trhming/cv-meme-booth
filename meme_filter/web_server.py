@@ -1,4 +1,4 @@
-"""Spatial Web Studio HTTP Server: serves clean HD /cam.mjpg, SSE /events, static UI, and /memes assets."""
+"""Multi-Pack Web Studio HTTP Server: serves HD /cam.mjpg, SSE /events, /api/packs, /api/catalog, and pack assets."""
 
 from __future__ import annotations
 
@@ -10,13 +10,16 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import parse_qs, urlparse
 
 import cv2
 import numpy as np
 
+from meme_filter.packs import list_packs, load_pack
+
 
 class WebStreamServer:
-    """Serves Antigravity Web Studio UI + clean HD MJPEG camera + 20Hz SSE state stream."""
+    """Serves Multi-Pack Meme Booth Web Studio UI + clean HD MJPEG camera + 20Hz SSE state stream."""
 
     def __init__(
         self,
@@ -26,13 +29,16 @@ class WebStreamServer:
         base_dir: Path | str | None = None,
         catalog: list[dict] | None = None,
         cameras_provider: Callable[[], dict[str, Any]] | None = None,
+        packs_provider: Callable[[], list[dict[str, Any]]] | None = None,
     ):
         self.host = host
         self.port = port
         self._control_handler = control_handler
         self._cameras_provider = cameras_provider
+        self._packs_provider = packs_provider
         self.base_dir = Path(base_dir) if base_dir is not None else Path(__file__).resolve().parent.parent
         self.web_dir = self.base_dir / "web"
+        self.packs_dir = (self.base_dir / "packs").resolve()
         self.memes_dir = (self.base_dir / "memes").resolve()
         self.catalog = catalog or []
 
@@ -44,6 +50,10 @@ class WebStreamServer:
         self._running = False
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
+
+    def set_catalog(self, catalog: list[dict]):
+        with self._lock:
+            self.catalog = list(catalog)
 
     def update_cam_frame(self, bgr_frame: np.ndarray, quality: int = 82):
         ok, buf = cv2.imencode(".jpg", bgr_frame, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
@@ -76,8 +86,21 @@ class WebStreamServer:
                 self.end_headers()
                 self.wfile.write(data)
 
+            def _serve_file_under(self, root_dir: Path, rel_path: str) -> bool:
+                try:
+                    target = (root_dir / rel_path).resolve()
+                    target.relative_to(root_dir)
+                except (ValueError, OSError):
+                    return False
+                if target.is_file():
+                    mime, _ = mimetypes.guess_type(str(target))
+                    self._send_bytes(target.read_bytes(), mime or "image/jpeg", cache="public, max-age=3600")
+                    return True
+                return False
+
             def do_GET(self):
-                path = self.path.split("?", 1)[0]
+                parsed = urlparse(self.path)
+                path = parsed.path
 
                 if path in ("/", "/index.html"):
                     self._send_bytes((parent.web_dir / "index.html").read_bytes(), "text/html; charset=utf-8")
@@ -88,8 +111,22 @@ class WebStreamServer:
                 if path == "/app.js":
                     self._send_bytes((parent.web_dir / "app.js").read_bytes(), "application/javascript; charset=utf-8")
                     return
+                if path == "/api/packs":
+                    packs = parent._packs_provider() if parent._packs_provider else list_packs(parent.base_dir)
+                    data = json.dumps(packs, ensure_ascii=False).encode("utf-8")
+                    self._send_bytes(data, "application/json; charset=utf-8")
+                    return
                 if path == "/api/catalog":
-                    data = json.dumps(parent.catalog, ensure_ascii=False).encode("utf-8")
+                    qs = parse_qs(parsed.query)
+                    if "pack" in qs and qs["pack"]:
+                        try:
+                            cat = load_pack(qs["pack"][0], parent.base_dir).memes
+                        except Exception:
+                            cat = []
+                    else:
+                        with parent._lock:
+                            cat = list(parent.catalog)
+                    data = json.dumps(cat, ensure_ascii=False).encode("utf-8")
                     self._send_bytes(data, "application/json; charset=utf-8")
                     return
                 if path == "/api/state":
@@ -103,13 +140,24 @@ class WebStreamServer:
                     self._send_bytes(data, "application/json; charset=utf-8")
                     return
 
-                # Static meme images (/memes/<filename>) with strict path traversal check
+                # Pack assets: /packs/<pack_id>/assets/<filename>
+                if path.startswith("/packs/"):
+                    rel = path[len("/packs/") :]
+                    if "/assets/" in rel and self._serve_file_under(parent.packs_dir, rel):
+                        return
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+
+                # Backward-compatible asset routes
                 if path.startswith("/memes/"):
                     fname = path[len("/memes/") :]
-                    target = (parent.memes_dir / fname).resolve()
-                    if target.parent == parent.memes_dir and target.is_file():
-                        mime, _ = mimetypes.guess_type(str(target))
-                        self._send_bytes(target.read_bytes(), mime or "image/jpeg", cache="public, max-age=3600")
+                    if self._serve_file_under(parent.packs_dir / "classic" / "assets", fname) or self._serve_file_under(parent.memes_dir, fname):
+                        return
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+                if path.startswith("/monkeys/"):
+                    fname = path[len("/monkeys/") :]
+                    if self._serve_file_under(parent.packs_dir / "thinking_monkey" / "assets", fname):
                         return
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return

@@ -12,7 +12,7 @@ Works on Windows, Linux, and macOS using any installed Python 3.8+ (stdlib only)
 
 from __future__ import annotations
 
-import ast
+import json
 import platform
 import shutil
 import subprocess
@@ -22,8 +22,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 VENV_DIR = BASE_DIR / ".venv"
 MODELS_DIR = BASE_DIR / "models"
-MEMES_DIR = BASE_DIR / "memes"
-CATALOG_FILE = BASE_DIR / "memes_catalog.json"
+PACKS_DIR = BASE_DIR / "packs"
 
 REQUIRED_MODELS = [
     "face_landmarker.task",
@@ -197,22 +196,29 @@ def ensure_environment() -> Path:
     )
 
 
-def _expected_meme_ids() -> list[str]:
-    """Read active meme IDs from fetch_memes.py using stdlib ast (no third-party imports needed)."""
-    fetch_path = BASE_DIR / "fetch_memes.py"
-    if not fetch_path.exists():
-        return []
-    try:
-        tree = ast.parse(fetch_path.read_text(encoding="utf-8"))
-        for node in tree.body:
-            if isinstance(node, ast.Assign):
-                for target in node.targets:
-                    if isinstance(target, ast.Name) and target.id == "MEME_SOURCES":
-                        sources = ast.literal_eval(node.value)
-                        return [item["id"] for item in sources if isinstance(item, dict) and "id" in item]
-    except Exception:
-        pass
-    return []
+def _verify_pack_assets() -> tuple[int, list[str]]:
+    """Verify all bundled pack manifests & image assets under packs/ (stdlib only)."""
+    total_assets = 0
+    missing: list[str] = []
+    if not PACKS_DIR.exists():
+        return 0, ["packs/"]
+    for manifest_p in sorted(PACKS_DIR.glob("*/manifest.json")):
+        try:
+            data = json.loads(manifest_p.read_text(encoding="utf-8"))
+        except Exception:
+            missing.append(str(manifest_p.relative_to(BASE_DIR)))
+            continue
+        idle = data.get("idle")
+        if isinstance(idle, dict) and idle.get("file"):
+            total_assets += 1
+            if not (BASE_DIR / idle["file"]).exists():
+                missing.append(idle["file"])
+        for m in data.get("memes", []):
+            if isinstance(m, dict) and m.get("file"):
+                total_assets += 1
+                if not (BASE_DIR / m["file"]).exists():
+                    missing.append(m["file"])
+    return total_assets, missing
 
 
 def ensure_assets(py: Path):
@@ -223,14 +229,10 @@ def ensure_assets(py: Path):
     else:
         print(f"[ok] Đủ {len(REQUIRED_MODELS)} model AI (MediaPipe + YOLO11n + EmotiEffLib + LibreFace AU) trong models/")
 
-    expected_ids = _expected_meme_ids()
-    existing_stems = {p.stem for p in MEMES_DIR.glob("*")} if MEMES_DIR.exists() else set()
-    missing_memes = [mid for mid in expected_ids if mid not in existing_stems]
-    if missing_memes or (not expected_ids and not CATALOG_FILE.exists()):
-        print(f"[setup] Thiếu {len(missing_memes)} ảnh meme của nhánh hiện tại -> đang tải tự động...")
-        run_cmd([str(py), str(BASE_DIR / "fetch_memes.py")])
-    else:
-        print(f"[ok] Đã có sẵn đủ {len(expected_ids)} ảnh meme cho nhánh hiện tại trong memes/")
+    total_assets, missing_assets = _verify_pack_assets()
+    if missing_assets or total_assets == 0:
+        raise RuntimeError(f"Thiếu {len(missing_assets)} ảnh trong packs/: {missing_assets[:6]}")
+    print(f"[ok] Đã sẵn sàng đủ {total_assets} ảnh thuộc các bộ meme trong packs/")
 
 
 def main() -> int:

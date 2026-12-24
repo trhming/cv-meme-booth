@@ -39,6 +39,7 @@ from meme_filter.camera_sources import (
     open_url_camera,
 )
 from meme_filter.detector import DetectionResult, FrameSignals, MemeDetector, summarize_debug_gestures
+from meme_filter.packs import DEFAULT_PACK_ID, PACK_ORDER, list_packs, normalize_pack_id
 from meme_filter.personal_model import NEUTRAL_CLASS
 from meme_filter.renderer import MemeRenderer, draw_debug_on_cam
 from meme_filter.web_server import WebStreamServer
@@ -72,7 +73,8 @@ def parse_resolution_str(val: str) -> tuple[int, int] | None:
 
 
 def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="CV Automatic Meme Studio V2 Pro (15 Pose/Gesture/Cup Memes)")
+    p = argparse.ArgumentParser(description="Meme Booth Multi-Pack CV Studio (Classic 21 + Thinking Monkey 17+1)")
+    p.add_argument("--pack", default=DEFAULT_PACK_ID, help="Initial meme pack: classic or thinking_monkey (default: classic)")
     p.add_argument("--camera", type=int, default=0, help="Webcam device index (default: 0)")
     p.add_argument("--camera-url", default="", help="Initial HTTP MJPEG / RTSP camera URL (Mode A)")
     p.add_argument("--width", type=int, default=1280, help="Capture width (default: 1280)")
@@ -188,11 +190,12 @@ class AsyncCVWorker:
         with self._lock:
             return self._latest_result, self._result_seq
 
-    def reset(self) -> None:
+    def reset(self, pack_id: str | None = None) -> None:
         with self._lock:
             self._pending = None
         with self.det_lock:
             self.detector.reset_temporal_state()
+        pid = pack_id or self.detector.pack_id
         with self._lock:
             self._latest_result = DetectionResult(
                 active_meme_id=None,
@@ -200,6 +203,7 @@ class AsyncCVWorker:
                 confidence=0.0,
                 reason="Đang chờ tạo dáng...",
                 signals=FrameSignals(),
+                pack_id=pid,
             )
             self._result_seq += 1
 
@@ -261,16 +265,19 @@ def switch_camera_resolution(
 
 def main() -> int:
     args = parse_args()
+    init_pack_id = normalize_pack_id(args.pack)
 
-    print("Đang khởi tạo Meme Booth V3 (21 Memes: Pose/Hands/Cup + EmotiEffLib + LibreFace AU)...")
+    print(f"Đang khởi tạo Meme Booth Multi-Pack V3 (Bộ khởi đầu: {init_pack_id})...")
     detector = MemeDetector(
         models_dir=BASE_DIR / "models",
+        pack_id=init_pack_id,
+        base_dir=BASE_DIR,
         detection_mode=args.engine,
         face_expressions_enabled=not args.no_face_memes,
     )
-    renderer = MemeRenderer(base_dir=BASE_DIR)
+    renderer = MemeRenderer(base_dir=BASE_DIR, pack_id=init_pack_id)
     print(
-        f"Đã nạp {len(renderer.images)}/{len(renderer.catalog)} ảnh meme | "
+        f"Đã nạp [{renderer.pack.name}] {len(renderer.images)}/{len(renderer.catalog)} ảnh | "
         f"EmotiEffLib={detector.face_expr_analyzer.has_emotion_model} | "
         f"LibreFaceAU={detector.face_expr_analyzer.has_au_model} | "
         f"Calibrated={detector.personal.baseline.calibrated} | "
@@ -290,9 +297,15 @@ def main() -> int:
         init_source_label = f"Cam {args.camera}"
 
     snapshots_dir = BASE_DIR / "snapshots"
-    meme_ids = [m["id"] for m in renderer.catalog]
-    train_targets = [NEUTRAL_CLASS] + meme_ids
-    name_map = {NEUTRAL_CLASS: "NEUTRAL (Bình thường)"} | {m["id"]: m["name"] for m in renderer.catalog}
+    pack_ctx: dict = {}
+
+    def _refresh_pack_ctx():
+        m_ids = [m["id"] for m in renderer.catalog]
+        pack_ctx["meme_ids"] = m_ids
+        pack_ctx["train_targets"] = [NEUTRAL_CLASS] + m_ids
+        pack_ctx["name_map"] = {NEUTRAL_CLASS: "NEUTRAL (Bình thường)"} | {m["id"]: m["name"] for m in renderer.catalog}
+
+    _refresh_pack_ctx()
 
     cur_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or args.width
     cur_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or args.height
@@ -377,16 +390,41 @@ def main() -> int:
             "end_at": now + 2.9,
             "samples": [],
         }
-        set_toast(f"Chuẩn bị ghi mẫu 2s cho: {name_map.get(target_id, target_id)}", 3.2)
+        set_toast(f"Chuẩn bị ghi mẫu 2s cho: {pack_ctx['name_map'].get(target_id, target_id)}", 3.2)
+
+    web_server: WebStreamServer | None = None
+
+    def switch_pack(new_pack_id: str):
+        pid = normalize_pack_id(new_pack_id)
+        with cv_worker.det_lock:
+            detector.set_pack(pid)
+            renderer.set_pack(pid)
+        cv_worker.reset(pack_id=pid)
+        _refresh_pack_ctx()
+        state["manual_idx"] = -1
+        state["train_mode"] = False
+        state["train_idx"] = 1
+        state["job"] = None
+        if web_server is not None:
+            web_server.set_catalog(renderer.catalog)
+        set_toast(f"Đã chuyển sang {renderer.pack.name}", 3.5)
 
     if args.calibrate:
         start_calibration()
 
     use_web = not args.desktop or args.web or args.app
-    web_server: WebStreamServer | None = None
     if use_web:
         def on_web_control(key: str, value: str) -> dict:
-            if key == "mode" and value in MODES:
+            meme_ids = pack_ctx["meme_ids"]
+            train_targets = pack_ctx["train_targets"]
+            name_map = pack_ctx["name_map"]
+            if key == "pack":
+                if value == "cycle":
+                    nxt = PACK_ORDER[(PACK_ORDER.index(detector.pack_id) + 1) % len(PACK_ORDER)]
+                    switch_pack(nxt)
+                else:
+                    switch_pack(value)
+            elif key == "mode" and value in MODES:
                 state["mode_idx"] = MODES.index(value)
                 set_toast(f"Đã đổi bố cục: {value}")
             elif key == "engine" and value in ENGINES:
@@ -519,6 +557,9 @@ def main() -> int:
                     state["pending_source"] = f"local:{args.camera}"
                     set_toast("Đã dừng Android USB Cam, quay về webcam mặc định")
             return {
+                "pack_id": detector.pack_id,
+                "pack": renderer.pack.summary_dict(),
+                "catalog": renderer.catalog,
                 "mode": MODES[state["mode_idx"]],
                 "engine": detector.detection_mode,
                 "calibrated": detector.personal.baseline.calibrated,
@@ -540,6 +581,7 @@ def main() -> int:
             base_dir=BASE_DIR,
             catalog=renderer.catalog,
             cameras_provider=get_cameras_info,
+            packs_provider=lambda: list_packs(BASE_DIR),
         )
         web_server.start()
         url = f"http://{args.host}:{args.port}"
@@ -557,8 +599,9 @@ def main() -> int:
         print("\nĐang mở cửa sổ Meme Booth (Desktop Zine Photo Booth UI)...")
         print(
             "Phím tắt:\n"
-            "  [G] Xem bảng ảnh 21 meme     |  [M] Đổi bố cục (Chia đôi / Góc / Toàn màn)\n"
-            "  [F] Bật/tắt 6 meme mặt       |  [R] Đổi độ phân giải camera  |  [B] Hiệu chuẩn 2s\n"
+            "  [K] Đổi bộ meme (Classic 21 ↔ Thinking Monkey 17) |  [G] Xem bảng ảnh meme\n"
+            "  [M] Đổi bố cục (Chia đôi / Góc / Toàn màn)       |  [F] Bật/tắt biểu cảm mặt\n"
+            "  [R] Đổi độ phân giải camera  |  [B] Hiệu chuẩn 2s |  [C] Đổi camera\n"
             "  [T] Tự dạy pose 2s ([ / ], SPACE, X)  |  [P] Engine  |  [D] Debug  |  [S] Chụp  |  [Q] Thoát\n"
         )
 
@@ -662,9 +705,16 @@ def main() -> int:
                         f"Quet ma QR hoac mo: {phone_server.url}",
                     )
                     if web_server is not None:
+                        meme_ids = pack_ctx["meme_ids"]
                         web_server.update_cam_frame(placeholder, quality=80)
                         web_server.update_state(
                             {
+                                "pack_id": detector.pack_id,
+                                "pack_name": renderer.pack.name,
+                                "pack_short_name": renderer.pack.short_name,
+                                "brand_name": renderer.pack.brand_name,
+                                "uses_phone": renderer.pack.uses_phone,
+                                "idle": renderer.pack.idle,
                                 "active_meme_id": None,
                                 "raw_meme_id": None,
                                 "manual_meme_id": meme_ids[state["manual_idx"]] if 0 <= state["manual_idx"] < len(meme_ids) else None,
@@ -682,8 +732,11 @@ def main() -> int:
                                 "phone_fps": 0.0,
                                 "hands": 0,
                                 "ml_gestures": "—",
+                                "gesture_active": False,
                                 "cups": 0,
                                 "cup_held": False,
+                                "phones": 0,
+                                "phone_held": False,
                                 "face_expressions": detector.face_expressions_enabled,
                                 "top_emotion": "—",
                                 "active_aus": "—",
@@ -729,6 +782,10 @@ def main() -> int:
             # Non-blocking submit to background CV worker so capture + MJPEG stays locked at full 30 FPS!
             cv_worker.submit(frame, now)
             result, res_seq = cv_worker.latest()
+
+            meme_ids = pack_ctx["meme_ids"]
+            train_targets = pack_ctx["train_targets"]
+            name_map = pack_ctx["name_map"]
 
             banner_overlay = None
             job = state["job"]
@@ -786,17 +843,23 @@ def main() -> int:
 
             if web_server is not None:
                 # Stream clean HD webcam (with optional zine debug landmarks) at full native 30 FPS!
-                cam_out = draw_debug_on_cam(frame, result) if state["debug"] else frame
+                cam_out = draw_debug_on_cam(frame, result, show_phone=renderer.pack.uses_phone) if state["debug"] else frame
                 web_server.update_cam_frame(cam_out)
 
                 sig = result.signals
-                gest_str, gest_active = summarize_debug_gestures(result)
+                gest_str, gest_active = summarize_debug_gestures(result, pack_id=detector.pack_id)
                 fx = sig.face_expr
                 emo_str = f"{fx.top_emotion} {fx.top_emotion_score:.0%}" if (fx is not None and fx.has_emotion) else "—"
                 au_tags = fx.active_au_tags()[:5] if (fx is not None and fx.has_au) else []
                 au_str = ", ".join(au_tags) if au_tags else "—"
                 web_server.update_state(
                     {
+                        "pack_id": detector.pack_id,
+                        "pack_name": renderer.pack.name,
+                        "pack_short_name": renderer.pack.short_name,
+                        "brand_name": renderer.pack.brand_name,
+                        "uses_phone": renderer.pack.uses_phone,
+                        "idle": renderer.pack.idle,
                         "active_meme_id": result.active_meme_id,
                         "raw_meme_id": result.raw_meme_id,
                         "manual_meme_id": manual_id,
@@ -818,6 +881,8 @@ def main() -> int:
                         "gesture_active": gest_active,
                         "cups": len(sig.cups),
                         "cup_held": sig.cup_is_held,
+                        "phones": len(sig.phones),
+                        "phone_held": sig.phone_is_held,
                         "face_expressions": detector.face_expressions_enabled,
                         "top_emotion": emo_str,
                         "active_aus": au_str,
@@ -860,6 +925,7 @@ def main() -> int:
                     status_toast=toast,
                     calibrated=detector.personal.baseline.calibrated,
                     det_mode=detector.detection_mode,
+                    face_expressions=detector.face_expressions_enabled,
                     trained_counts=trained_counts,
                     train_overlay=train_overlay,
                     banner_overlay=banner_overlay,
@@ -901,6 +967,9 @@ def main() -> int:
                 key = cv2.waitKey(1) & 0xFF
                 if key in (ord("q"), ord("Q"), 27):
                     break
+                elif key in (ord("k"), ord("K")):
+                    nxt_p = PACK_ORDER[(PACK_ORDER.index(detector.pack_id) + 1) % len(PACK_ORDER)]
+                    switch_pack(nxt_p)
                 elif key in (ord("b"), ord("B")):
                     start_calibration()
                 elif key in (ord("t"), ord("T")):

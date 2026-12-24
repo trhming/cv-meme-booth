@@ -1,6 +1,6 @@
-# Meme Booth — Real-Time Computer Vision Automatic Meme Filter (V3)
+# Meme Booth — Real-Time Computer Vision Automatic Meme Filter (Multi-Pack)
 
-Ứng dụng **Computer Vision** thời gian thực tự động nhận diện **21 meme** (15 tư thế tay, cơ thể & cầm ly + 6 biểu cảm khuôn mặt) qua webcam máy tính hoặc **camera điện thoại** theo phong cách **Indie Zine / Instant Photo Booth**, tối ưu chạy **30 FPS Full HD** hoàn toàn trên CPU.
+Ứng dụng **Computer Vision** thời gian thực hỗ trợ **nhiều Bộ Meme chuyển đổi nóng (Multi-Pack)** — gồm **Bộ Cổ Điển (21 Meme)** và **Bộ Thinking Monkey (17 biến thể + Staring Monkey mặc định)** — qua webcam máy tính hoặc **camera điện thoại** theo phong cách **Indie Zine / Instant Photo Booth**, tối ưu chạy **30 FPS Full HD** hoàn toàn trên CPU.
 
 ![Meme Booth Web Studio V3 — Chế độ Chia đôi nhận diện tự động](docs/screenshots/web-booth.png)
 
@@ -17,11 +17,10 @@
 
 ## Tính năng nổi bật
 
-- **21 meme chọn lọc đa tín hiệu (chống báo nhầm bằng hình học 3D & khóa nói chuyện):**
-  - **2 tay, chuyển động & toàn thân:** Absolute Cinema, Shocked Black Guy, Trade Offer, Khaby Lame, **6-7 Kid** (bắt chuyển động 2 tay nhấp lên–xuống ngược pha kèm chống nhòe bằng Pose wrists), Disappointed Cricket Fan.
-  - **1 tay & tay + mặt (kiểm tra độ sâu 3D tách tay với mặt):** Thinking Monkey, Shushing Face, Roll Safe, Thumbs Up Cat, Peace Out, Success Kid, Leonardo DiCaprio Pointing, One Does Not Simply.
-  - **Vật thể (YOLO11n ONNX):** Hide the Pain Harold (chỉ kích hoạt khi **đang cầm ly/cốc nước**, bỏ qua ly đặt trên bàn).
-  - **6 biểu cảm khuôn mặt (có nút bật/tắt riêng `Biểu cảm mặt` / phím `F`):** The Rock Eyebrow Raise, Monkey Puppet (Side Eye), Surprised Pikachu, IShowSpeed (Nhịn Cười), Megamind Peeking, Just a Chill Guy — kết hợp **EmotiEffLib ONNX** (8 cảm xúc + Valence/Arousal), **LibreFace 2.0 FACS Action Units ONNX**, **Iris Gaze** và **Speech Motion Gate** (tự khóa meme mặt khi đang nói chuyện).
+- **Kiến trúc Multi-Pack đổi bộ nóng không cần tắt camera (`packs/` + menu chọn bộ trên Web / phím `K` trên Desktop):**
+  - **Bộ Cổ Điển (`classic` — 21 meme):** 15 tư thế tay/cơ thể/cầm ly (*Absolute Cinema*, *Shocked Black Guy*, *Trade Offer*, *Khaby Lame*, *6-7 Kid*, *Disappointed Cricket Fan*, *Thinking Monkey*, *Shushing*, *Roll Safe*, *Thumbs Up Cat*, *Peace Out*, *Success Kid*, *Leo Pointing*, *One Does Not Simply*, *Hide the Pain Harold*) + 6 biểu cảm mặt (*The Rock Eyebrow*, *Monkey Puppet*, *Surprised Pikachu*, *IShowSpeed Nhịn Cười*, *Megamind*, *Chill Guy*).
+  - **Bộ Thinking Monkey (`thinking_monkey` — 17 biến thể + 1 Staring Monkey mặc định):** cùng chú khỉ Barbary macaque trước cảng Gibraltar gồm **cầm Ly & cầm Điện Thoại** (YOLO11n 1 lượt), *Absolute Cinema*, *Shy/Polite*, *Thinking*, *Shushing*, *Idea*, *Thumbs Up*, *Peace Out*, *Middle Finger*, và 7 biểu cảm mặt (*Angry/khoanh tay*, *Shocked*, *Winking*, *Demonic*, *Freaky Tongue Out*, *Side-Eye*, *Trying Not to Laugh*).
+  - **Nhắc hiệu chuẩn lần đầu (First-Run Calibration Prompt):** Tự tô vàng nút `Hiệu chuẩn 2s` và hiện banner nhắc nhẹ ở đáy khung camera (cùng stamp `[B]` trên Desktop) khi chưa hiệu chuẩn, lưu profile riêng cho từng bộ trong `profiles/<pack>_profile.json`.
 - **Kiến trúc CV lai V3 chạy 30 FPS trên CPU (không cần GPU rời):**
   - 8 model gọn nhẹ chạy thuần ONNXRuntime / MediaPipe: `FaceLandmarker`, `GestureRecognizer`, `PoseLandmarker Full`, `YOLO11n`, `EmotiEffLib` (`enet_b0_8_va_mtl.onnx`), và 3 nhánh `LibreFace AU` (`encoder` / `intensity` / `presence`).
   - Tách luồng đọc camera (`AsyncCVWorker`), chạy nền không chặn cho YOLO & Face Expression, tự mở khóa 30 FPS cho webcam Linux V4L2 (`BUFFERSIZE=2`, `exposure_dynamic_framerate=0`) và luồng `/cam.mjpg` đẩy theo sự kiện.
@@ -36,7 +35,7 @@
 
 ## Khởi chạy nhanh (Windows / Linux / macOS)
 
-Bộ 21 ảnh meme đã được đóng gói sẵn trong `memes/`. Các script khởi chạy sẽ **tự động cài đặt môi trường Python 3.12 (`.venv`), thư viện và 8 model AI** ở lần chạy đầu tiên rồi tự mở Web Booth trên trình duyệt:
+Toàn bộ ảnh của các bộ meme đã được đóng gói sẵn trong `packs/`. Các script khởi chạy sẽ **tự động cài đặt môi trường Python 3.12 (`.venv`), thư viện và 8 model AI** ở lần chạy đầu tiên rồi tự mở Web Booth trên trình duyệt:
 
 - **Windows:** double-click `run.bat` (hoặc chạy `run.bat` trong Terminal)
 - **macOS:** double-click `run.command` hoặc chạy `./run.sh`
@@ -45,7 +44,8 @@ Bộ 21 ảnh meme đã được đóng gói sẵn trong `memes/`. Các script k
 ### Các tùy chọn dòng lệnh
 
 ```bash
-python3 run.py                                      # Mặc định: mở Web Booth trên trình duyệt
+python3 run.py                                      # Mặc định: mở Web Booth (bộ Classic 21)
+python3 run.py --pack thinking_monkey               # Mở thẳng bộ Thinking Monkey (17+1)
 python3 run.py --app                                # Mở cửa sổ App riêng không viền (Chrome/Edge)
 python3 run.py --desktop                            # Mở cửa sổ Desktop OpenCV
 python3 run.py --no-open                            # Chạy server Web không tự mở trình duyệt
@@ -81,4 +81,4 @@ python3 run.py --setup-only
 
 ## License
 
-Mã nguồn được phát hành theo giấy phép [MIT License](LICENSE). Các hình ảnh meme minh họa trong thư mục `memes/` thuộc bản quyền của các chủ sở hữu tương ứng và chỉ được đính kèm phục vụ mục đích cá nhân, học tập và minh họa.
+Mã nguồn được phát hành theo giấy phép [MIT License](LICENSE). Các hình ảnh meme minh họa trong thư mục `packs/` thuộc bản quyền của các chủ sở hữu tương ứng và chỉ được đính kèm phục vụ mục đích cá nhân, học tập và minh họa.
