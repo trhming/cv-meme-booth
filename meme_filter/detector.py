@@ -1,5 +1,6 @@
 """V3 Multi-Pack Hybrid Computer Vision Engine:
-MediaPipe FaceLandmarker (478 pts + 52 Blendshapes + Iris Gaze) + GestureRecognizer (ML Hand Gestures)
+MediaPipe FaceLandmarker (478 pts + 52 Blendshapes + Iris Gaze)
++ HandLandmarker (21 3D landmarks) + HaGRIDv2 34-class ONNX Landmark Classifier (< 0.3 ms/hand CPU)
 + PoseLandmarker Full + YOLO11n ONNX Cup & Cell Phone Detector
 + Option 1: EmotiEffLib ONNX (8 AffectNet Emotions + Valence/Arousal)
 + Option 2: LibreFace 2.0 ONNX (12 FACS AU Presence + 12 AU Intensities + 512-dim AU Embedding)
@@ -22,6 +23,19 @@ from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 
 from meme_filter.face_expression import DualFaceExpressionAnalyzer, FaceExpressionSignals
+from meme_filter.hand_gesture_ml import (
+    HAGRID_FIST_CLASSES,
+    HAGRID_MIDDLE_CLASSES,
+    HAGRID_OK_CLASSES,
+    HAGRID_OPEN_PALM_CLASSES,
+    HAGRID_POINT_CLASSES,
+    HAGRID_POINT_UP_CLASSES,
+    HAGRID_THUMBS_UP_CLASSES,
+    HAGRID_VICTORY_CLASSES,
+    HaGridHandGestureClassifier,
+    format_hagrid_label,
+    hagrid_group_score,
+)
 from meme_filter.packs import DEFAULT_PACK_ID, PackSpec, load_pack, normalize_pack_id, resolve_profile_path
 from meme_filter.packs.classic import HAND_MEME_GESTURE_LABELS as CLASSIC_HAND_GESTURE_LABELS
 from meme_filter.personal_model import (
@@ -71,7 +85,7 @@ POSE_RIGHT_HIP = 24
 
 @dataclass
 class HandFeatures:
-    """Geometric + Google ML GestureRecognizer features for one detected hand."""
+    """Geometric 3D landmark features + HaGRIDv2 34-class ONNX softmax classification for one hand."""
 
     landmarks: list[tuple[float, float, float]]
     handedness: str
@@ -172,59 +186,8 @@ class DetectionResult:
 
 
 def describe_hand_gesture(hand: HandFeatures) -> str:
-    """Return a concise Open_Palm-style fused geometric + ML label with confidence % for one detected hand."""
-    ps = max(hand.palm_size, 0.025)
-
-    if hand.is_middle_only:
-        mid_mcp_y = hand.landmarks[9][1] if len(hand.landmarks) > 9 else hand.palm_center[1]
-        mid_up = max(0.0, (mid_mcp_y - hand.middle_tip[1]) / ps)
-        geom_sc = min(0.97, 0.78 + min(0.19, max(0.0, mid_up - 0.35) * 0.18))
-        return f"Middle_Finger {geom_sc:.0%}"
-
-    if hand.is_ok_pinch:
-        ext_others = sum([hand.middle_extended, hand.ring_extended, hand.pinky_extended])
-        pinch_tight = max(0.0, min(1.0, (0.36 - hand.pinch_ratio) / 0.28))
-        geom_sc = min(0.97, 0.74 + pinch_tight * 0.16 + (0.06 if ext_others >= 3 else 0.02))
-        return f"OK_Pinch {geom_sc:.0%}"
-
-    if hand.is_peace_sign:
-        v_spread = _dist2d(hand.index_tip, hand.middle_tip) / ps
-        geom_sc = min(0.93, 0.78 + min(0.15, max(0.0, v_spread - 0.20) * 0.30))
-        sc = max(hand.ml_gesture_scores.get("Victory", 0.0), geom_sc)
-        return f"Victory {sc:.0%}"
-
-    if hand.is_thumbs_up:
-        th_up = max(0.0, (hand.palm_center[1] - hand.thumb_tip[1]) / ps)
-        geom_sc = min(0.93, 0.80 + min(0.13, th_up * 0.12))
-        sc = max(hand.ml_gesture_scores.get("Thumb_Up", 0.0), geom_sc)
-        return f"Thumb_Up {sc:.0%}"
-
-    if hand.is_closed_fist:
-        geom_sc = 0.85
-        if len(hand.landmarks) >= 21:
-            avg_d = sum(_dist2d((hand.landmarks[t][0], hand.landmarks[t][1]), hand.palm_center) for t in (8, 12, 16, 20)) / (4.0 * ps)
-            geom_sc = min(0.93, max(0.76, 0.96 - max(0.0, avg_d - 0.45) * 0.30))
-        sc = max(hand.ml_gesture_scores.get("Closed_Fist", 0.0), geom_sc)
-        return f"Closed_Fist {sc:.0%}"
-
-    if hand.is_index_only:
-        if hand.index_pointing_up:
-            geom_sc = min(0.94, 0.80 + max(0.0, (50.0 - hand.index_angle_deg) / 50.0) * 0.14)
-            sc = max(hand.ml_gesture_scores.get("Pointing_Up", 0.0), geom_sc)
-            return f"Pointing_Up {sc:.0%}"
-        idx_reach = _dist2d(hand.index_mcp, hand.index_tip) / ps
-        geom_sc = min(0.95, 0.78 + min(0.17, idx_reach * 0.14))
-        return f"Pointing {geom_sc:.0%}"
-
-    if hand.is_open_palm:
-        ext_cnt = sum([hand.thumb_extended, hand.index_extended, hand.middle_extended, hand.ring_extended, hand.pinky_extended])
-        geom_sc = 0.88 if ext_cnt >= 5 else (0.83 if ext_cnt == 4 else 0.78)
-        sc = max(hand.ml_gesture_scores.get("Open_Palm", 0.0), geom_sc)
-        return f"Open_Palm {sc:.0%}"
-
-    if hand.ml_gesture and hand.ml_gesture != "None":
-        return f"{hand.ml_gesture} {hand.ml_gesture_score:.0%}"
-    return "Cupped_Hand"
+    """Return the real HaGRIDv2 ONNX softmax label & confidence % for one detected hand (no geometric heuristics)."""
+    return format_hagrid_label(hand.ml_gesture, hand.ml_gesture_score, hand.ml_gesture_scores)
 
 
 def summarize_debug_gestures(result: DetectionResult, pack_id: str | None = None) -> tuple[str, bool]:
@@ -286,7 +249,7 @@ def extract_hand_features(
     ml_gesture_score: float = 0.0,
     ml_gesture_scores: dict[str, float] | None = None,
 ) -> HandFeatures:
-    """Combine 3D geometric landmark analysis with MediaPipe ML GestureRecognizer output."""
+    """Combine 3D geometric landmark analysis with HaGRIDv2 34-class ONNX softmax output."""
     pts = [(p[0], p[1]) for p in raw_landmarks]
     wrist = pts[0]
     wrist3 = raw_landmarks[0]
@@ -324,13 +287,22 @@ def extract_hand_features(
     ring_ext = finger_extended(13, 14, 15, 16)
     pinky_ext = finger_extended(17, 18, 19, 20)
 
+    p_open = hagrid_group_score(g_scores, HAGRID_OPEN_PALM_CLASSES)
+    p_fist = hagrid_group_score(g_scores, HAGRID_FIST_CLASSES)
+    p_victory = hagrid_group_score(g_scores, HAGRID_VICTORY_CLASSES)
+    p_thumbs = hagrid_group_score(g_scores, HAGRID_THUMBS_UP_CLASSES)
+    p_point_up = hagrid_group_score(g_scores, HAGRID_POINT_UP_CLASSES)
+    p_point = hagrid_group_score(g_scores, HAGRID_POINT_CLASSES)
+    p_ok = hagrid_group_score(g_scores, HAGRID_OK_CLASSES)
+    p_middle = hagrid_group_score(g_scores, HAGRID_MIDDLE_CLASSES)
+
     # Extra foreshortening detector for index finger pointing dead-straight at the webcam lens (-z protrusion)
     idx_z_protrude = (
         (raw_landmarks[8][2] < raw_landmarks[5][2] - 0.032)
         and (raw_landmarks[8][2] < raw_landmarks[6][2] - 0.012)
         and (_angle_at_joint_3d(raw_landmarks[5], raw_landmarks[6], raw_landmarks[7]) > 125.0)
     )
-    ml_pointing = g_scores.get("Pointing_Up", 0.0) >= 0.55
+    ml_pointing = p_point >= 0.55
     if (idx_z_protrude or ml_pointing) and (not middle_ext) and (not ring_ext) and (not pinky_ext):
         index_ext = True
 
@@ -348,14 +320,18 @@ def extract_hand_features(
     idx_dx = pts[8][0] - pts[5][0]
     idx_dy = pts[5][1] - pts[8][1]
     index_angle_deg = math.degrees(math.atan2(abs(idx_dx), max(idx_dy, 1e-6))) if idx_dy > -0.02 else 135.0
-    index_pointing_up = index_ext and (idx_dy > palm_size * 0.50)
+    index_pointing_up = index_ext and (
+        (idx_dy > palm_size * 0.50) or (p_point_up >= 0.60 and idx_dy > palm_size * 0.25)
+    )
 
     non_thumb_ext = sum([index_ext, middle_ext, ring_ext, pinky_ext])
 
-    ml_open = g_scores.get("Open_Palm", 0.0) >= 0.55
-    ml_fist = g_scores.get("Closed_Fist", 0.0) >= 0.62
-    ml_victory = g_scores.get("Victory", 0.0) >= 0.60
-    ml_thumbs = g_scores.get("Thumb_Up", 0.0) >= 0.60
+    ml_open = p_open >= 0.55
+    ml_fist = p_fist >= 0.60
+    ml_victory = p_victory >= 0.58
+    ml_thumbs = p_thumbs >= 0.58
+    ml_ok = p_ok >= 0.58
+    ml_middle = p_middle >= 0.58
 
     geom_open = non_thumb_ext >= 3 and index_ext and middle_ext and ring_ext
     is_open_palm = ml_open or geom_open
@@ -373,13 +349,12 @@ def extract_hand_features(
     geom_thumbs = thumb_up and (not index_ext) and (not middle_ext) and (not ring_ext) and (not pinky_ext)
     is_thumbs_up = (ml_thumbs and not index_ext and not middle_ext) or geom_thumbs
 
-    is_ok_pinch = (pinch_ratio < 0.34) and (sum([middle_ext, ring_ext, pinky_ext]) >= 2) and (not ml_fist)
+    geom_ok = (pinch_ratio < 0.34) and (sum([middle_ext, ring_ext, pinky_ext]) >= 2) and (not ml_fist)
+    is_ok_pinch = (ml_ok and pinch_ratio < 0.48 and not ml_fist and not is_closed_fist) or geom_ok
 
-    is_index_only = index_ext and (not middle_ext) and (not ring_ext) and (not pinky_ext)
-
-    # Strict middle-finger-only check (upward/clear middle finger, other 3 fingers curled)
+    # Middle-finger check fused with HaGRIDv2 middle_finger softmax (other 3 fingers curled)
     mid_dy = pts[9][1] - pts[12][1]
-    is_middle_only = (
+    geom_middle = (
         middle_ext
         and (not index_ext)
         and (not ring_ext)
@@ -387,6 +362,23 @@ def extract_hand_features(
         and (not is_peace_sign)
         and (not is_closed_fist)
         and (mid_dy > palm_size * 0.35)
+    )
+    is_middle_only = (
+        ml_middle
+        and (not index_ext)
+        and (not ring_ext)
+        and (not pinky_ext)
+        and (not is_peace_sign)
+        and (not is_closed_fist)
+    ) or geom_middle
+
+    is_index_only = (
+        index_ext
+        and (not middle_ext)
+        and (not ring_ext)
+        and (not pinky_ext)
+        and (not is_middle_only)
+        and (not is_ok_pinch)
     )
 
     return HandFeatures(
@@ -856,10 +848,10 @@ class MemeDetector:
             )
         )
 
-        self.gesture_recognizer = vision.GestureRecognizer.create_from_options(
-            vision.GestureRecognizerOptions(
+        self.hand_landmarker = vision.HandLandmarker.create_from_options(
+            vision.HandLandmarkerOptions(
                 base_options=mp_python.BaseOptions(
-                    model_asset_path=str(self.models_dir / "gesture_recognizer.task"),
+                    model_asset_path=str(self.models_dir / "hand_landmarker.task"),
                     delegate=cpu_delegate,
                 ),
                 running_mode=run_mode,
@@ -868,6 +860,10 @@ class MemeDetector:
                 min_hand_presence_confidence=0.55,
                 min_tracking_confidence=0.50,
             )
+        )
+        self.hand_gesture_clf = HaGridHandGestureClassifier(
+            model_path=self.models_dir / "hagridv2_landmarks.onnx",
+            num_threads=1,
         )
 
         pose_path = self.models_dir / "pose_landmarker_full.task"
@@ -972,11 +968,11 @@ class MemeDetector:
             ts_ms = max(self._last_ts_ms + 1, int(now * 1000.0))
             self._last_ts_ms = ts_ms
             fut_face = self._pool.submit(self.face_landmarker.detect_for_video, mp_img, ts_ms)
-            fut_hand = self._pool.submit(self.gesture_recognizer.recognize_for_video, mp_img, ts_ms)
+            fut_hand = self._pool.submit(self.hand_landmarker.detect_for_video, mp_img, ts_ms)
             fut_pose = self._pool.submit(self.pose_landmarker.detect_for_video, mp_img, ts_ms)
         else:
             fut_face = self._pool.submit(self.face_landmarker.detect, mp_img)
-            fut_hand = self._pool.submit(self.gesture_recognizer.recognize, mp_img)
+            fut_hand = self._pool.submit(self.hand_landmarker.detect, mp_img)
             fut_pose = self._pool.submit(self.pose_landmarker.detect, mp_img)
 
         def _update_obj_cache(detected_cups: list[CupBox], detected_phones: list[CupBox], force: bool = False):
@@ -1050,26 +1046,19 @@ class MemeDetector:
 
         eyes_closed_dur = (now - self._eyes_closed_since) if self._eyes_closed_since is not None else 0.0
 
-        # 2. Hands + ML GestureRecognizer
+        # 2. Hands (21 3D MediaPipe Landmarks) + HaGRIDv2 34-class ONNX Classifier (< 0.3 ms/hand CPU)
+        aspect_ratio = float(w_img) / max(float(h_img), 1.0)
         hands_feat: list[HandFeatures] = []
         hand_res = fut_hand.result()
         if hand_res.hand_landmarks:
-            for i, h_lms in enumerate(hand_res.hand_landmarks):
-                raw_h = [(lm.x, lm.y, lm.z) for lm in h_lms]
+            raw_hands = [[(lm.x, lm.y, lm.z) for lm in h_lms] for h_lms in hand_res.hand_landmarks]
+            preds = self.hand_gesture_clf.predict_batch(raw_hands, aspect_ratio=aspect_ratio)
+            for i, raw_h in enumerate(raw_hands):
                 label = "Unknown"
                 if hand_res.handedness and i < len(hand_res.handedness) and hand_res.handedness[i]:
                     label = hand_res.handedness[i][0].category_name
-                g_name = "None"
-                g_score = 0.0
-                g_scores: dict[str, float] = {}
-                if hand_res.gestures and i < len(hand_res.gestures) and hand_res.gestures[i]:
-                    top_g = hand_res.gestures[i][0]
-                    g_name = top_g.category_name or "None"
-                    g_score = float(top_g.score)
-                    for g in hand_res.gestures[i]:
-                        if g.category_name:
-                            g_scores[g.category_name] = float(g.score)
-                hands_feat.append(extract_hand_features(raw_h, label, g_name, g_score, g_scores))
+                pred = preds[i]
+                hands_feat.append(extract_hand_features(raw_h, label, pred.label, pred.score, pred.scores))
 
         # 3. Pose Full
         pose_feat: PoseFeatures | None = None
@@ -1205,6 +1194,7 @@ class MemeDetector:
         self._pool.shutdown(wait=True)
         self._bg_pool.shutdown(wait=True)
         self.face_landmarker.close()
-        self.gesture_recognizer.close()
+        self.hand_landmarker.close()
+        self.hand_gesture_clf.close()
         self.pose_landmarker.close()
         self.cup_detector.close()

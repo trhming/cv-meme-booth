@@ -5,6 +5,16 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
+from meme_filter.hand_gesture_ml import (
+    HAGRID_FIST_CLASSES,
+    HAGRID_HOLY_CLASSES,
+    HAGRID_MUTE_CLASSES,
+    HAGRID_OK_CLASSES,
+    HAGRID_POINT_CLASSES,
+    HAGRID_THUMBS_UP_CLASSES,
+    HAGRID_VICTORY_CLASSES,
+    hagrid_group_score,
+)
 from meme_filter.personal_model import CLASSIC_FACE_MEME_IDS, PersonalBaseline
 
 if TYPE_CHECKING:
@@ -281,7 +291,12 @@ def classify_classic(
         avg_palm = (h0.palm_size + h1.palm_size) * 0.5
         below_nose = face is None or (h0.palm_center[1] > face.nose[1] and h1.palm_center[1] > face.nose[1])
         if below_nose and (palm_d < avg_palm * 1.35 or tip_d < avg_palm * 0.88):
-            add("trade_offer", 0.90, "Chắp 2 bàn tay trước ngực")
+            p_holy = max(
+                hagrid_group_score(h0.ml_gesture_scores, HAGRID_HOLY_CLASSES),
+                hagrid_group_score(h1.ml_gesture_scores, HAGRID_HOLY_CLASSES),
+            )
+            tag = f" (HaGRIDv2 holy {p_holy:.0%})" if p_holy >= 0.45 else ""
+            add("trade_offer", max(0.90, p_holy), f"Chắp 2 bàn tay trước ngực{tag}")
 
     if len(hands) >= 2 and signals.six_seven_score < 0.35:
         h0, h1 = hands[0], hands[1]
@@ -358,15 +373,18 @@ def classify_classic(
             in_lips_band = (face.nose[1] - fh * 0.06) <= tip[1] <= (face.chin[1] + fh * 0.02)
             in_chin_band = (face.nose[1] - fh * 0.02) <= tip[1] <= (face.chin[1] + fh * 0.14)
 
+            p_mute = hagrid_group_score(h.ml_gesture_scores, HAGRID_MUTE_CLASSES)
+            shush_angle_lim = 28.0 if p_mute >= 0.55 else 22.0
             if (
                 h.is_index_only
-                and h.index_pointing_up
-                and h.index_angle_deg < 22.0
+                and (h.index_pointing_up or p_mute >= 0.55)
+                and h.index_angle_deg < shush_angle_lim
                 and d_mouth_center <= 0.26
                 and centered_on_lips
                 and in_lips_band
             ):
-                add("shushing", 0.92, f"Ngón trỏ dựng đứng chạm môi ({h.index_angle_deg:.0f}°)")
+                m_tag = f", HaGRIDv2 mute {p_mute:.0%}" if p_mute >= 0.45 else ""
+                add("shushing", max(0.92, p_mute), f"Ngón trỏ dựng đứng chạm môi ({h.index_angle_deg:.0f}°{m_tag})")
             elif (
                 (h.is_index_only or (h.index_extended and not h.pinky_extended and not h.ring_extended))
                 and (not h.is_peace_sign)
@@ -391,18 +409,20 @@ def classify_classic(
             continue
 
         if h.is_ok_pinch:
-            add("one_does_not_simply", 0.91, f"Chụm ngón cái + trỏ OK (ratio={h.pinch_ratio:.2f})")
+            p_ok = hagrid_group_score(h.ml_gesture_scores, HAGRID_OK_CLASSES)
+            tag = f"HaGRIDv2 ok {p_ok:.0%}" if p_ok >= 0.45 else f"ratio={h.pinch_ratio:.2f}"
+            add("one_does_not_simply", max(0.91, p_ok), f"Chụm ngón cái + trỏ OK ({tag})")
         if h.is_peace_sign:
-            ml_s = h.ml_gesture_scores.get("Victory", 0.0)
-            tag = f"ML Victory {ml_s:.0%}" if ml_s >= 0.55 else "Peace Sign"
+            ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_VICTORY_CLASSES)
+            tag = f"HaGRIDv2 Victory {ml_s:.0%}" if ml_s >= 0.45 else "Peace Sign"
             add("peace_out", max(0.90, ml_s), f"Giơ 2 ngón chữ V ({tag})")
         if h.is_thumbs_up:
-            ml_s = h.ml_gesture_scores.get("Thumb_Up", 0.0)
-            tag = f"ML Thumb_Up {ml_s:.0%}" if ml_s >= 0.55 else "Thumbs Up"
+            ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_THUMBS_UP_CLASSES)
+            tag = f"HaGRIDv2 like {ml_s:.0%}" if ml_s >= 0.45 else "Thumbs Up"
             add("thumbs_up_cat", max(0.92, ml_s), f"Giơ ngón cái ({tag})")
         if h.is_closed_fist and h.palm_center[1] < 0.82:
-            ml_s = h.ml_gesture_scores.get("Closed_Fist", 0.0)
-            tag = f"ML Fist {ml_s:.0%}" if ml_s >= 0.55 else "Fist Pump"
+            ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_FIST_CLASSES)
+            tag = f"HaGRIDv2 fist {ml_s:.0%}" if ml_s >= 0.45 else "Fist Pump"
             add("success_kid", max(0.87, ml_s), f"Nắm chặt nắm đấm ({tag})")
         if h.is_index_only:
             away_from_face = (
@@ -411,7 +431,9 @@ def classify_classic(
                 or not hand_at_face_plane(h, max_palm_ratio=0.74, max_forward_m=0.24)
             )
             if away_from_face:
-                add("leo_pointing", 0.87, "Chỉ ngón trỏ về phía trước")
+                p_pt = hagrid_group_score(h.ml_gesture_scores, HAGRID_POINT_CLASSES)
+                tag = f" (HaGRIDv2 {p_pt:.0%})" if p_pt >= 0.45 else ""
+                add("leo_pointing", max(0.87, p_pt), f"Chỉ ngón trỏ về phía trước{tag}")
 
     if candidates:
         candidates.sort(key=lambda x: x[1], reverse=True)

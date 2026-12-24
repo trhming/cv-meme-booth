@@ -24,14 +24,24 @@ if TYPE_CHECKING:
     from meme_filter.detector import FrameSignals, HandFeatures
 
 GESTURE_NAMES = [
-    "Thumb_Up",
-    "Victory",
-    "Closed_Fist",
-    "Open_Palm",
-    "Pointing_Up",
-    "ILoveYou",
-    "None",
+    "like",
+    "dislike",
+    "peace",
+    "peace_inverted",
+    "two_up",
+    "fist",
+    "palm",
+    "stop",
+    "one",
+    "point",
+    "mute",
+    "ok",
+    "middle_finger",
+    "holy",
+    "rock",
+    "no_gesture",
 ]
+_SINGLE_HAND_DIM = 14 + len(GESTURE_NAMES) + 9
 
 KEY_BLENDSHAPES = [
     "jawOpen",
@@ -173,9 +183,9 @@ def _dist2d(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 
 def _encode_single_hand(hand: "HandFeatures | None", face) -> list[float]:
-    """Encode 1 hand slot into a 30-dim scale/position-normalized feature vector."""
+    """Encode 1 hand slot into a scale/position-normalized feature vector with HaGRIDv2 softmax scores."""
     if hand is None:
-        return [0.0] * 30
+        return [0.0] * _SINGLE_HAND_DIM
 
     fw = face.width if face is not None else 0.22
     fcx, fcy = face.center if face is not None else (0.5, 0.45)
@@ -229,8 +239,8 @@ def _encode_single_hand(hand: "HandFeatures | None", face) -> list[float]:
 
 
 def extract_feature_vector(signals: "FrameSignals", baseline: PersonalBaseline) -> np.ndarray:
-    """Build a normalized 143-dim structured feature vector:
-    Face BS (31) + Hands (64) + Pose (8) + Cup/Phone/Motion (6) + EmotiEffLib (10) + LibreFace AU (24).
+    """Build a normalized structured feature vector:
+    Face BS (31) + Hands w/ HaGRIDv2 softmax (82) + Pose (8) + Cup/Phone/Motion (6) + EmotiEffLib (10) + LibreFace AU (24).
     """
     face = signals.face
     bs = face.blendshapes if face else {}
@@ -394,7 +404,7 @@ class PersonalMemeClassifier:
     def save(self):
         self.profile_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
-            "version": 4,
+            "version": 5,
             "baseline": self.baseline.to_dict(),
             "samples": self.samples,
             "au_embeddings": self.au_embeddings,

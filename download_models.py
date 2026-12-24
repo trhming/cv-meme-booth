@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Download V3 Pro ML models:
-- MediaPipe: FaceLandmarker, GestureRecognizer, PoseLandmarker Full
-- Object: YOLO11n ONNX (held cup)
+- MediaPipe: FaceLandmarker, HandLandmarker (21 landmarks -> HaGRIDv2 ONNX), PoseLandmarker Full
+- Object: YOLO11n ONNX (held cup & cell phone)
 - Option 1 (Facial Emotion + Valence/Arousal + 1280-dim Embedding): EmotiEffLib enet_b0_8_va_mtl.onnx
 - Option 2 (FACS Action Unit Presence + Intensity): LibreFace 2.0 ONNX (extracted from official NuGet)
 """
@@ -21,9 +21,9 @@ MODELS: dict[str, list[str]] = {
     "face_landmarker.task": [
         "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
     ],
-    "gesture_recognizer.task": [
-        "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/latest/gesture_recognizer.task",
-        "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",
+    "hand_landmarker.task": [
+        "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task",
+        "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
     ],
     "pose_landmarker_full.task": [
         "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",

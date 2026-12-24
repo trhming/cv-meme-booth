@@ -22,7 +22,7 @@
   - **Bộ Thinking Monkey (`thinking_monkey` — 17 biến thể + 1 Staring Monkey mặc định):** cùng chú khỉ Barbary macaque trước cảng Gibraltar gồm **cầm Ly & cầm Điện Thoại** (YOLO11n 1 lượt), *Absolute Cinema*, *Shy/Polite*, *Thinking*, *Shushing*, *Idea*, *Thumbs Up*, *Peace Out*, *Middle Finger*, và 7 biểu cảm mặt (*Angry/khoanh tay*, *Shocked*, *Winking*, *Demonic*, *Freaky Tongue Out*, *Side-Eye*, *Trying Not to Laugh*).
   - **Nhắc hiệu chuẩn lần đầu (First-Run Calibration Prompt):** Tự tô vàng nút `Hiệu chuẩn 2s` và hiện banner nhắc nhẹ ở đáy khung camera (cùng stamp `[B]` trên Desktop) khi chưa hiệu chuẩn, lưu profile riêng cho từng bộ trong `profiles/<pack>_profile.json`.
 - **Kiến trúc CV lai V3 chạy 30 FPS trên CPU (không cần GPU rời):**
-  - 8 model gọn nhẹ chạy thuần ONNXRuntime / MediaPipe: `FaceLandmarker`, `GestureRecognizer`, `PoseLandmarker Full`, `YOLO11n`, `EmotiEffLib` (`enet_b0_8_va_mtl.onnx`), và 3 nhánh `LibreFace AU` (`encoder` / `intensity` / `presence`).
+  - 9 model gọn nhẹ chạy thuần ONNXRuntime / MediaPipe: `FaceLandmarker`, `HandLandmarker` (21 khớp 3D) + **`HaGRIDv2` 34-class Landmark ResMLP ONNX** (~338 KB, < 0.1 ms/tay CPU — nhận trực tiếp 33 cử chỉ bàn tay + `no_gesture` với xác suất softmax thật), `PoseLandmarker Full`, `YOLO11n`, `EmotiEffLib` (`enet_b0_8_va_mtl.onnx`), và 3 nhánh `LibreFace AU` (`encoder` / `intensity` / `presence`).
   - Tách luồng đọc camera (`AsyncCVWorker`), chạy nền không chặn cho YOLO & Face Expression, tự mở khóa 30 FPS cho webcam Linux V4L2 (`BUFFERSIZE=2`, `exposure_dynamic_framerate=0`) và luồng `/cam.mjpg` đẩy theo sự kiện.
   - **Personal Few-Shot Learning (512-dim AU Embedding):** dạy máy học đúng dáng tay hoặc biểu cảm của riêng bạn chỉ trong 2 giây + hiệu chuẩn trạng thái bình thường (`Hiệu chuẩn 2s`).
 - **Bộ chọn nguồn Camera & 3 chế độ dùng Camera Điện Thoại:**
@@ -35,7 +35,7 @@
 
 ## Khởi chạy nhanh (Windows / Linux / macOS)
 
-Toàn bộ ảnh của các bộ meme đã được đóng gói sẵn trong `packs/`. Các script khởi chạy sẽ **tự động cài đặt môi trường Python 3.12 (`.venv`), thư viện và 8 model AI** ở lần chạy đầu tiên rồi tự mở Web Booth trên trình duyệt:
+Toàn bộ ảnh của các bộ meme đã được đóng gói sẵn trong `packs/`. Các script khởi chạy sẽ **tự động cài đặt môi trường Python 3.12 (`.venv`), thư viện và các model AI** ở lần chạy đầu tiên rồi tự mở Web Booth trên trình duyệt:
 
 - **Windows:** double-click `run.bat` (hoặc chạy `run.bat` trong Terminal)
 - **macOS:** double-click `run.command` hoặc chạy `./run.sh`
@@ -55,7 +55,7 @@ python3 run.py --camera-url http://192.168.1.50:8080/video  # Mở trực tiếp
 python3 run.py --phone-port 8766                    # Đổi cổng HTTPS cho Camera ĐT (/phone)
 python3 run.py --no-face-memes                      # Chỉ dùng 15 meme tay/cơ thể/cầm ly
 python3 run.py --debug                              # Hiện khung xương, cử chỉ, cảm xúc, AU & khung YOLO
-python3 run.py --setup-only                         # Chỉ cài đặt dependencies & 8 model AI (tải lại ảnh nếu thiếu)
+python3 run.py --setup-only                         # Chỉ cài đặt dependencies & tải model AI (tải lại ảnh nếu thiếu)
 ```
 
 ### Mẹo dùng Camera Điện Thoại

@@ -35,6 +35,7 @@ from meme_filter.detector import (  # noqa: E402
     summarize_debug_gestures,
 )
 from meme_filter.face_expression import FaceExpressionSignals  # noqa: E402
+from meme_filter.hand_gesture_ml import HAGRID_CLASSES, HaGridHandGestureClassifier  # noqa: E402
 from meme_filter.packs import list_packs, load_pack  # noqa: E402
 from meme_filter.packs.thinking_monkey import (  # noqa: E402
     HAND_MEME_GESTURE_LABELS as MONKEY_HAND_LABELS,
@@ -124,12 +125,15 @@ def make_hand(
     pinch_ratio=0.8,
     ml_gesture="None",
     ml_gesture_score=0.0,
+    ml_gesture_scores=None,
 ) -> HandFeatures:
     px, py = palm
     it = index_tip or (px, py - palm_size * 1.4)
     mt = middle_tip or (px + 0.02, py - palm_size * 1.4)
     tt = thumb_tip or (px - 0.05, py)
-    scores = {ml_gesture: ml_gesture_score} if ml_gesture != "None" else {}
+    scores = dict(ml_gesture_scores or {})
+    if ml_gesture != "None":
+        scores.setdefault(ml_gesture, ml_gesture_score)
     lms = [(px, py, 0.0)] * 21
     lms[0] = (px, py + palm_size * 0.6, 0.0)
     lms[9] = (px, py - palm_size * 0.4, 0.0)
@@ -182,18 +186,18 @@ def run_unit_tests():
 
     cases = [
         # 15 Pose / Hand / Cup Memes
-        ("absolute_cinema", FrameSignals(face=face, hands=[make_hand(palm=(0.16, 0.36), is_open_palm=True, ml_gesture="Open_Palm", ml_gesture_score=0.9), make_hand(palm=(0.84, 0.36), is_open_palm=True, ml_gesture="Open_Palm", ml_gesture_score=0.9)])),
+        ("absolute_cinema", FrameSignals(face=face, hands=[make_hand(palm=(0.16, 0.36), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.92), make_hand(palm=(0.84, 0.36), is_open_palm=True, ml_gesture="stop", ml_gesture_score=0.90)])),
         ("shocked_black_guy", FrameSignals(face=face, hands=[make_hand(palm=(0.35, 0.42), is_open_palm=True), make_hand(palm=(0.65, 0.42), is_open_palm=True)])),
         ("thinking_monkey", FrameSignals(face=face, hands=[make_hand(palm=(0.56, 0.60), index_tip=(0.54, 0.53), index_angle_deg=55.0, is_index_only=True)])),
-        ("shushing", FrameSignals(face=face, hands=[make_hand(palm=(0.50, 0.66), index_tip=(0.50, 0.52), index_angle_deg=6.0, index_pointing_up=True, is_index_only=True)])),
+        ("shushing", FrameSignals(face=face, hands=[make_hand(palm=(0.50, 0.66), index_tip=(0.50, 0.52), index_angle_deg=6.0, index_pointing_up=True, is_index_only=True, ml_gesture="mute", ml_gesture_score=0.93)])),
         ("roll_safe", FrameSignals(face=face, hands=[make_hand(palm=(0.33, 0.48), index_tip=(0.40, 0.39), is_index_only=True)])),
-        ("thumbs_up_cat", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.62), is_thumbs_up=True, ml_gesture="Thumb_Up", ml_gesture_score=0.92)])),
-        ("peace_out", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.58), is_peace_sign=True, ml_gesture="Victory", ml_gesture_score=0.91)])),
-        ("success_kid", FrameSignals(face=face, hands=[make_hand(palm=(0.32, 0.65), is_closed_fist=True, ml_gesture="Closed_Fist", ml_gesture_score=0.88)])),
-        ("leo_pointing", FrameSignals(face=face, hands=[make_hand(palm=(0.20, 0.55), index_tip=(0.15, 0.45), is_index_only=True)])),
-        ("one_does_not_simply", FrameSignals(face=face, hands=[make_hand(palm=(0.30, 0.62), is_ok_pinch=True, pinch_ratio=0.20)])),
-        ("trade_offer", FrameSignals(face=face, hands=[make_hand(palm=(0.47, 0.68), middle_tip=(0.49, 0.57), is_open_palm=True), make_hand(palm=(0.53, 0.68), middle_tip=(0.51, 0.57), is_open_palm=True)])),
-        ("khaby_lame", FrameSignals(face=face, hands=[make_hand(palm=(0.30, 0.74), is_open_palm=True, ml_gesture="Open_Palm", ml_gesture_score=0.85), make_hand(palm=(0.70, 0.74), is_open_palm=True, ml_gesture="Open_Palm", ml_gesture_score=0.85)])),
+        ("thumbs_up_cat", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.62), is_thumbs_up=True, ml_gesture="like", ml_gesture_score=0.96)])),
+        ("peace_out", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.58), is_peace_sign=True, ml_gesture="peace", ml_gesture_score=0.95)])),
+        ("success_kid", FrameSignals(face=face, hands=[make_hand(palm=(0.32, 0.65), is_closed_fist=True, ml_gesture="fist", ml_gesture_score=0.92)])),
+        ("leo_pointing", FrameSignals(face=face, hands=[make_hand(palm=(0.20, 0.55), index_tip=(0.15, 0.45), is_index_only=True, ml_gesture="point", ml_gesture_score=0.89)])),
+        ("one_does_not_simply", FrameSignals(face=face, hands=[make_hand(palm=(0.30, 0.62), is_ok_pinch=True, pinch_ratio=0.20, ml_gesture="ok", ml_gesture_score=0.91)])),
+        ("trade_offer", FrameSignals(face=face, hands=[make_hand(palm=(0.47, 0.68), middle_tip=(0.49, 0.57), is_open_palm=True, ml_gesture="holy", ml_gesture_score=0.86), make_hand(palm=(0.53, 0.68), middle_tip=(0.51, 0.57), is_open_palm=True, ml_gesture="holy", ml_gesture_score=0.86)])),
+        ("khaby_lame", FrameSignals(face=face, hands=[make_hand(palm=(0.30, 0.74), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.88), make_hand(palm=(0.70, 0.74), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.88)])),
         ("six_seven_kid", FrameSignals(face=face, hands=[make_hand(palm=(0.32, 0.68), is_open_palm=True), make_hand(palm=(0.68, 0.60), is_open_palm=True)], six_seven_score=0.85)),
         ("disappointed_fan", FrameSignals(face=face, pose=make_pose({11: (0.40, 0.45, 0.9), 12: (0.60, 0.45, 0.9), 13: (0.26, 0.62, 0.9), 14: (0.74, 0.62, 0.9), 15: (0.42, 0.72, 0.9), 16: (0.58, 0.72, 0.9), 23: (0.43, 0.76, 0.9), 24: (0.57, 0.76, 0.9)}))),
         ("hide_the_pain_harold", FrameSignals(face=face, hands=[make_hand(palm=(0.48, 0.72), is_closed_fist=True)], cups=[CupBox(0.42, 0.62, 0.58, 0.84, score=0.78, label="cup")], cup_is_held=True)),
@@ -258,28 +262,21 @@ def run_unit_tests():
         covered.add(got_id)
     assert covered == expected_ids
     assert len(HAND_MEME_GESTURE_LABELS) == 15
-    # Verify every active hand gesture label includes real fused geometric+ML confidence % (not bare label!)
-    lbl_mid = describe_hand_gesture(make_hand(is_middle_only=True))
-    lbl_ok = describe_hand_gesture(make_hand(is_ok_pinch=True, pinch_ratio=0.18))
-    lbl_vic = describe_hand_gesture(make_hand(is_peace_sign=True))
-    lbl_thu = describe_hand_gesture(make_hand(is_thumbs_up=True))
-    lbl_fst = describe_hand_gesture(make_hand(is_closed_fist=True))
-    lbl_pup = describe_hand_gesture(make_hand(is_index_only=True, index_pointing_up=True))
-    lbl_pt = describe_hand_gesture(make_hand(is_index_only=True, index_pointing_up=False))
-    lbl_op = describe_hand_gesture(make_hand(is_open_palm=True))
-    for lbl, prefix in [
-        (lbl_mid, "Middle_Finger "),
-        (lbl_ok, "OK_Pinch "),
-        (lbl_vic, "Victory "),
-        (lbl_thu, "Thumb_Up "),
-        (lbl_fst, "Closed_Fist "),
-        (lbl_pup, "Pointing_Up "),
-        (lbl_pt, "Pointing "),
-        (lbl_op, "Open_Palm "),
-    ]:
-        assert lbl.startswith(prefix) and lbl.endswith("%"), f"Expected % confidence on hand badge: {lbl!r}"
-    assert describe_hand_gesture(make_hand()) == "Cupped_Hand"
-    print(f"[PASS] All 21/21 Classic rules & per-hand % badges verified ({lbl_mid}, {lbl_ok}, {lbl_pt})!")
+    # Verify wrist Debug labels use pure HaGRIDv2 ONNX softmax % (ZERO fabricated geometric heuristics!)
+    assert describe_hand_gesture(make_hand(ml_gesture="middle_finger", ml_gesture_score=0.94)) == "Middle_Finger 94%"
+    assert describe_hand_gesture(make_hand(ml_gesture="ok", ml_gesture_score=0.91)) == "OK_Pinch 91%"
+    assert describe_hand_gesture(make_hand(ml_gesture="point", ml_gesture_score=0.89)) == "Pointing 89%"
+    assert describe_hand_gesture(make_hand(ml_gesture="one", ml_gesture_score=0.90)) == "Pointing_Up 90%"
+    assert describe_hand_gesture(make_hand(ml_gesture="mute", ml_gesture_score=0.93)) == "Shush 93%"
+    assert describe_hand_gesture(make_hand(ml_gesture="like", ml_gesture_score=0.96)) == "Thumb_Up 96%"
+    assert describe_hand_gesture(make_hand(ml_gesture="peace", ml_gesture_score=0.55, ml_gesture_scores={"peace": 0.55, "peace_inverted": 0.40})) == "Victory 95%"
+    assert describe_hand_gesture(make_hand(ml_gesture="fist", ml_gesture_score=0.92)) == "Closed_Fist 92%"
+    assert describe_hand_gesture(make_hand(ml_gesture="palm", ml_gesture_score=0.60, ml_gesture_scores={"palm": 0.60, "stop": 0.33})) == "Open_Palm 93%"
+    assert describe_hand_gesture(make_hand(ml_gesture="no_gesture", ml_gesture_score=0.88)) == "No_Gesture 88%"
+    # Confirm ZERO fake geometric % is fabricated when ml_gesture is unset
+    assert describe_hand_gesture(make_hand(is_middle_only=True, ml_gesture="None")) == "No_Gesture"
+    assert describe_hand_gesture(make_hand(is_ok_pinch=True, pinch_ratio=0.18, ml_gesture="None")) == "No_Gesture"
+    print("[PASS] All 21/21 Classic rules & pure HaGRIDv2 ONNX softmax wrist badges verified!")
 
     # Thinking Monkey Pack (17 non-overlapping variants + Staring Monkey Idle + Arms_Crossed Pose)
     packs_meta = list_packs(BASE_DIR)
@@ -291,14 +288,14 @@ def run_unit_tests():
     monkey_cases = [
         ("monkey_holding_cup", FrameSignals(face=face, hands=[make_hand(palm=(0.48, 0.72), is_closed_fist=True)], cups=[CupBox(0.42, 0.62, 0.58, 0.84, score=0.78, label="cup", kind="cup")], cup_is_held=True)),
         ("monkey_holding_phone", FrameSignals(face=face, hands=[make_hand(palm=(0.56, 0.70), is_closed_fist=True)], phones=[CupBox(0.50, 0.56, 0.64, 0.82, score=0.81, label="cell phone", kind="phone")], phone_is_held=True)),
-        ("monkey_absolute_cinema", FrameSignals(face=face, hands=[make_hand(palm=(0.16, 0.36), is_open_palm=True, ml_gesture="Open_Palm", ml_gesture_score=0.9), make_hand(palm=(0.84, 0.36), is_open_palm=True, ml_gesture="Open_Palm", ml_gesture_score=0.9)])),
-        ("monkey_shy_polite", FrameSignals(face=face, hands=[make_hand(palm=(0.47, 0.68), middle_tip=(0.49, 0.57), is_open_palm=True), make_hand(palm=(0.53, 0.68), middle_tip=(0.51, 0.57), is_open_palm=True)])),
+        ("monkey_absolute_cinema", FrameSignals(face=face, hands=[make_hand(palm=(0.16, 0.36), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.91), make_hand(palm=(0.84, 0.36), is_open_palm=True, ml_gesture="stop", ml_gesture_score=0.89)])),
+        ("monkey_shy_polite", FrameSignals(face=face, hands=[make_hand(palm=(0.47, 0.68), middle_tip=(0.49, 0.57), is_open_palm=True, ml_gesture="holy", ml_gesture_score=0.87), make_hand(palm=(0.53, 0.68), middle_tip=(0.51, 0.57), is_open_palm=True, ml_gesture="holy", ml_gesture_score=0.87)])),
         ("monkey_thinking", FrameSignals(face=face, hands=[make_hand(palm=(0.56, 0.60), index_tip=(0.54, 0.53), index_angle_deg=55.0, is_index_only=True)])),
-        ("monkey_shushing", FrameSignals(face=face, hands=[make_hand(palm=(0.50, 0.66), index_tip=(0.50, 0.52), index_angle_deg=6.0, index_pointing_up=True, is_index_only=True)])),
-        ("monkey_idea", FrameSignals(face=face, hands=[make_hand(palm=(0.20, 0.55), index_tip=(0.20, 0.38), index_angle_deg=8.0, index_pointing_up=True, is_index_only=True, ml_gesture="Pointing_Up", ml_gesture_score=0.88)])),
-        ("monkey_thumbs_up", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.62), is_thumbs_up=True, ml_gesture="Thumb_Up", ml_gesture_score=0.92)])),
-        ("monkey_peace_out", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.58), is_peace_sign=True, ml_gesture="Victory", ml_gesture_score=0.91)])),
-        ("monkey_middle_finger", FrameSignals(face=face, hands=[make_hand(palm=(0.28, 0.58), is_middle_only=True)])),
+        ("monkey_shushing", FrameSignals(face=face, hands=[make_hand(palm=(0.50, 0.66), index_tip=(0.50, 0.52), index_angle_deg=6.0, index_pointing_up=True, is_index_only=True, ml_gesture="mute", ml_gesture_score=0.92)])),
+        ("monkey_idea", FrameSignals(face=face, hands=[make_hand(palm=(0.20, 0.55), index_tip=(0.20, 0.38), index_angle_deg=8.0, index_pointing_up=True, is_index_only=True, ml_gesture="one", ml_gesture_score=0.91)])),
+        ("monkey_thumbs_up", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.62), is_thumbs_up=True, ml_gesture="like", ml_gesture_score=0.95)])),
+        ("monkey_peace_out", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.58), is_peace_sign=True, ml_gesture="peace", ml_gesture_score=0.94)])),
+        ("monkey_middle_finger", FrameSignals(face=face, hands=[make_hand(palm=(0.28, 0.58), is_middle_only=True, ml_gesture="middle_finger", ml_gesture_score=0.94)])),
         ("monkey_angry", FrameSignals(face=make_face(blendshapes={"browDownLeft": 0.58, "browDownRight": 0.56, "jawOpen": 0.02}), face_expr=make_fx(emotions={"Anger": 0.78, "Neutral": 0.08, "Happiness": 0.01}, au_presence={4: 0.92}, au_intensity={4: 2.3}))),
         ("monkey_shocked", FrameSignals(face=make_face(blendshapes={"jawOpen": 0.52, "browInnerUp": 0.62, "browOuterUpLeft": 0.55, "browOuterUpRight": 0.55}), face_expr=make_fx(emotions={"Surprise": 0.82, "Fear": 0.10, "Neutral": 0.03, "Happiness": 0.01}, arousal=0.72, au_presence={1: 0.90, 2: 0.88}, au_intensity={5: 2.1, 25: 1.5, 26: 1.2}))),
         ("monkey_winking", FrameSignals(face=make_face(blendshapes={"eyeBlinkLeft": 0.82, "eyeBlinkRight": 0.08, "mouthSmileLeft": 0.25, "jawOpen": 0.01}), face_expr=make_fx(emotions={"Happiness": 0.40, "Neutral": 0.35}))),
@@ -340,9 +337,37 @@ def run_unit_tests():
     raw_mid[9], raw_mid[10], raw_mid[11], raw_mid[12] = (0.50, 0.57, 0.0), (0.50, 0.47, 0.0), (0.50, 0.39, 0.0), (0.50, 0.31, 0.0)
     raw_mid[13], raw_mid[14], raw_mid[15], raw_mid[16] = (0.55, 0.58, 0.0), (0.55, 0.55, 0.0), (0.54, 0.60, 0.0), (0.54, 0.63, 0.0)
     raw_mid[17], raw_mid[18], raw_mid[19], raw_mid[20] = (0.60, 0.60, 0.0), (0.59, 0.57, 0.0), (0.58, 0.62, 0.0), (0.58, 0.65, 0.0)
-    hf_mid = extract_hand_features(raw_mid)
+    hf_mid = extract_hand_features(raw_mid, ml_gesture="middle_finger", ml_gesture_score=0.95)
     assert hf_mid.is_middle_only and not hf_mid.is_peace_sign and not hf_mid.is_closed_fist
+    assert describe_hand_gesture(hf_mid) == "Middle_Finger 95%"
     print("[PASS] All 17/17 Thinking Monkey rules + Arms_Crossed + Middle_Finger + Phone guards verified!")
+
+    # Guard 0: HaGRIDv2 34-class ONNX Hand Landmark Classifier validation & < 1.0 ms/hand CPU latency benchmark
+    import time
+
+    onnx_path = BASE_DIR / "models" / "hagridv2_landmarks.onnx"
+    assert onnx_path.exists(), f"Missing HaGRIDv2 ONNX model: {onnx_path}"
+    size_kb = onnx_path.stat().st_size / 1024.0
+    assert 100.0 <= size_kb <= 500.0, f"Unexpected HaGRIDv2 ONNX size: {size_kb:.1f} KB"
+    assert len(HAGRID_CLASSES) == 34 and "middle_finger" in HAGRID_CLASSES and "no_gesture" in HAGRID_CLASSES
+    hclf = HaGridHandGestureClassifier(model_path=onnx_path, num_threads=1)
+    assert hclf.is_ready
+    pred_mid = hclf.predict(raw_mid, aspect_ratio=1.0)
+    assert pred_mid.label in HAGRID_CLASSES and 0.0 < pred_mid.score <= 1.0
+    assert pred_mid.label == "middle_finger", f"Expected middle_finger on synthetic middle-finger hand, got {pred_mid.label} ({pred_mid.score:.2f})"
+    for _ in range(30):
+        hclf.predict(raw_mid, aspect_ratio=16.0 / 9.0)
+    t0 = time.perf_counter()
+    iters = 1000
+    for _ in range(iters):
+        hclf.predict(raw_mid, aspect_ratio=16.0 / 9.0)
+    ms_per_hand = (time.perf_counter() - t0) * 1000.0 / iters
+    assert ms_per_hand < 1.0, f"HaGRIDv2 ONNX CPU latency too high: {ms_per_hand:.3f} ms/hand (limit < 1.0 ms)"
+    hclf.close()
+    print(
+        f"[PASS] HaGRIDv2 34-class ONNX verified ({size_kb:.1f} KB, {ms_per_hand:.3f} ms/hand CPU < 1.0 ms, "
+        f"synth middle_finger -> {pred_mid.label} {pred_mid.score:.0%})!"
+    )
 
     # Guard 1: Toggle face_expressions_enabled=False blocks all 6 face memes!
     for expected_id, sig in cases[15:]:
@@ -678,6 +703,7 @@ def run_web_studio_and_gui_tests():
         )
         assert det.face_expr_analyzer.has_emotion_model, "EmotiEffLib ONNX missing!"
         assert det.face_expr_analyzer.has_au_model, "LibreFace AU ONNX missing!"
+        assert det.hand_gesture_clf.is_ready, "HaGRIDv2 Hand Landmark ONNX missing!"
 
         classic_assets = BASE_DIR / "packs" / "classic" / "assets"
         for fname, expected in [

@@ -17,8 +17,9 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# Auto-downloaded AI weights & generated catalog cache (fetched automatically by run.py)
-models/
+# Auto-downloaded AI weights (keep compact bundled HaGRIDv2 landmark classifier tracked!)
+models/*
+!models/hagridv2_landmarks.onnx
 memes_catalog.json
 
 # Personal calibration / few-shot pose data, local HTTPS certs & user snapshots

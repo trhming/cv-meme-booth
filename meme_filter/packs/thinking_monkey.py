@@ -5,6 +5,15 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
+from meme_filter.hand_gesture_ml import (
+    HAGRID_HOLY_CLASSES,
+    HAGRID_MIDDLE_CLASSES,
+    HAGRID_MUTE_CLASSES,
+    HAGRID_POINT_UP_CLASSES,
+    HAGRID_THUMBS_UP_CLASSES,
+    HAGRID_VICTORY_CLASSES,
+    hagrid_group_score,
+)
 from meme_filter.personal_model import THINKING_MONKEY_FACE_MEME_IDS, PersonalBaseline
 
 if TYPE_CHECKING:
@@ -213,9 +222,12 @@ def classify_thinking_monkey(
     # TIER 2: TWO-HAND & UPPER-BODY POSES
     # =========================================================================
     if any(h.is_middle_only and h.palm_center[1] <= 0.92 for h in hands):
-        n_mid = sum(1 for h in hands if h.is_middle_only and h.palm_center[1] <= 0.92)
-        conf = 0.95 if n_mid >= 2 else 0.91
-        add("monkey_middle_finger", conf, f"Giơ {n_mid} ngón giữa thẳng lên")
+        mid_hands = [h for h in hands if h.is_middle_only and h.palm_center[1] <= 0.92]
+        n_mid = len(mid_hands)
+        p_mid = max(hagrid_group_score(h.ml_gesture_scores, HAGRID_MIDDLE_CLASSES) for h in mid_hands)
+        conf = max(0.95 if n_mid >= 2 else 0.91, p_mid)
+        tag = f" (HaGRIDv2 {p_mid:.0%})" if p_mid >= 0.45 else ""
+        add("monkey_middle_finger", conf, f"Giơ {n_mid} ngón giữa thẳng lên{tag}")
         candidates.sort(key=lambda x: x[1], reverse=True)
         top = candidates[0]
         return top[0], top[1], top[2], candidates
@@ -257,7 +269,12 @@ def classify_thinking_monkey(
         avg_palm = (h0.palm_size + h1.palm_size) * 0.5
         below_nose = face is None or (h0.palm_center[1] > face.nose[1] and h1.palm_center[1] > face.nose[1])
         if below_nose and (palm_d < avg_palm * 1.35 or tip_d < avg_palm * 0.88):
-            add("monkey_shy_polite", 0.90, "Chắp 2 bàn tay lễ phép trước ngực")
+            p_holy = max(
+                hagrid_group_score(h0.ml_gesture_scores, HAGRID_HOLY_CLASSES),
+                hagrid_group_score(h1.ml_gesture_scores, HAGRID_HOLY_CLASSES),
+            )
+            tag = f" (HaGRIDv2 holy {p_holy:.0%})" if p_holy >= 0.45 else ""
+            add("monkey_shy_polite", max(0.90, p_holy), f"Chắp 2 bàn tay lễ phép trước ngực{tag}")
 
     if not candidates and pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:
         ls, rs = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
@@ -302,15 +319,18 @@ def classify_thinking_monkey(
             in_lips_band = (face.nose[1] - fh * 0.06) <= tip[1] <= (face.chin[1] + fh * 0.02)
             in_chin_band = (face.nose[1] - fh * 0.02) <= tip[1] <= (face.chin[1] + fh * 0.14)
 
+            p_mute = hagrid_group_score(h.ml_gesture_scores, HAGRID_MUTE_CLASSES)
+            shush_angle_lim = 28.0 if p_mute >= 0.55 else 22.0
             if (
                 h.is_index_only
-                and h.index_pointing_up
-                and h.index_angle_deg < 22.0
+                and (h.index_pointing_up or p_mute >= 0.55)
+                and h.index_angle_deg < shush_angle_lim
                 and d_mouth_center <= 0.26
                 and centered_on_lips
                 and in_lips_band
             ):
-                add("monkey_shushing", 0.92, f"Ngón trỏ dựng đứng chạm môi ({h.index_angle_deg:.0f}°)")
+                m_tag = f", HaGRIDv2 mute {p_mute:.0%}" if p_mute >= 0.45 else ""
+                add("monkey_shushing", max(0.92, p_mute), f"Ngón trỏ dựng đứng chạm môi ({h.index_angle_deg:.0f}°{m_tag})")
             elif (
                 (h.is_index_only or (h.index_extended and not h.pinky_extended and not h.ring_extended))
                 and (not h.is_peace_sign)
@@ -335,12 +355,12 @@ def classify_thinking_monkey(
             continue
 
         if h.is_peace_sign:
-            ml_s = h.ml_gesture_scores.get("Victory", 0.0)
-            tag = f"ML Victory {ml_s:.0%}" if ml_s >= 0.55 else "Peace Sign"
+            ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_VICTORY_CLASSES)
+            tag = f"HaGRIDv2 Victory {ml_s:.0%}" if ml_s >= 0.45 else "Peace Sign"
             add("monkey_peace_out", max(0.90, ml_s), f"Giơ 2 ngón chữ V ({tag})")
         if h.is_thumbs_up:
-            ml_s = h.ml_gesture_scores.get("Thumb_Up", 0.0)
-            tag = f"ML Thumb_Up {ml_s:.0%}" if ml_s >= 0.55 else "Thumbs Up"
+            ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_THUMBS_UP_CLASSES)
+            tag = f"HaGRIDv2 like {ml_s:.0%}" if ml_s >= 0.45 else "Thumbs Up"
             add("monkey_thumbs_up", max(0.92, ml_s), f"Giơ ngón cái ({tag})")
         if h.is_index_only:
             away_from_face = (
@@ -348,13 +368,15 @@ def classify_thinking_monkey(
                 or d_fw(h.index_tip, face.center) > 0.72
                 or not hand_at_face_plane(h, max_palm_ratio=0.74, max_forward_m=0.24)
             )
+            p_up = hagrid_group_score(h.ml_gesture_scores, HAGRID_POINT_UP_CLASSES)
             pointing_skyward = (
                 h.index_pointing_up
-                or h.ml_gesture_scores.get("Pointing_Up", 0.0) >= 0.50
+                or p_up >= 0.50
                 or h.index_angle_deg <= 55.0
             )
             if away_from_face and pointing_skyward:
-                add("monkey_idea", 0.89, "Giơ 1 ngón trỏ lên trời (Idea / Eureka!)")
+                tag = f" (HaGRIDv2 {p_up:.0%})" if p_up >= 0.45 else ""
+                add("monkey_idea", max(0.89, p_up), f"Giơ 1 ngón trỏ lên trời (Idea / Eureka!){tag}")
 
     if candidates:
         candidates.sort(key=lambda x: x[1], reverse=True)

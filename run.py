@@ -26,7 +26,8 @@ PACKS_DIR = BASE_DIR / "packs"
 
 REQUIRED_MODELS = [
     "face_landmarker.task",
-    "gesture_recognizer.task",
+    "hand_landmarker.task",
+    "hagridv2_landmarks.onnx",
     "pose_landmarker_full.task",
     "yolo11n.onnx",
     "enet_b0_8_va_mtl.onnx",
@@ -226,8 +227,17 @@ def ensure_assets(py: Path):
     if missing_models:
         print(f"[setup] Thiếu {len(missing_models)} model AI -> đang tải tự động...")
         run_cmd([str(py), str(BASE_DIR / "download_models.py")])
+        still_missing = [m for m in REQUIRED_MODELS if not (MODELS_DIR / m).exists()]
+        if still_missing:
+            raise RuntimeError(
+                f"Vẫn thiếu model trong models/: {still_missing}. "
+                "Nếu thiếu hagridv2_landmarks.onnx, hãy khôi phục từ git hoặc chạy scripts/train_hagridv2_landmarks.py."
+            )
     else:
-        print(f"[ok] Đủ {len(REQUIRED_MODELS)} model AI (MediaPipe + YOLO11n + EmotiEffLib + LibreFace AU) trong models/")
+        print(
+            f"[ok] Đủ {len(REQUIRED_MODELS)} model AI "
+            "(MediaPipe + HaGRIDv2 ONNX + YOLO11n + EmotiEffLib + LibreFace AU) trong models/"
+        )
 
     total_assets, missing_assets = _verify_pack_assets()
     if missing_assets or total_assets == 0:
