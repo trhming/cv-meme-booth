@@ -937,6 +937,8 @@ class MemeRenderer:
         manual_meme_id: str | None = None,
         out_w: int = 1280,
         out_h: int = 720,
+        unmirror_cam: bool = False,
+        flip_output: bool = False,
     ) -> np.ndarray:
         """Fast (< 1.5 ms CPU) clean 16:9 Virtual Camera broadcast renderer (ZERO app chrome / hotkey bars).
 
@@ -954,7 +956,14 @@ class MemeRenderer:
             pop_t = min(1.0, (now - self._vcam_change_ts) / 0.14) if shown_id else 1.0
             pop_scale = 0.88 + 0.12 * (1.0 - (1.0 - pop_t) ** 3)
 
-            cam_src = draw_debug_on_cam(cam_bgr, result, show_phone=self.pack.uses_phone) if debug else cam_bgr
+            if debug:
+                cam_src = draw_debug_on_cam(cam_bgr, result, show_phone=self.pack.uses_phone)
+            elif unmirror_cam:
+                # Restore physical-webcam orientation so Meet/Zoom/Discord self-preview mirrors naturally
+                # and other participants see true left/right orientation alongside readable meme text.
+                cam_src = cv2.flip(cam_bgr, 1)
+            else:
+                cam_src = cam_bgr
             ink_bgr = (COL_INK[2], COL_INK[1], COL_INK[0])
             cobalt_bgr = (COL_COBALT[2], COL_COBALT[1], COL_COBALT[0])
             sheet_bgr = (COL_SHEET[2], COL_SHEET[1], COL_SHEET[0])
@@ -973,8 +982,9 @@ class MemeRenderer:
                         pip_bgr = _fit_cover_rgb(cam_src, pw, ph)
                         out[py1 : py1 + ph, px1 : px1 + pw] = pip_bgr
                         cv2.rectangle(out, (px1, py1), (px1 + pw - 1, py1 + ph - 1), ink_bgr, 2)
-                        return out
-                return _fit_cover_rgb(cam_src, out_w, out_h)
+                        return cv2.flip(out, 1) if flip_output else out
+                out = _fit_cover_rgb(cam_src, out_w, out_h)
+                return cv2.flip(out, 1) if flip_output else out
 
             if mode == "split":
                 out = self._get_vcam_paper_bgr(out_w, out_h)
@@ -1007,7 +1017,7 @@ class MemeRenderer:
                     sh_col = cobalt_bgr if (shown_id and shown_id in self.images) else ink_bgr
                     cv2.rectangle(out, (rx1 + 6, ry1 + 6), (rx1 + right_w + 6, ry1 + panel_h + 6), sh_col, -1)
                     out[ry1 : ry1 + panel_h, rx1 : rx1 + right_w] = card
-                return out
+                return cv2.flip(out, 1) if flip_output else out
 
             # Default: 'overlay' (Picture-in-Picture — 100% clean webcam when idle, crisp Polaroid pop-in on trigger)
             out = _fit_cover_rgb(cam_src, out_w, out_h)
@@ -1023,4 +1033,4 @@ class MemeRenderer:
                     if cx1 >= 6 and cy2 + 6 <= out_h:
                         cv2.rectangle(out, (cx1 + 6, cy1 + 6), (cx2 + 6, cy2 + 6), cobalt_bgr, -1)
                         out[cy1:cy2, cx1:cx2] = card_draw
-            return out
+            return cv2.flip(out, 1) if flip_output else out

@@ -388,5 +388,12 @@
   "Virtual camera started: {} ({})": "Đã bật camera ảo: {} ({})",
   "Virtual camera stopped": "Đã tắt camera ảo",
   "Virtual camera layout: {}": "Bố cục camera ảo: {}",
-  "Virtual camera debug overlay: {}": "Khung xương Debug trên cam ảo: {}"
+  "Virtual camera debug overlay: {}": "Khung xương Debug trên cam ảo: {}",
+  "Virtual camera horizontal flip: {}": "Lật ngang camera ảo: {}",
+  "Flip output horizontally (for mirrored self-preview)": "Lật ngang đầu ra (chống ngược chữ trên khung xem trước)",
+  "Meet/Zoom/Discord mirror your own preview by default; other people see readable text.": "Lưu ý: Meet/Zoom/Discord tự lật gương khung xem trước của bạn; người khác trong cuộc gọi vẫn đọc chữ bình thường.",
+  "Install pyvirtualcam and OBS Studio (includes OBS Virtual Camera): pip install pyvirtualcam": "Cài pyvirtualcam và OBS Studio (có sẵn OBS Virtual Camera): pip install pyvirtualcam",
+  "Install OBS Studio (includes OBS Virtual Camera) and select 'OBS Virtual Camera' in Discord, Zoom or Meet.": "Cài OBS Studio (có sẵn OBS Virtual Camera) rồi chọn 'OBS Virtual Camera' trong Discord, Zoom hoặc Meet.",
+  "Install pyvirtualcam and OBS Studio (macOS Virtual Camera): pip install pyvirtualcam": "Cài pyvirtualcam và OBS Studio (macOS Virtual Camera): pip install pyvirtualcam",
+  "Install OBS Studio, start OBS Virtual Camera once to register macOS permission, then select 'OBS Virtual Camera' in Discord, Zoom or Meet.": "Cài OBS Studio, bật OBS Virtual Camera 1 lần để cấp quyền macOS rồi chọn 'OBS Virtual Camera' trong Discord, Zoom hoặc Meet."
 }

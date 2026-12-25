@@ -47,7 +47,8 @@ Pick a pack in Web Booth or press **K** on the OpenCV desktop. Each pack has its
 - **Option C** — Use Android 12+ as a USB webcam on Linux with scrcpy and v4l2loopback. The setup tool detects Arch, CachyOS, Manjaro, EndeavourOS, Ubuntu, Debian, Mint, Pop!_OS, Fedora, Nobara, RHEL, Rocky, AlmaLinux, CentOS, openSUSE, Void and Alpine. Install packages and load the virtual camera from the picker or use [the Android USB script](scripts/android_usb_cam.sh).
 - **Virtual Camera (Discord / Zoom / Google Meet / OBS)** — Broadcast a clean 16:9 HD feed (without app buttons or hotkey bars) in **Picture-in-picture**, **Full screen** or **Split** layout from a dedicated background thread at 30 FPS. Toggle from **Virtual cam** in the top bar or press **V** on the desktop.
   - **Linux:** Writes native YUYV/YU12 directly to `v4l2loopback` (`/dev/video11`, *Meme Booth Cam*, separate from `/dev/video10` used by Android USB) with zero extra Python packages and one-click distro setup.
-  - **Windows / macOS:** Uses `pyvirtualcam` with OBS Virtual Camera (`pip install pyvirtualcam`).
+  - **Windows / macOS:** Automatically installs `pyvirtualcam` during setup — install OBS Studio (includes OBS Virtual Camera) and select *OBS Virtual Camera* in Discord, Zoom or Meet.
+  - Includes a **Flip output horizontally (`--virtual-cam-flip`)** option inside the **Virtual cam** popover (off by default so other call participants see readable meme text and your webcam mirrors naturally in self-preview).
 - Web Booth opens at [http://127.0.0.1:8765](http://127.0.0.1:8765) by default. The browser, frameless app window and OpenCV desktop support **Split**, **Picture-in-picture** and **Full screen** layouts.
 
 ## Quick start

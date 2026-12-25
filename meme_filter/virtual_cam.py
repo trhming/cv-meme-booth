@@ -298,6 +298,7 @@ class VirtualCameraManager:
         fps: int = 30,
         mode: str = "auto",
         show_debug: bool = False,
+        flip_output: bool = False,
         preferred_device: str = "",
         busy_indices_provider: Callable[[], set[int]] | None = None,
     ):
@@ -306,6 +307,7 @@ class VirtualCameraManager:
         self.fps = fps
         self.mode = mode if mode in VCAM_MODES else "auto"
         self.show_debug = show_debug
+        self.flip_output = bool(flip_output)
         self.preferred_device = preferred_device.strip()
         self._busy_indices_provider = busy_indices_provider
 
@@ -350,6 +352,10 @@ class VirtualCameraManager:
     def set_show_debug(self, enabled: bool) -> bool:
         self.show_debug = bool(enabled)
         return self.show_debug
+
+    def set_flip_output(self, enabled: bool) -> bool:
+        self.flip_output = bool(enabled)
+        return self.flip_output
 
     def output_fps(self) -> float:
         with self._lock:
@@ -402,6 +408,19 @@ class VirtualCameraManager:
             elif devices or running:
                 lbl = act_name or (devices[0]["name"] if devices else VCAM_DEFAULT_LABEL)
                 hints.append(tr("Select '{}' as your camera in Discord, Zoom, Google Meet or OBS.", lbl))
+                hints.append(tr("Meet/Zoom/Discord mirror your own preview by default; other people see readable text."))
+        elif sys_name == "Windows":
+            if not pyvc:
+                hints.append(tr("Install pyvirtualcam and OBS Studio (includes OBS Virtual Camera): pip install pyvirtualcam"))
+            else:
+                hints.append(tr("Install OBS Studio (includes OBS Virtual Camera) and select 'OBS Virtual Camera' in Discord, Zoom or Meet."))
+                hints.append(tr("Meet/Zoom/Discord mirror your own preview by default; other people see readable text."))
+        elif sys_name == "Darwin":
+            if not pyvc:
+                hints.append(tr("Install pyvirtualcam and OBS Studio (macOS Virtual Camera): pip install pyvirtualcam"))
+            else:
+                hints.append(tr("Install OBS Studio, start OBS Virtual Camera once to register macOS permission, then select 'OBS Virtual Camera' in Discord, Zoom or Meet."))
+                hints.append(tr("Meet/Zoom/Discord mirror your own preview by default; other people see readable text."))
         else:
             if not pyvc:
                 hints.append(tr("Install pyvirtualcam and OBS Virtual Camera: pip install pyvirtualcam"))
@@ -430,6 +449,7 @@ class VirtualCameraManager:
             "fps": round(self.output_fps(), 1) if running else 0.0,
             "mode": self.mode,
             "show_debug": self.show_debug,
+            "flip_output": self.flip_output,
             "available_devices": devices,
             "installing": inst_state == "running",
             "install_state": inst_state,

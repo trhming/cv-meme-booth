@@ -89,6 +89,7 @@
   const vcamInstallMsg = document.getElementById("vcamInstallMsg");
   const vcamHints = document.getElementById("vcamHints");
   const vcamModeSel = document.getElementById("vcamModeSel");
+  const vcamFlipChk = document.getElementById("vcamFlipChk");
   const vcamDebugChk = document.getElementById("vcamDebugChk");
   const btnSetupVcam = document.getElementById("btnSetupVcam");
   const btnToggleVcam = document.getElementById("btnToggleVcam");
@@ -564,6 +565,7 @@
     }
 
     if (vcamModeSel && info.mode) vcamModeSel.value = info.mode;
+    if (vcamFlipChk && typeof info.flip_output === "boolean") vcamFlipChk.checked = info.flip_output;
     if (vcamDebugChk && typeof info.show_debug === "boolean") vcamDebugChk.checked = info.show_debug;
 
     const needsSetup = Boolean(info.is_linux && (info.needs_install || info.needs_modprobe) && !running);
@@ -639,6 +641,13 @@
   if (vcamModeSel) {
     vcamModeSel.addEventListener("change", async () => {
       const resp = await sendControl("virtual_cam_mode", vcamModeSel.value);
+      if (resp && resp.virtual_cam) renderVirtualCamInfo(resp.virtual_cam);
+    });
+  }
+
+  if (vcamFlipChk) {
+    vcamFlipChk.addEventListener("change", async () => {
+      const resp = await sendControl("virtual_cam_flip", vcamFlipChk.checked ? "1" : "0");
       if (resp && resp.virtual_cam) renderVirtualCamInfo(resp.virtual_cam);
     });
   }

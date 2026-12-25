@@ -103,6 +103,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--virtual-cam", action="store_true", help="Start Virtual Camera output immediately (Discord/Zoom/Meet/OBS)")
     p.add_argument("--virtual-cam-device", default="", help="Optional Virtual Camera device path (e.g. /dev/video11)")
     p.add_argument("--virtual-cam-mode", choices=VCAM_MODES, default="auto", help="Virtual Camera layout mode (default: auto)")
+    p.add_argument("--virtual-cam-flip", action="store_true", help="Flip Virtual Camera output horizontally")
     return p.parse_args(argv)
 
 
@@ -428,6 +429,7 @@ def main() -> int:
         fps=30,
         mode=args.virtual_cam_mode,
         show_debug=False,
+        flip_output=args.virtual_cam_flip,
         preferred_device=args.virtual_cam_device,
         busy_indices_provider=_busy_v4l2_indices,
     )
@@ -652,6 +654,10 @@ def main() -> int:
                 nxt_d = (not virtual_cam.show_debug) if value == "toggle" else (value in ("1", "true", "on"))
                 virtual_cam.set_show_debug(nxt_d)
                 set_toast(tr("Virtual camera debug overlay: {}", on_off(virtual_cam.show_debug)))
+            elif key == "virtual_cam_flip":
+                nxt_f = (not virtual_cam.flip_output) if value == "toggle" else (value in ("1", "true", "on"))
+                virtual_cam.set_flip_output(nxt_f)
+                set_toast(tr("Virtual camera horizontal flip: {}", on_off(virtual_cam.flip_output)))
             elif key == "phone_server":
                 if value == "start":
                     try:
@@ -1054,11 +1060,13 @@ def main() -> int:
             if virtual_cam.is_running:
                 v_mode = MODES[state["mode_idx"]] if virtual_cam.mode == "auto" else virtual_cam.mode
                 v_dbg = virtual_cam.show_debug
+                v_flip = virtual_cam.flip_output
+                v_unmirror = not args.no_mirror
                 v_frame = frame.copy()
                 v_res = result
                 v_manual = manual_id
                 virtual_cam.submit_render(
-                    lambda f=v_frame, r=v_res, m=v_mode, d=v_dbg, mn=v_manual: renderer.render_virtual_cam(
+                    lambda f=v_frame, r=v_res, m=v_mode, d=v_dbg, mn=v_manual, um=v_unmirror, fl=v_flip: renderer.render_virtual_cam(
                         cam_bgr=f,
                         result=r,
                         mode=m,
@@ -1066,6 +1074,8 @@ def main() -> int:
                         manual_meme_id=mn,
                         out_w=virtual_cam.width,
                         out_h=virtual_cam.height,
+                        unmirror_cam=um,
+                        flip_output=fl,
                     )
                 )
 

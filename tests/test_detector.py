@@ -767,9 +767,9 @@ def test_virtual_camera():
 
     # 1. CLI flags
     a_def = parse_args([])
-    assert a_def.virtual_cam is False and a_def.virtual_cam_mode == "auto" and a_def.virtual_cam_device == ""
-    a_vc = parse_args(["--virtual-cam", "--virtual-cam-device", "/dev/video11", "--virtual-cam-mode", "overlay"])
-    assert a_vc.virtual_cam is True and a_vc.virtual_cam_device == "/dev/video11" and a_vc.virtual_cam_mode == "overlay"
+    assert a_def.virtual_cam is False and a_def.virtual_cam_mode == "auto" and a_def.virtual_cam_device == "" and a_def.virtual_cam_flip is False
+    a_vc = parse_args(["--virtual-cam", "--virtual-cam-device", "/dev/video11", "--virtual-cam-mode", "overlay", "--virtual-cam-flip"])
+    assert a_vc.virtual_cam is True and a_vc.virtual_cam_device == "/dev/video11" and a_vc.virtual_cam_mode == "overlay" and a_vc.virtual_cam_flip is True
 
     # 2. V4L2 ABI & YUYV / YU12 encoding fidelity
     fmt_sz, pix_off, ioctl_s = _v4l2_format_abi()
@@ -815,9 +815,14 @@ def test_virtual_camera():
     assert np.array_equal(vc_tk_idle, cam_in) and vc_tk_hit.shape == (720, 1280, 3)
     assert float(np.mean(np.abs(vc_tk_hit.astype(np.float32) - cam_in.astype(np.float32)))) > 25.0
 
-    # Split mode renders clean 2-column studio layout for both idle and active
+    # Split mode renders clean 2-column studio layout; unmirror_cam flips only webcam, flip_output flips entire output
     vc_sp_hit = renderer.render_virtual_cam(cam_in, hit_res, mode="split", debug=False)
-    assert vc_sp_hit.shape == (720, 1280, 3)
+    vc_sp_flip = renderer.render_virtual_cam(cam_in, hit_res, mode="split", debug=False, flip_output=True)
+    assert vc_sp_hit.shape == (720, 1280, 3) and np.array_equal(vc_sp_flip, cv2.flip(vc_sp_hit, 1))
+    asym_cam = np.zeros((720, 1280, 3), dtype=np.uint8)
+    asym_cam[:, :640] = (20, 40, 220)
+    vc_unmir = renderer.render_virtual_cam(asym_cam, idle_res, mode="overlay", unmirror_cam=True)
+    assert np.array_equal(vc_unmir, cv2.flip(asym_cam, 1))
 
     # Benchmark steady-state cached virtual-cam composition latency (< 5 ms/frame on CPU)
     renderer.render_virtual_cam(cam_in, hit_res, mode="overlay", debug=False)

@@ -10,4 +10,5 @@ dependencies = [
     "numpy>=1.26.0,<2.3.0",
     "pillow>=10.0.0",
     "requests>=2.31.0",
+    "pyvirtualcam>=0.11.0; sys_platform == 'win32' or sys_platform == 'darwin'",
 ]

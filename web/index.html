@@ -23,9 +23,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n>Meme Booth — Automatic pose detection</title>
-  <link rel="stylesheet" href="/styles.css?v=19" />
+  <link rel="stylesheet" href="/styles.css?v=20" />
   <script defer src="/i18n.js"></script>
-  <script defer src="/app.js?v=19"></script>
+  <script defer src="/app.js?v=20"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -184,6 +184,10 @@
                   <option value="takeover" data-i18n>Full screen</option>
                   <option value="split" data-i18n>Split</option>
                 </select>
+              </label>
+              <label class="vcam-check">
+                <input type="checkbox" id="vcamFlipChk" />
+                <span data-i18n>Flip output horizontally (for mirrored self-preview)</span>
               </label>
               <label class="vcam-check">
                 <input type="checkbox" id="vcamDebugChk" />

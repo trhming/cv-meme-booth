@@ -35,7 +35,8 @@
 - **Xuất Camera Ảo (Virtual Camera cho Discord / Zoom / Google Meet / OBS):**
   - Phát trực tiếp khung hình sạch 16:9 HD (không dính thanh nút hay phím tắt, hỗ trợ 3 bố cục **Góc màn hình**, **Toàn màn hình**, **Chia đôi** + tùy chọn kèm Debug) trên luồng nền riêng không làm tụt 30 FPS.
   - **Linux:** ghi trực tiếp YUYV/YU12 vào `v4l2loopback` (`/dev/video11` — *Meme Booth Cam*, tách riêng khỏi `/dev/video10` của Android USB) không cần thư viện Python bổ sung, có nút cài & nạp 1 chạm đa distro ngay trên thanh trên cùng (**Cam ảo**) hoặc phím **`V`** trên Desktop.
-  - **Windows / macOS:** hỗ trợ qua `pyvirtualcam` + OBS Virtual Camera (`pip install pyvirtualcam`).
+  - **Windows / macOS:** tự động cài `pyvirtualcam` khi setup — chỉ cần cài thêm OBS Studio (có sẵn OBS Virtual Camera) rồi chọn *OBS Virtual Camera* trong Discord / Zoom / Meet.
+  - Có sẵn tùy chọn **Lật ngang đầu ra (`--virtual-cam-flip`)** trong menu **Cam ảo** (mặc định tối ưu chuẩn chữ xuôi cho người xem bên kia cuộc gọi và đúng chiều gương tự nhiên cho webcam).
 - **Giao diện Zine Photo Booth đồng bộ Web & Desktop:**
   - Ưu tiên mở **Web Booth** (`http://127.0.0.1:8765`), hỗ trợ cửa sổ App không viền (`--app`) và cửa sổ OpenCV Desktop (`--desktop`), với 3 bố cục: **Chia đôi**, **Góc màn hình (PiP)**, **Toàn màn hình**.
 
