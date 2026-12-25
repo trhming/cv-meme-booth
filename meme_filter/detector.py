@@ -1111,6 +1111,86 @@ class MemeDetector:
         self._bg_fx_fut = None
         self._bg_fx_p2_fut = None
 
+    def _want_tongue_for(self, face: FaceFeatures | None) -> bool:
+        if face is None or not self.face_expressions_enabled or not self.face_expr_analyzer.has_tongue_model:
+            return False
+        jaw_v = face.blendshapes.get("jawOpen", 0.0)
+        lip_gap = (
+            abs(face.landmarks[LM_MOUTH_BOTTOM][1] - face.landmarks[LM_MOUTH_TOP][1])
+            / max(face.height, 0.04)
+            if len(face.landmarks) > LM_MOUTH_BOTTOM
+            else 0.0
+        )
+        return (jaw_v >= 0.07) or (lip_gap >= 0.04)
+
+    def _update_eyes_closed(self, since_attr: str, face: FaceFeatures | None, now: float) -> float:
+        since = getattr(self, since_attr)
+        if face is not None:
+            bs = face.blendshapes
+            if bs.get("eyeBlinkLeft", 0.0) >= 0.64 and bs.get("eyeBlinkRight", 0.0) >= 0.64:
+                if since is None:
+                    since = now
+            else:
+                since = None
+        else:
+            since = None
+        setattr(self, since_attr, since)
+        return (now - since) if since is not None else 0.0
+
+    def _update_face_expr(
+        self,
+        expr_attr: str,
+        fut_attr: str,
+        face: FaceFeatures | None,
+        bgr_frame: np.ndarray,
+        mp_bgr: np.ndarray,
+        force_check: bool,
+        check_tongue_edge: bool,
+        cadence_mod: int,
+        cadence_rem: int,
+    ) -> FaceExpressionSignals | None:
+        want_tongue = self._want_tongue_for(face)
+        if face is None or not self.face_expressions_enabled:
+            setattr(self, expr_attr, None)
+            return None
+        if force_check or not self.video_mode:
+            res = self.face_expr_analyzer.analyze(bgr_frame, face.landmarks, run_tongue=want_tongue)
+            setattr(self, expr_attr, res)
+            return res
+
+        fut = getattr(self, fut_attr)
+        last_expr: FaceExpressionSignals | None = getattr(self, expr_attr)
+        if fut is not None and fut.done():
+            try:
+                last_expr = fut.result()
+                setattr(self, expr_attr, last_expr)
+            except Exception:
+                pass
+            fut = None
+            setattr(self, fut_attr, None)
+        if not want_tongue and last_expr is not None and last_expr.has_tongue:
+            last_expr.tongue_out_score = 0.0
+            last_expr.has_tongue = False
+        tongue_edge = check_tongue_edge and want_tongue and (last_expr is None or not last_expr.has_tongue)
+        want_fx = (
+            last_expr is None
+            or tongue_edge
+            or cadence_mod <= 1
+            or (self._frame_idx % cadence_mod == cadence_rem)
+        )
+        if want_fx and fut is None:
+            setattr(
+                self,
+                fut_attr,
+                self._bg_pool.submit(
+                    self.face_expr_analyzer.analyze,
+                    mp_bgr.copy(),
+                    face.landmarks,
+                    want_tongue,
+                ),
+            )
+        return last_expr
+
     def extract_signals(
         self,
         bgr_frame: np.ndarray,
@@ -1252,66 +1332,24 @@ class MemeDetector:
         face_feat, hands_feat, pose_feat, p1_cups, p1_phones = bundles[0]
         held_cup = is_cup_held(p1_cups, hands_feat, pose_feat)
         held_phone = is_cup_held(p1_phones, hands_feat, pose_feat)
-
-        if face_feat is not None:
-            bs = face_feat.blendshapes
-            if bs.get("eyeBlinkLeft", 0.0) >= 0.64 and bs.get("eyeBlinkRight", 0.0) >= 0.64:
-                if self._eyes_closed_since is None:
-                    self._eyes_closed_since = now
-            else:
-                self._eyes_closed_since = None
-        else:
-            self._eyes_closed_since = None
-        eyes_closed_dur = (now - self._eyes_closed_since) if self._eyes_closed_since is not None else 0.0
+        eyes_closed_dur = self._update_eyes_closed("_eyes_closed_since", face_feat, now)
 
         # 5. Dynamic 6-7 motion tracker + Speech/Jaw-Motion rejection gate (Person 1)
         six_seven_score = self.motion_tracker.update(now, hands_feat, pose=pose_feat, face=face_feat)
         is_talking, jaw_std = self.speech_tracker.update(now, face_feat)
 
-        def _want_tongue_for(ff: FaceFeatures | None) -> bool:
-            if ff is None or not self.face_expressions_enabled or not self.face_expr_analyzer.has_tongue_model:
-                return False
-            jaw_v = ff.blendshapes.get("jawOpen", 0.0)
-            lip_gap = (
-                abs(ff.landmarks[LM_MOUTH_BOTTOM][1] - ff.landmarks[LM_MOUTH_TOP][1])
-                / max(ff.height, 0.04)
-                if len(ff.landmarks) > LM_MOUTH_BOTTOM
-                else 0.0
-            )
-            return (jaw_v >= 0.07) or (lip_gap >= 0.04)
-
         # 6. Option 1 (EmotiEffLib) + Option 2 (LibreFace FACS AU) + Option 3 (Tongue ONNX) for Person 1
-        want_tongue = _want_tongue_for(face_feat)
-        if face_feat is None or not self.face_expressions_enabled:
-            self._last_face_expr = None
-        elif force_face_expr_check or not self.video_mode:
-            self._last_face_expr = self.face_expr_analyzer.analyze(
-                bgr_frame, face_feat.landmarks, run_tongue=want_tongue
-            )
-        else:
-            if self._bg_fx_fut is not None and self._bg_fx_fut.done():
-                try:
-                    self._last_face_expr = self._bg_fx_fut.result()
-                except Exception:
-                    pass
-                self._bg_fx_fut = None
-            if not want_tongue and self._last_face_expr is not None and self._last_face_expr.has_tongue:
-                self._last_face_expr.tongue_out_score = 0.0
-                self._last_face_expr.has_tongue = False
-            tongue_edge = want_tongue and (self._last_face_expr is None or not self._last_face_expr.has_tongue)
-            want_fx = (
-                self._last_face_expr is None
-                or tongue_edge
-                or self.face_expr_every <= 1
-                or (self._frame_idx % self.face_expr_every == 1)
-            )
-            if want_fx and self._bg_fx_fut is None:
-                self._bg_fx_fut = self._bg_pool.submit(
-                    self.face_expr_analyzer.analyze,
-                    mp_bgr.copy(),
-                    face_feat.landmarks,
-                    want_tongue,
-                )
+        p1_face_expr = self._update_face_expr(
+            "_last_face_expr",
+            "_bg_fx_fut",
+            face_feat,
+            bgr_frame,
+            mp_bgr,
+            force_check=force_face_expr_check,
+            check_tongue_edge=True,
+            cadence_mod=self.face_expr_every,
+            cadence_rem=1,
+        )
 
         # Optional Person 2 independent signals (only when max_people == 2 and 2 faces detected)
         extra_faces: list[FaceFeatures] = []
@@ -1327,46 +1365,20 @@ class MemeDetector:
                 extra_poses = [p2]
             held_cup2 = is_cup_held(c2, h2, p2)
             held_phone2 = is_cup_held(ph2, h2, p2)
-            if f2 is not None:
-                bs2 = f2.blendshapes
-                if bs2.get("eyeBlinkLeft", 0.0) >= 0.64 and bs2.get("eyeBlinkRight", 0.0) >= 0.64:
-                    if self._p2_eyes_closed_since is None:
-                        self._p2_eyes_closed_since = now
-                else:
-                    self._p2_eyes_closed_since = None
-            else:
-                self._p2_eyes_closed_since = None
-            eyes_closed_dur2 = (now - self._p2_eyes_closed_since) if self._p2_eyes_closed_since is not None else 0.0
+            eyes_closed_dur2 = self._update_eyes_closed("_p2_eyes_closed_since", f2, now)
             six_seven_2 = self.p2_motion_tracker.update(now, h2, pose=p2, face=f2)
             talking_2, jaw_std_2 = self.p2_speech_tracker.update(now, f2)
-            want_tongue_2 = _want_tongue_for(f2)
-            if f2 is None or not self.face_expressions_enabled:
-                self._last_face_expr_p2 = None
-            elif force_face_expr_check or not self.video_mode:
-                self._last_face_expr_p2 = self.face_expr_analyzer.analyze(
-                    bgr_frame, f2.landmarks, run_tongue=want_tongue_2
-                )
-            else:
-                if self._bg_fx_p2_fut is not None and self._bg_fx_p2_fut.done():
-                    try:
-                        self._last_face_expr_p2 = self._bg_fx_p2_fut.result()
-                    except Exception:
-                        pass
-                    self._bg_fx_p2_fut = None
-                if not want_tongue_2 and self._last_face_expr_p2 is not None and self._last_face_expr_p2.has_tongue:
-                    self._last_face_expr_p2.tongue_out_score = 0.0
-                    self._last_face_expr_p2.has_tongue = False
-                want_fx2 = (
-                    self._last_face_expr_p2 is None
-                    or (self._frame_idx % max(2, self.face_expr_every) == 0)
-                )
-                if want_fx2 and self._bg_fx_p2_fut is None:
-                    self._bg_fx_p2_fut = self._bg_pool.submit(
-                        self.face_expr_analyzer.analyze,
-                        mp_bgr.copy(),
-                        f2.landmarks,
-                        want_tongue_2,
-                    )
+            p2_face_expr = self._update_face_expr(
+                "_last_face_expr_p2",
+                "_bg_fx_p2_fut",
+                f2,
+                bgr_frame,
+                mp_bgr,
+                force_check=force_face_expr_check,
+                check_tongue_edge=False,
+                cadence_mod=max(2, self.face_expr_every),
+                cadence_rem=0,
+            )
             self._last_p2_signals = FrameSignals(
                 face=f2,
                 hands=h2,
@@ -1377,7 +1389,7 @@ class MemeDetector:
                 phone_is_held=held_phone2,
                 six_seven_score=six_seven_2,
                 eyes_closed_duration=eyes_closed_dur2,
-                face_expr=self._last_face_expr_p2,
+                face_expr=p2_face_expr,
                 is_talking=talking_2,
                 jaw_held_open=talking_2 and self.p2_speech_tracker.held_after_opening(),
                 jaw_motion_std=jaw_std_2,
@@ -1399,7 +1411,7 @@ class MemeDetector:
             phone_is_held=held_phone,
             six_seven_score=six_seven_score,
             eyes_closed_duration=eyes_closed_dur,
-            face_expr=self._last_face_expr,
+            face_expr=p1_face_expr,
             is_talking=is_talking,
             jaw_held_open=is_talking and self.speech_tracker.held_after_opening(),
             jaw_motion_std=jaw_std,
