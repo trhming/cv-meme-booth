@@ -963,6 +963,145 @@ def _trig_index_mouth_or_chin(ctx: TriggerContext, _params: dict[str, Any]) -> t
     return best
 
 
+def _trig_chin_v_thinking(ctx: TriggerContext, _params: dict[str, Any]) -> tuple[float, str] | None:
+    face = ctx.signals.face
+    hands = ctx.signals.hands
+    if face is None or not hands:
+        return None
+    fw = max(face.width, 0.04)
+    fh = max(face.height, 0.04)
+    d_fw = ctx.geom.d_fw
+    aspect = ctx.geom.aspect
+    y_min = face.nose[1] - fh * 0.12
+    y_max = face.chin[1] + fh * 0.32
+
+    def _d2(a: tuple[float, float], b: tuple[float, float]) -> float:
+        return math.hypot(a[0] - b[0], a[1] - b[1])
+
+    def _v_cradles_chin(
+        tip_a: tuple[float, float],
+        tip_b: tuple[float, float],
+        v_base: tuple[float, float],
+        min_spread: float,
+    ) -> float | None:
+        if not (y_min <= tip_a[1] <= y_max and y_min <= tip_b[1] <= y_max):
+            return None
+        if d_fw(tip_a, tip_b) < min_spread:
+            return None
+        mid_tips = ((tip_a[0] + tip_b[0]) * 0.5, (tip_a[1] + tip_b[1]) * 0.5)
+        mid_v = ((v_base[0] + mid_tips[0]) * 0.5, (v_base[1] + mid_tips[1]) * 0.5)
+        d_a = d_fw(tip_a, face.chin)
+        d_b = d_fw(tip_b, face.chin)
+        d_tips = min(d_a, d_b, d_fw(mid_tips, face.chin))
+        # Path A: V fingertips touching the chin directly
+        if d_tips <= 0.38 and d_a <= 0.65 and d_b <= 0.65:
+            return d_tips
+        # Path B: Chin resting inside the V cradle (base/mid-V at chin, tips bracketing jaw upward)
+        d_cradle = min(d_fw(v_base, face.chin), d_fw(mid_v, face.chin))
+        x_lo, x_hi = min(tip_a[0], tip_b[0]), max(tip_a[0], tip_b[0])
+        brackets_x = (x_lo - fw * 0.22) <= face.chin[0] <= (x_hi + fw * 0.22)
+        tips_above_base = min(tip_a[1], tip_b[1]) <= v_base[1] - fh * 0.05
+        if d_cradle <= 0.42 and brackets_x and tips_above_base and d_a <= 0.85 and d_b <= 0.85:
+            return d_cradle
+        return None
+
+    best: tuple[float, str] | None = None
+    for h in hands:
+        if not ctx.geom.hand_at_face_plane(h, max_palm_ratio=0.82, max_forward_m=0.24):
+            continue
+        if d_fw(h.palm_center, face.center) > 1.38:
+            continue
+        tip = h.index_tip
+        d_mouth_center = d_fw(tip, face.mouth_center)
+        centered_on_lips = abs(tip[0] - face.mouth_center[0]) / fw <= 0.16
+        in_lips_band = (face.nose[1] - fh * 0.06) <= tip[1] <= (face.chin[1] + fh * 0.02)
+        p_mute = hagrid_group_score(h.ml_gesture_scores, HAGRID_MUTE_CLASSES)
+        shush_angle_lim = 28.0 if p_mute >= 0.55 else 22.0
+        is_shush = (
+            h.is_index_only
+            and (h.index_pointing_up or p_mute >= 0.55)
+            and h.index_angle_deg < shush_angle_lim
+            and d_mouth_center <= 0.26
+            and centered_on_lips
+            and in_lips_band
+        )
+        if is_shush:
+            continue
+
+        has_real_lms = (
+            len(h.landmarks) >= 21
+            and _d2((h.landmarks[8][0], h.landmarks[8][1]), (h.landmarks[5][0], h.landmarks[5][1])) > 1e-4
+        )
+        p_non_v_chin = max(
+            float(h.ml_gesture_scores.get("like", 0.0)),
+            float(h.ml_gesture_scores.get("dislike", 0.0)),
+            float(h.ml_gesture_scores.get("fist", 0.0)),
+        )
+        if has_real_lms:
+            iso2 = [(p[0] * aspect, p[1]) for p in h.landmarks]
+            iso_palm = max(_d2(iso2[0], iso2[9]), _d2(iso2[5], iso2[17]), 0.025 * aspect)
+            idx_open_from_mid = (_d2(iso2[8], iso2[12]) > iso_palm * 0.45) and (_d2(iso2[8], iso2[5]) > iso_palm * 0.50)
+            thumb_open_for_v = (
+                (_d2(iso2[4], iso2[8]) > iso_palm * 0.50)
+                and (_d2(iso2[4], iso2[2]) > iso_palm * 0.35)
+                and (_d2(iso2[4], iso2[10]) > iso_palm * 0.35)
+            )
+            im_open_from_ring = (
+                (_d2(iso2[8], iso2[16]) > iso_palm * 0.45)
+                and (_d2(iso2[12], iso2[16]) > iso_palm * 0.45)
+                and (_d2(iso2[8], iso2[5]) > iso_palm * 0.48)
+                and (_d2(iso2[12], iso2[9]) > iso_palm * 0.48)
+            )
+            ti_base = ((h.landmarks[2][0] + h.landmarks[5][0]) * 0.5, (h.landmarks[2][1] + h.landmarks[5][1]) * 0.5)
+            im_base = ((h.landmarks[5][0] + h.landmarks[9][0]) * 0.5, (h.landmarks[5][1] + h.landmarks[9][1]) * 0.5)
+        else:
+            idx_open_from_mid = h.index_extended
+            thumb_open_for_v = h.thumb_extended
+            im_open_from_ring = h.index_extended and h.middle_extended
+            ti_base = h.palm_center
+            im_base = h.palm_center
+
+        d_chin: float | None = None
+        # Mode 2: index + middle V cradling the chin (✌️ at chin)
+        if (
+            (
+                h.is_peace_sign
+                or (h.index_extended and h.middle_extended)
+                or (im_open_from_ring and p_non_v_chin < 0.65)
+            )
+            and (not h.ring_extended)
+            and (not h.pinky_extended)
+            and (not h.is_open_palm)
+            and (not h.is_ok_pinch)
+            and (not h.is_closed_fist)
+        ):
+            d_chin = _v_cradles_chin(h.index_tip, h.middle_tip, im_base, min_spread=0.12)
+
+        # Mode 1: thumb + index V cradling the chin (🤔)
+        if (
+            d_chin is None
+            and (not h.middle_extended)
+            and (not h.ring_extended)
+            and (not h.pinky_extended)
+            and (not h.is_ok_pinch)
+            and (not h.is_open_palm)
+            and (not h.is_closed_fist)
+            and (h.pinch_ratio >= 0.45)
+            and (
+                (h.index_extended and h.thumb_extended)
+                or (idx_open_from_mid and thumb_open_for_v and p_non_v_chin < 0.65)
+            )
+        ):
+            d_chin = _v_cradles_chin(h.thumb_tip, h.index_tip, ti_base, min_spread=0.16)
+
+        if d_chin is not None:
+            conf = min(0.94, 0.89 + max(0.0, (0.42 - d_chin) / 0.42) * 0.05)
+            cand = (conf, tr("V-shaped hand resting under chin"))
+            if best is None or cand[0] > best[0]:
+                best = cand
+    return best
+
+
 # =============================================================================
 # TIER 5: ONE-HAND DISTINCT GESTURES (incl. newly exposed HaGRIDv2 classes)
 # =============================================================================
@@ -1373,6 +1512,7 @@ TRIGGER_REGISTRY: dict[str, TriggerDef] = {
     "index_at_temple": TriggerDef("index_at_temple", TIER_HAND_FACE, "hand", "finger_at_temple", _trig_index_at_temple, "Index finger touching temple.", eval_order=10),
     "shush_finger_on_lips": TriggerDef("shush_finger_on_lips", TIER_HAND_FACE, "hand", "mute", _trig_shush_on_lips, "Index finger upright at center of lips.", eval_order=20),
     "index_near_mouth_or_chin": TriggerDef("index_near_mouth_or_chin", TIER_HAND_FACE, "hand", "finger_on_chin", _trig_index_mouth_or_chin, "Index finger resting near mouth corner or chin.", eval_order=30),
+    "chin_v_thinking": TriggerDef("chin_v_thinking", TIER_HAND_FACE, "hand", "chin_v", _trig_chin_v_thinking, "Thumb+index or index+middle V cradling the chin.", eval_order=35),
 
     # Tier 5: One-hand distinct gestures
     "ok_pinch": TriggerDef("ok_pinch", TIER_ONE_HAND, "hand", "ok", _trig_ok_pinch, "Thumb-index OK pinch."),

@@ -265,16 +265,16 @@
       "category": "Hand + face",
       "kind": "hand",
       "sfx_profile": "ding",
-      "debug_label": "finger_on_chin",
+      "debug_label": "chin_v",
       "triggers": [
-        "index_near_mouth_or_chin"
+        "chin_v_thinking"
       ],
       "rank": "Viral Reaction",
-      "rank_vi": "Bản mèo Thinking Monkey",
-      "pose_vi": "Đặt ngón trỏ nghiêng/ngang chạm khóe miệng hoặc cằm",
-      "pose_en": "Rest your index finger at an angle against the corner of your mouth or your chin.",
+      "rank_vi": "Meme mèo suy tư",
+      "pose_vi": "Tạo chữ V (ngón cái + trỏ hoặc trỏ + giữa) đỡ dưới cằm",
+      "pose_en": "Rest your chin in a V shape (thumb + index or peace V under your chin).",
       "cv_signals": [
-        "index_finger_near_mouth"
+        "chin_v_thinking"
       ],
       "file": "packs/cat/assets/cat_thinking.jpg",
       "width": 498,

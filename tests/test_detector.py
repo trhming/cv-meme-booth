@@ -129,6 +129,7 @@ def make_hand(
     is_index_only=False,
     is_middle_only=False,
     index_extended=False,
+    thumb_extended=None,
     pinch_ratio=0.8,
     ml_gesture="None",
     ml_gesture_score=0.0,
@@ -156,7 +157,7 @@ def make_hand(
         index_mcp=(px, py - palm_size * 0.4),
         middle_tip=mt,
         thumb_up=is_thumbs_up,
-        thumb_extended=is_thumbs_up or is_thumbs_down or is_open_palm,
+        thumb_extended=(is_thumbs_up or is_thumbs_down or is_open_palm) if thumb_extended is None else thumb_extended,
         index_extended=index_extended or is_index_only or is_open_palm or is_peace_sign,
         middle_extended=is_open_palm or is_peace_sign or is_middle_only,
         ring_extended=is_open_palm,
@@ -580,7 +581,7 @@ def run_unit_tests():
         ("cat_crossed_arms", FrameSignals(face=face, hands=[make_hand(palm=(0.47, 0.64), is_closed_fist=True, ml_gesture="xsign", ml_gesture_score=0.90), make_hand(palm=(0.53, 0.64), is_closed_fist=True, ml_gesture="xsign", ml_gesture_score=0.88)])),
         ("cat_shrug_palms", FrameSignals(face=face, hands=[make_hand(palm=(0.30, 0.74), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.88), make_hand(palm=(0.70, 0.74), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.88)])),
         ("cat_hands_on_hips", FrameSignals(face=face, pose=make_pose({11: (0.40, 0.45, 0.9), 12: (0.60, 0.45, 0.9), 13: (0.26, 0.62, 0.9), 14: (0.74, 0.62, 0.9), 15: (0.42, 0.72, 0.9), 16: (0.58, 0.72, 0.9), 23: (0.43, 0.76, 0.9), 24: (0.57, 0.76, 0.9)}))),
-        ("cat_thinking", FrameSignals(face=face, hands=[make_hand(palm=(0.56, 0.60), index_tip=(0.54, 0.53), index_angle_deg=55.0, is_index_only=True)])),
+        ("cat_thinking", FrameSignals(face=face, hands=[make_hand(palm=(0.50, 0.66), index_tip=(0.46, 0.57), middle_tip=(0.54, 0.57), is_peace_sign=True)])),
         ("cat_shushing_mewing", FrameSignals(face=face, hands=[make_hand(palm=(0.50, 0.66), index_tip=(0.50, 0.52), index_angle_deg=6.0, index_pointing_up=True, is_index_only=True, ml_gesture="mute", ml_gesture_score=0.92)])),
         ("cat_roll_safe", FrameSignals(face=face, hands=[make_hand(palm=(0.22, 0.58), index_tip=(0.22, 0.40), index_angle_deg=8.0, index_pointing_up=True, is_index_only=True, ml_gesture="one", ml_gesture_score=0.93)])),
         ("cat_thumbs_up", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.62), is_thumbs_up=True, ml_gesture="like", ml_gesture_score=0.95)])),
@@ -613,6 +614,168 @@ def run_unit_tests():
             assert not dbg_act and dbg_txt == "—"
         cat_covered.add(got_id)
     assert cat_covered == cat_expected
+    # chin_v_thinking regressions: Mode 1 (thumb+index V), Mode 2 (index+middle V), false positives & 30 FPS smoother
+    chin_v_thumb_idx = FrameSignals(
+        face=face,
+        hands=[
+            make_hand(
+                palm=(0.50, 0.66),
+                thumb_tip=(0.45, 0.57),
+                index_tip=(0.55, 0.57),
+                is_index_only=True,
+                thumb_extended=True,
+                pinch_ratio=0.80,
+            )
+        ],
+    )
+    assert classify_meme(chin_v_thumb_idx, baseline=base, pack_id="cat")[0] == "cat_thinking"
+    chin_v_peace = FrameSignals(
+        face=face,
+        hands=[make_hand(palm=(0.50, 0.66), index_tip=(0.46, 0.57), middle_tip=(0.54, 0.57), is_peace_sign=True)],
+    )
+    assert classify_meme(chin_v_peace, baseline=base, pack_id="cat")[0] == "cat_thinking"
+    # False-positive rejections for chin_v_thinking
+    peace_away = FrameSignals(
+        face=face,
+        hands=[make_hand(palm=(0.25, 0.58), is_peace_sign=True, ml_gesture="peace", ml_gesture_score=0.94)],
+    )
+    assert classify_meme(peace_away, baseline=base, pack_id="cat")[0] == "cat_peace_out"
+    peace_forward_16_9 = FrameSignals(
+        face=make_face(width=0.18, height=0.38),
+        aspect_ratio=16.0 / 9.0,
+        hands=[
+            make_hand(
+                palm=(0.50, 0.66),
+                palm_size=0.29,
+                index_tip=(0.46, 0.57),
+                middle_tip=(0.54, 0.57),
+                is_peace_sign=True,
+                ml_gesture="peace",
+                ml_gesture_score=0.92,
+            )
+        ],
+    )
+    assert classify_meme(peace_forward_16_9, baseline=base, pack_id="cat")[0] == "cat_peace_out"
+    shush_lip_sig = FrameSignals(
+        face=face,
+        hands=[
+            make_hand(
+                palm=(0.50, 0.66),
+                index_tip=(0.50, 0.52),
+                index_angle_deg=6.0,
+                index_pointing_up=True,
+                is_index_only=True,
+                thumb_extended=True,
+                ml_gesture="mute",
+                ml_gesture_score=0.92,
+            )
+        ],
+    )
+    assert classify_meme(shush_lip_sig, baseline=base, pack_id="cat")[0] == "cat_shushing_mewing"
+    ok_near_chin = FrameSignals(
+        face=face,
+        hands=[make_hand(palm=(0.50, 0.66), index_tip=(0.49, 0.57), thumb_tip=(0.50, 0.57), is_ok_pinch=True, pinch_ratio=0.18)],
+    )
+    assert classify_meme(ok_near_chin, baseline=base, pack_id="cat")[0] == "cat_ok"
+    monkey_1f_chin = FrameSignals(
+        face=face,
+        hands=[make_hand(palm=(0.56, 0.60), index_tip=(0.54, 0.53), index_angle_deg=55.0, is_index_only=True, thumb_extended=False)],
+    )
+    assert classify_meme(monkey_1f_chin, baseline=base, pack_id="thinking_monkey")[0] == "monkey_thinking"
+    assert classify_meme(monkey_1f_chin, baseline=base, pack_id="cat")[0] != "cat_thinking"
+    # 30 FPS MemeSmoother transition for chin_v_thinking: rest -> 1-frame glitch (ignored) -> sustained hold
+    sm_cv = MemeSmoother()
+    t_cv = 40.0
+    dt_cv = 1.0 / 30.0
+    for _ in range(5):
+        assert sm_cv.update(t_cv, None, 0.0, "")[0] is None
+        t_cv += dt_cv
+    cv_id, cv_conf, cv_why, _ = classify_meme(chin_v_thumb_idx, baseline=base, pack_id="cat")
+    assert cv_id == "cat_thinking"
+    assert sm_cv.update(t_cv, cv_id, cv_conf, cv_why)[0] is None
+    t_cv += dt_cv
+    assert sm_cv.update(t_cv, None, 0.0, "")[0] is None
+    t_cv += dt_cv
+    cv_start = t_cv
+    cv_delay = None
+    for _ in range(18):
+        if sm_cv.update(t_cv, cv_id, cv_conf, cv_why)[0] == "cat_thinking":
+            cv_delay = t_cv - cv_start
+            break
+        t_cv += dt_cv
+    assert cv_delay is not None and cv_delay <= 0.35, f"chin_v_thinking activation delayed: {cv_delay}"
+    # Realistic 16:9 21-landmark poses pressed right against the chin (via real HaGRIDv2 ONNX)
+    ar_cv = 16.0 / 9.0
+    cv_face = make_face(center=(0.50, 0.44), width=0.18, height=0.38)
+
+    def _mk_peace_chin(chin_y_crotch, tip_spread_x, tip_y, bent_z=0.0, cx_hand=0.50):
+        lms = [(cx_hand, chin_y_crotch + 0.08, 0.0)] * 21
+        lms[0] = (cx_hand, chin_y_crotch + 0.16, 0.0)
+        lms[1] = (cx_hand - 0.03, chin_y_crotch + 0.12, -0.01)
+        lms[2] = (cx_hand - 0.04, chin_y_crotch + 0.08, -0.02)
+        lms[3] = (cx_hand - 0.02, chin_y_crotch + 0.06, -0.03)
+        lms[4] = (cx_hand + 0.01, chin_y_crotch + 0.06, -0.03)
+        lms[5] = (cx_hand - 0.02, chin_y_crotch + 0.02, -0.01)
+        lms[6] = (cx_hand - 0.02 - tip_spread_x * 0.35, (chin_y_crotch + tip_y) * 0.55, -0.01 + bent_z)
+        lms[7] = (cx_hand - 0.02 - tip_spread_x * 0.70, chin_y_crotch * 0.25 + tip_y * 0.75, bent_z * 1.5)
+        lms[8] = (cx_hand - tip_spread_x, tip_y, bent_z * 2.0)
+        lms[9] = (cx_hand + 0.01, chin_y_crotch + 0.01, -0.01)
+        lms[10] = (cx_hand + 0.01 + tip_spread_x * 0.35, (chin_y_crotch + tip_y) * 0.55, -0.01 + bent_z)
+        lms[11] = (cx_hand + 0.01 + tip_spread_x * 0.70, chin_y_crotch * 0.25 + tip_y * 0.75, bent_z * 1.5)
+        lms[12] = (cx_hand + tip_spread_x, tip_y, bent_z * 2.0)
+        for bi, dx in ((13, 0.025), (17, 0.045)):
+            lms[bi] = (cx_hand + dx, chin_y_crotch + 0.04, 0.0)
+            lms[bi + 1] = (cx_hand + dx, chin_y_crotch + 0.02, -0.03)
+            lms[bi + 2] = (cx_hand + dx, chin_y_crotch + 0.06, -0.01)
+            lms[bi + 3] = (cx_hand + dx, chin_y_crotch + 0.09, 0.01)
+        return lms
+
+    def _mk_thumb_idx_chin(crotch_y, thumb_xy, idx_xy, thumb_bend=0.015):
+        lms = [(0.50, crotch_y + 0.08, 0.0)] * 21
+        lms[0] = (0.52, crotch_y + 0.16, 0.0)
+        lms[1] = (0.48, crotch_y + 0.12, -0.01)
+        lms[2] = (0.46, crotch_y + 0.06, -0.01)
+        lms[3] = ((0.46 + thumb_xy[0]) * 0.5 - thumb_bend, (crotch_y + 0.06 + thumb_xy[1]) * 0.5, -0.01)
+        lms[4] = (thumb_xy[0], thumb_xy[1], 0.0)
+        lms[5] = (0.51, crotch_y + 0.03, -0.01)
+        lms[6] = ((0.51 + idx_xy[0]) * 0.55, (crotch_y + 0.03 + idx_xy[1]) * 0.52, -0.01)
+        lms[7] = (0.51 * 0.25 + idx_xy[0] * 0.75, (crotch_y + 0.03) * 0.25 + idx_xy[1] * 0.75, 0.0)
+        lms[8] = (idx_xy[0], idx_xy[1], 0.01)
+        for bi, dx, dy in ((9, 0.02, 0.05), (13, 0.035, 0.07), (17, 0.045, 0.09)):
+            lms[bi] = (0.50 + dx, crotch_y + dy, 0.0)
+            lms[bi + 1] = (0.50 + dx - 0.02, crotch_y + dy + 0.01, -0.03)
+            lms[bi + 2] = (0.50 + dx - 0.01, crotch_y + dy + 0.04, -0.01)
+            lms[bi + 3] = (0.50 + dx + 0.01, crotch_y + dy + 0.06, 0.01)
+        return lms
+
+    tu_near_chin = [(0.50, 0.66, 0.0)] * 21
+    tu_near_chin[0] = (0.56, 0.68, 0.0)
+    tu_near_chin[1], tu_near_chin[2], tu_near_chin[3], tu_near_chin[4] = (0.53, 0.65, 0.0), (0.50, 0.62, 0.0), (0.49, 0.56, 0.0), (0.49, 0.50, 0.0)
+    for bi, dy in ((5, -0.01), (9, 0.01), (13, 0.03), (17, 0.05)):
+        tu_near_chin[bi], tu_near_chin[bi + 1], tu_near_chin[bi + 2], tu_near_chin[bi + 3] = (0.48, 0.64 + dy, 0.0), (0.46, 0.64 + dy, 0.0), (0.49, 0.65 + dy, 0.0), (0.51, 0.65 + dy, 0.0)
+
+    cv_clf = HaGridHandGestureClassifier(model_path=BASE_DIR / "models" / "hagridv2_landmarks.onnx", num_threads=1)
+    assert cv_clf.is_ready
+    cv_real_cases = [
+        ("peace_deep_cheeks", _mk_peace_chin(0.64, 0.065, 0.49), "cat_thinking"),
+        ("peace_deep_nose_lvl", _mk_peace_chin(0.62, 0.070, 0.44), "cat_thinking"),
+        ("peace_bent_jaw", _mk_peace_chin(0.64, 0.055, 0.51, bent_z=0.025), "cat_thinking"),
+        ("peace_tips_chin", _mk_peace_chin(0.71, 0.045, 0.58), "cat_thinking"),
+        ("ti_cradle_deep", _mk_thumb_idx_chin(0.63, (0.43, 0.54), (0.57, 0.50)), "cat_thinking"),
+        ("ti_cradle_bent_thumb", _mk_thumb_idx_chin(0.63, (0.44, 0.56), (0.56, 0.52), thumb_bend=0.028), "cat_thinking"),
+        ("ti_cradle_high_cheek", _mk_thumb_idx_chin(0.62, (0.43, 0.55), (0.57, 0.45)), "cat_thinking"),
+        ("peace_side_cheek", _mk_peace_chin(0.55, 0.05, 0.40, cx_hand=0.33), "cat_peace_out"),
+        ("thumbs_up_near_chin", tu_near_chin, "cat_thumbs_up"),
+    ]
+    for cv_name, cv_lms, cv_exp in cv_real_cases:
+        cv_pred = cv_clf.predict(cv_lms, aspect_ratio=ar_cv)
+        cv_hf = extract_hand_features(cv_lms, handedness="Right", ml_gesture=cv_pred.label, ml_gesture_score=cv_pred.score, ml_gesture_scores=cv_pred.scores, aspect_ratio=ar_cv)
+        cv_got, _, cv_rsn, _ = classify_meme(FrameSignals(face=cv_face, hands=[cv_hf], aspect_ratio=ar_cv), baseline=base, pack_id="cat")
+        assert cv_got == cv_exp, f"chin_v_thinking 16:9 {cv_name} ({cv_pred.label} {cv_pred.score:.2f}): expected {cv_exp}, got {cv_got} ({cv_rsn})"
+    cv_clf.close()
+
+    print(f"[PASS] chin_v_thinking regressions (both V modes + 16:9 against-chin + anti-false-positive, 30 FPS delay {cv_delay:.2f}s) verified!")
+
     # Desk phone rejected & dark shock O-mouth guard triggers cat_huh_pop (not tongue out)
     assert classify_meme(desk_phone, baseline=base, pack_id="cat")[0] is None
     cat_dark_shock = FrameSignals(

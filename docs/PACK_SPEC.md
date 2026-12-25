@@ -109,6 +109,7 @@ Triggers are evaluated in strict priority tier order (`Tier 1` → `Tier 6`). Wh
 | `index_at_temple` | — | `finger_at_temple` | Index finger touching temple. |
 | `shush_finger_on_lips` | — | `mute` | Upright index finger centered on lips. |
 | `index_near_mouth_or_chin` | — | `finger_on_chin` | Index finger resting at mouth corner or chin. |
+| `chin_v_thinking` | — | `chin_v` | Thumb+index or index+middle V cradling the chin. |
 
 ### Tier 5 — One-Hand Gestures (`hand`)
 | Trigger ID | Params | Default Debug Label | Description |
