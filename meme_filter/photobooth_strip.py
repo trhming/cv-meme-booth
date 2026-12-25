@@ -41,12 +41,12 @@ class StripShot:
 
 
 class PhotoStripSession:
-    """Non-blocking 4-shot countdown state machine (3 -> 2 -> 1 x 4 shots + shutter flash)."""
+    """Non-blocking 4-shot countdown state machine (5 -> 4 -> 3 -> 2 -> 1 x 4 shots + shutter flash)."""
 
     def __init__(
         self,
         total_shots: int = 4,
-        countdown_sec: float = 3.0,
+        countdown_sec: float = 5.0,
         flash_sec: float = 0.22,
     ):
         self.total_shots = max(1, int(total_shots))

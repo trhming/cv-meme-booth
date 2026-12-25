@@ -876,14 +876,14 @@ def test_photobooth_strip():
     from meme_filter.photobooth_strip import PhotoStripSession, StripShot, compose_four_cut_strip
     from meme_filter.renderer import FontManager
 
-    sess = PhotoStripSession(total_shots=4, countdown_sec=3.0, flash_sec=0.2)
+    sess = PhotoStripSession(total_shots=4, countdown_sec=5.0, flash_sec=0.2)
     assert sess.update(0.0) is None
     sess.start(now=10.0)
     st1 = sess.update(10.1)
-    assert st1 is not None and st1["active"] is True and st1["shot_index"] == 1 and st1["countdown"] == 3 and not st1["capture_now"]
-    st2 = sess.update(11.5)
+    assert st1 is not None and st1["active"] is True and st1["shot_index"] == 1 and st1["countdown"] == 5 and not st1["capture_now"]
+    st2 = sess.update(13.5)
     assert st2 is not None and st2["countdown"] == 2
-    st_cap = sess.update(13.05)
+    st_cap = sess.update(15.05)
     assert st_cap is not None and st_cap["capture_now"] is True
 
     cam_sample = np.full((360, 640, 3), (45, 70, 120), dtype=np.uint8)
@@ -891,10 +891,10 @@ def test_photobooth_strip():
     meme_rgb_2 = np.full((180, 180, 3), (29, 78, 216), dtype=np.uint8)
     done = sess.record_shot(
         StripShot(cam_bgr=cam_sample, meme_id="thumbs_up_cat", meme_name="Thumbs Up Cat", meme_rgb=meme_rgb_1),
-        now=13.05,
+        now=15.05,
     )
     assert done is False and sess.active is True
-    st_flash = sess.update(13.10)
+    st_flash = sess.update(15.10)
     assert st_flash is not None and st_flash["flash"] is True
 
     # Complete shots 2..4 (including one 2-person shot and one camera-only shot)
@@ -907,12 +907,12 @@ def test_photobooth_strip():
             secondary_meme_name="Peace Out",
             secondary_meme_rgb=meme_rgb_2,
         ),
-        now=16.3,
+        now=20.3,
     ) is False
-    assert sess.record_shot(StripShot(cam_bgr=cam_sample), now=19.5) is False
+    assert sess.record_shot(StripShot(cam_bgr=cam_sample), now=25.5) is False
     assert sess.record_shot(
         StripShot(cam_bgr=cam_sample, meme_id="peace_out", meme_name="Peace Out", meme_rgb=meme_rgb_2),
-        now=22.7,
+        now=30.7,
     ) is True
     assert sess.active is False and len(sess.shots) == 4
 

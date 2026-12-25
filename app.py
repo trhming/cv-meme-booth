@@ -414,7 +414,7 @@ def main() -> int:
 
     cv_worker = AsyncCVWorker(detector)
     auto_capture = AutoCapture()
-    strip_session = PhotoStripSession(total_shots=4, countdown_sec=3.0, flash_sec=0.22)
+    strip_session = PhotoStripSession(total_shots=4, countdown_sec=5.0, flash_sec=0.22)
     cam_fps_times: deque[float] = deque(maxlen=25)
     last_phone_ts: float = 0.0
 
