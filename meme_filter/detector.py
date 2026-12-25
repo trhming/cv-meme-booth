@@ -26,11 +26,13 @@ from meme_filter.i18n import tr
 from meme_filter.face_expression import DualFaceExpressionAnalyzer, FaceExpressionSignals
 from meme_filter.hand_gesture_ml import (
     HAGRID_FIST_CLASSES,
+    HAGRID_HAND_HEART_CLASSES,
     HAGRID_MIDDLE_CLASSES,
     HAGRID_OK_CLASSES,
     HAGRID_OPEN_PALM_CLASSES,
     HAGRID_POINT_CLASSES,
     HAGRID_POINT_UP_CLASSES,
+    HAGRID_THUMBS_DOWN_CLASSES,
     HAGRID_THUMBS_UP_CLASSES,
     HAGRID_VICTORY_CLASSES,
     HaGridHandGestureClassifier,
@@ -115,6 +117,8 @@ class HandFeatures:
     is_ok_pinch: bool
     is_index_only: bool
     is_middle_only: bool = False
+    thumb_down: bool = False
+    is_thumbs_down: bool = False
     ml_gesture: str = "None"
     ml_gesture_score: float = 0.0
     ml_gesture_scores: dict[str, float] = field(default_factory=dict)
@@ -304,31 +308,48 @@ def extract_hand_features(
 
     p_open = hagrid_group_score(g_scores, HAGRID_OPEN_PALM_CLASSES)
     p_fist = hagrid_group_score(g_scores, HAGRID_FIST_CLASSES)
+    p_heart = hagrid_group_score(g_scores, HAGRID_HAND_HEART_CLASSES)
     p_victory = hagrid_group_score(g_scores, HAGRID_VICTORY_CLASSES)
     p_thumbs = hagrid_group_score(g_scores, HAGRID_THUMBS_UP_CLASSES)
+    p_dislike = hagrid_group_score(g_scores, HAGRID_THUMBS_DOWN_CLASSES)
     p_point_up = hagrid_group_score(g_scores, HAGRID_POINT_UP_CLASSES)
     p_point = hagrid_group_score(g_scores, HAGRID_POINT_CLASSES)
     p_ok = hagrid_group_score(g_scores, HAGRID_OK_CLASSES)
     p_middle = hagrid_group_score(g_scores, HAGRID_MIDDLE_CLASSES)
 
-    # Extra foreshortening detector for index finger pointing dead-straight at the webcam lens (-z protrusion)
-    idx_z_protrude = (
-        (raw_landmarks[8][2] < raw_landmarks[5][2] - 0.032)
-        and (raw_landmarks[8][2] < raw_landmarks[6][2] - 0.012)
-        and (_angle_at_joint_3d(raw_landmarks[5], raw_landmarks[6], raw_landmarks[7]) > 125.0)
-    )
-    ml_pointing = p_point >= 0.55
-    if (idx_z_protrude or ml_pointing) and (not middle_ext) and (not ring_ext) and (not pinky_ext):
-        index_ext = True
-
     d_thumb_tip_pinky = _dist2d(pts[4], pts[17])
     d_thumb_ip_pinky = _dist2d(pts[3], pts[17])
     thumb_angle = _angle_at_joint(raw_landmarks[2], raw_landmarks[3], raw_landmarks[4])
     thumb_ext = (d_thumb_tip_pinky > d_thumb_ip_pinky * 1.10) and (thumb_angle > 135.0)
+    thumb_ext_down = (
+        (d_thumb_tip_pinky > d_thumb_ip_pinky * 1.05 and thumb_angle > 120.0)
+        or (_dist2d(pts[4], pts[2]) > palm_size * 0.50 and thumb_angle > 118.0)
+    )
 
     thumb_dy = pts[2][1] - pts[4][1]
+    thumb_down_dy = pts[4][1] - pts[2][1]
     thumb_dx = abs(pts[4][0] - pts[2][0])
     thumb_up = thumb_ext and (thumb_dy > palm_size * 0.48) and (thumb_dy > thumb_dx * 1.05)
+    thumb_lowest = pts[4][1] > max(pts[8][1], pts[12][1]) + palm_size * 0.08
+    thumb_down = (
+        thumb_ext_down
+        and (thumb_down_dy > palm_size * 0.38)
+        and (thumb_down_dy > thumb_dx * 0.85)
+        and thumb_lowest
+    )
+
+    # Extra foreshortening detector for index finger pointing dead-straight at the webcam lens (-z protrusion)
+    # Never hijack a thumbs-up or thumbs-down hand (e.g. left/back-of-hand thumbs down where curled index faces lens)
+    thumb_pose_guard = thumb_down or thumb_up or (p_dislike >= 0.42) or (p_thumbs >= 0.42)
+    idx_z_protrude = (
+        (not thumb_pose_guard)
+        and (raw_landmarks[8][2] < raw_landmarks[5][2] - 0.032)
+        and (raw_landmarks[8][2] < raw_landmarks[6][2] - 0.012)
+        and (_angle_at_joint_3d(raw_landmarks[5], raw_landmarks[6], raw_landmarks[7]) > 125.0)
+    )
+    ml_pointing = (p_point >= 0.55) and (not thumb_pose_guard)
+    if (idx_z_protrude or ml_pointing) and (not middle_ext) and (not ring_ext) and (not pinky_ext):
+        index_ext = True
 
     pinch_ratio = _dist2d(pts[4], pts[8]) / palm_size
 
@@ -345,6 +366,7 @@ def extract_hand_features(
     ml_fist = p_fist >= 0.60
     ml_victory = p_victory >= 0.58
     ml_thumbs = p_thumbs >= 0.58
+    ml_dislike = p_dislike >= 0.55
     ml_ok = p_ok >= 0.58
     ml_middle = p_middle >= 0.58
 
@@ -354,15 +376,36 @@ def extract_hand_features(
     idx_pip_ang3 = _angle_at_joint_3d(raw_landmarks[5], raw_landmarks[6], raw_landmarks[7])
     idx_curled_3d = (idx_pip_ang3 < 130.0) and (not idx_z_protrude) and (not ml_pointing)
     tips_near_palm3 = all(_dist3d(raw_landmarks[t], palm_center3) < palm_size3 * 0.96 for t in (8, 12, 16, 20))
-    geom_fist = (non_thumb_ext == 0) and tips_near_palm3 and idx_curled_3d and (not thumb_up)
-    is_closed_fist = (ml_fist and non_thumb_ext == 0 and idx_curled_3d and not thumb_up) or geom_fist
+    # Curved heart hands (hand_heart/hand_heart2) curl fingertips toward the palm — never mislabel them as a fist!
+    ml_heart_hand = (p_heart >= 0.45) and (p_heart > p_fist)
+    geom_fist = (
+        (non_thumb_ext == 0)
+        and tips_near_palm3
+        and idx_curled_3d
+        and (not thumb_up)
+        and (not thumb_down)
+        and (not ml_heart_hand)
+    )
+    is_closed_fist = (
+        ml_fist and non_thumb_ext == 0 and idx_curled_3d and not thumb_up and not thumb_down and not ml_heart_hand
+    ) or geom_fist
+
+    # On back-of-hand / left-hand thumbs down, occluded curled index can flicker index_ext=True;
+    # trust HaGRIDv2 dislike + clearly lowest thumb tip when middle/ring/pinky are curled.
+    thumb_below_index = pts[4][1] > pts[8][1] + palm_size * 0.12
+    geom_thumbs_down = thumb_down and (not index_ext) and (not middle_ext) and (not ring_ext) and (not pinky_ext)
+    is_thumbs_down = (
+        (ml_dislike and (not middle_ext) and (not ring_ext) and (not pinky_ext) and (not thumb_up) and ((not index_ext) or thumb_below_index or thumb_down))
+        or (thumb_down and (not middle_ext) and (not ring_ext) and (not pinky_ext) and (p_dislike >= 0.40 or not index_ext))
+        or geom_thumbs_down
+    )
 
     v_spread = _dist2d(pts[8], pts[12]) / palm_size
     geom_peace = index_ext and middle_ext and (not ring_ext) and (not pinky_ext) and (v_spread > 0.25)
     is_peace_sign = (ml_victory and not ring_ext and not pinky_ext) or geom_peace
 
     geom_thumbs = thumb_up and (not index_ext) and (not middle_ext) and (not ring_ext) and (not pinky_ext)
-    is_thumbs_up = (ml_thumbs and not index_ext and not middle_ext) or geom_thumbs
+    is_thumbs_up = (ml_thumbs and not index_ext and not middle_ext and not thumb_down) or geom_thumbs
 
     geom_ok = (pinch_ratio < 0.34) and (sum([middle_ext, ring_ext, pinky_ext]) >= 2) and (not ml_fist)
     is_ok_pinch = (ml_ok and pinch_ratio < 0.48 and not ml_fist and not is_closed_fist) or geom_ok
@@ -394,6 +437,8 @@ def extract_hand_features(
         and (not pinky_ext)
         and (not is_middle_only)
         and (not is_ok_pinch)
+        and (not is_thumbs_down)
+        and (not is_thumbs_up)
     )
 
     return HandFeatures(
@@ -422,6 +467,8 @@ def extract_hand_features(
         is_ok_pinch=is_ok_pinch,
         is_index_only=is_index_only,
         is_middle_only=is_middle_only,
+        thumb_down=thumb_down,
+        is_thumbs_down=is_thumbs_down,
         ml_gesture=ml_gesture,
         ml_gesture_score=ml_gesture_score,
         ml_gesture_scores=g_scores,
@@ -722,7 +769,13 @@ class SixSevenMotionTracker:
 
     @staticmethod
     def _hand_incompatible(h: HandFeatures) -> bool:
-        return h.is_closed_fist or h.is_peace_sign or h.is_thumbs_up or h.is_index_only
+        return (
+            h.is_closed_fist
+            or h.is_peace_sign
+            or h.is_thumbs_up
+            or h.is_thumbs_down
+            or h.is_index_only
+        )
 
     def _reset_latch(self):
         self._last_hit_ts = -999.0

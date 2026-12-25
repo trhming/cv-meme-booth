@@ -1,5 +1,5 @@
-"""Automated V3 tests for all 21 memes (15 pose/hand/cup + 6 EmotiEffLib & LibreFace AU facial expressions),
-Speech Rejection Gate, Personal 512-dim AU Embedding Few-Shot, Desktop GUI, and Web Studio.
+"""Automated V3 tests for all 27 Classic memes (21 pose/hand/cup + 6 EmotiEffLib & LibreFace AU facial expressions),
+Thinking Monkey pack, Speech Rejection Gate, Personal 512-dim AU Embedding Few-Shot, Desktop GUI, and Web Studio.
 """
 
 from __future__ import annotations
@@ -117,6 +117,7 @@ def make_fx(
 def make_hand(
     palm=(0.5, 0.6),
     palm_size=0.10,
+    wrist=None,
     index_tip=None,
     middle_tip=None,
     thumb_tip=None,
@@ -126,6 +127,7 @@ def make_hand(
     is_closed_fist=False,
     is_peace_sign=False,
     is_thumbs_up=False,
+    is_thumbs_down=False,
     is_ok_pinch=False,
     is_index_only=False,
     is_middle_only=False,
@@ -136,6 +138,7 @@ def make_hand(
     ml_gesture_scores=None,
 ) -> HandFeatures:
     px, py = palm
+    wr = wrist or (px, py + palm_size * 0.6)
     it = index_tip or (px, py - palm_size * 1.4)
     mt = middle_tip or (px + 0.02, py - palm_size * 1.4)
     tt = thumb_tip or (px - 0.05, py)
@@ -143,12 +146,12 @@ def make_hand(
     if ml_gesture != "None":
         scores.setdefault(ml_gesture, ml_gesture_score)
     lms = [(px, py, 0.0)] * 21
-    lms[0] = (px, py + palm_size * 0.6, 0.0)
+    lms[0] = (wr[0], wr[1], 0.0)
     lms[9] = (px, py - palm_size * 0.4, 0.0)
     return HandFeatures(
         landmarks=lms,
         handedness="Right",
-        wrist=(px, py + palm_size * 0.6),
+        wrist=wr,
         palm_center=palm,
         palm_size=palm_size,
         thumb_tip=tt,
@@ -156,7 +159,7 @@ def make_hand(
         index_mcp=(px, py - palm_size * 0.4),
         middle_tip=mt,
         thumb_up=is_thumbs_up,
-        thumb_extended=is_thumbs_up or is_open_palm,
+        thumb_extended=is_thumbs_up or is_thumbs_down or is_open_palm,
         index_extended=index_extended or is_index_only or is_open_palm or is_peace_sign,
         middle_extended=is_open_palm or is_peace_sign or is_middle_only,
         ring_extended=is_open_palm,
@@ -171,6 +174,8 @@ def make_hand(
         is_ok_pinch=is_ok_pinch,
         is_index_only=is_index_only,
         is_middle_only=is_middle_only,
+        thumb_down=is_thumbs_down,
+        is_thumbs_down=is_thumbs_down,
         ml_gesture=ml_gesture,
         ml_gesture_score=ml_gesture_score,
         ml_gesture_scores=scores,
@@ -187,24 +192,30 @@ def make_pose(overrides: dict[int, tuple[float, float, float]]) -> PoseFeatures:
 def run_unit_tests():
     catalog = MemeRenderer(base_dir=BASE_DIR).catalog
     expected_ids = {m["id"] for m in catalog}
-    assert len(expected_ids) == 21, f"Expected 21 memes (15 pose + 6 face), got {len(expected_ids)}"
+    assert len(expected_ids) == 27, f"Expected 27 memes (21 pose + 6 face), got {len(expected_ids)}"
 
     face = make_face()
     base = PersonalBaseline(calibrated=True, face_height=0.28)
 
     cases = [
-        # 15 Pose / Hand / Cup Memes
+        # 21 Pose / Hand / Cup Memes
         ("absolute_cinema", FrameSignals(face=face, hands=[make_hand(palm=(0.16, 0.36), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.92), make_hand(palm=(0.84, 0.36), is_open_palm=True, ml_gesture="stop", ml_gesture_score=0.90)])),
         ("shocked_black_guy", FrameSignals(face=face, hands=[make_hand(palm=(0.35, 0.42), is_open_palm=True), make_hand(palm=(0.65, 0.42), is_open_palm=True)])),
         ("thinking_monkey", FrameSignals(face=face, hands=[make_hand(palm=(0.56, 0.60), index_tip=(0.54, 0.53), index_angle_deg=55.0, is_index_only=True)])),
         ("shushing", FrameSignals(face=face, hands=[make_hand(palm=(0.50, 0.66), index_tip=(0.50, 0.52), index_angle_deg=6.0, index_pointing_up=True, is_index_only=True, ml_gesture="mute", ml_gesture_score=0.93)])),
         ("roll_safe", FrameSignals(face=face, hands=[make_hand(palm=(0.33, 0.48), index_tip=(0.40, 0.39), is_index_only=True)])),
         ("thumbs_up_cat", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.62), is_thumbs_up=True, ml_gesture="like", ml_gesture_score=0.96)])),
+        ("thumbs_down_cat", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.62), is_thumbs_down=True, ml_gesture="dislike", ml_gesture_score=0.95)])),
         ("peace_out", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.58), is_peace_sign=True, ml_gesture="peace", ml_gesture_score=0.95)])),
         ("success_kid", FrameSignals(face=face, hands=[make_hand(palm=(0.32, 0.65), is_closed_fist=True, ml_gesture="fist", ml_gesture_score=0.92)])),
         ("leo_pointing", FrameSignals(face=face, hands=[make_hand(palm=(0.20, 0.55), index_tip=(0.15, 0.45), is_index_only=True, ml_gesture="point", ml_gesture_score=0.89)])),
+        ("erm_actually", FrameSignals(face=face, hands=[make_hand(palm=(0.22, 0.58), index_tip=(0.22, 0.40), index_angle_deg=8.0, index_pointing_up=True, is_index_only=True, ml_gesture="one", ml_gesture_score=0.93)])),
+        ("stop_you_right_there", FrameSignals(face=face, hands=[make_hand(palm=(0.22, 0.56), wrist=(0.22, 0.64), middle_tip=(0.22, 0.40), index_angle_deg=10.0, is_open_palm=True, ml_gesture="stop", ml_gesture_score=0.92)])),
         ("one_does_not_simply", FrameSignals(face=face, hands=[make_hand(palm=(0.30, 0.62), is_ok_pinch=True, pinch_ratio=0.20, ml_gesture="ok", ml_gesture_score=0.91)])),
         ("trade_offer", FrameSignals(face=face, hands=[make_hand(palm=(0.47, 0.68), middle_tip=(0.49, 0.57), is_open_palm=True, ml_gesture="holy", ml_gesture_score=0.86), make_hand(palm=(0.53, 0.68), middle_tip=(0.51, 0.57), is_open_palm=True, ml_gesture="holy", ml_gesture_score=0.86)])),
+        ("shaq_timeout", FrameSignals(face=face, hands=[make_hand(palm=(0.50, 0.58), wrist=(0.41, 0.58), middle_tip=(0.60, 0.58), is_open_palm=True, ml_gesture="timeout", ml_gesture_score=0.92), make_hand(palm=(0.50, 0.68), wrist=(0.50, 0.76), middle_tip=(0.50, 0.59), is_open_palm=True, ml_gesture="timeout", ml_gesture_score=0.88)])),
+        ("gareth_bale_heart", FrameSignals(face=face, hands=[make_hand(palm=(0.44, 0.64), wrist=(0.38, 0.70), index_tip=(0.50, 0.59), thumb_tip=(0.50, 0.66), ml_gesture="hand_heart", ml_gesture_score=0.91), make_hand(palm=(0.56, 0.64), wrist=(0.62, 0.70), index_tip=(0.50, 0.59), thumb_tip=(0.50, 0.66), ml_gesture="hand_heart", ml_gesture_score=0.90)])),
+        ("wakanda_forever", FrameSignals(face=face, hands=[make_hand(palm=(0.47, 0.64), is_closed_fist=True, ml_gesture="xsign", ml_gesture_score=0.90), make_hand(palm=(0.53, 0.64), is_closed_fist=True, ml_gesture="xsign", ml_gesture_score=0.88)])),
         ("khaby_lame", FrameSignals(face=face, hands=[make_hand(palm=(0.30, 0.74), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.88), make_hand(palm=(0.70, 0.74), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.88)])),
         ("six_seven_kid", FrameSignals(face=face, hands=[make_hand(palm=(0.32, 0.68), is_open_palm=True), make_hand(palm=(0.68, 0.60), is_open_palm=True)], six_seven_score=0.85)),
         ("disappointed_fan", FrameSignals(face=face, pose=make_pose({11: (0.40, 0.45, 0.9), 12: (0.60, 0.45, 0.9), 13: (0.26, 0.62, 0.9), 14: (0.74, 0.62, 0.9), 15: (0.42, 0.72, 0.9), 16: (0.58, 0.72, 0.9), 23: (0.43, 0.76, 0.9), 24: (0.57, 0.76, 0.9)}))),
@@ -269,7 +280,214 @@ def run_unit_tests():
             assert not dbg_act and dbg_txt == "—", f"Face meme {expected_id} should not clutter hand Gesture chip: {dbg_txt!r}"
         covered.add(got_id)
     assert covered == expected_ids
-    assert len(HAND_MEME_GESTURE_LABELS) == 15
+    assert len(HAND_MEME_GESTURE_LABELS) == 21
+
+    # Regression tests for the 6 newly added Classic hand memes + live-webcam fixes (Wakanda, left-hand Thumbs Down, Chill Guy smirk)
+    # 1. Wakanda Forever via Pose Full crossed arms (including cropped elbows & high crossed fists that must NOT misfire as cinema or fist!)
+    wakanda_pose = FrameSignals(
+        face=face,
+        pose=make_pose({11: (0.38, 0.44, 0.92), 12: (0.62, 0.44, 0.92), 13: (0.32, 0.64, 0.90), 14: (0.68, 0.64, 0.90), 15: (0.58, 0.60, 0.88), 16: (0.42, 0.60, 0.88)}),
+    )
+    assert classify_meme(wakanda_pose, baseline=base)[0] == "wakanda_forever"
+
+    wakanda_cropped_elbows_fists = FrameSignals(
+        face=face,
+        hands=[
+            make_hand(palm=(0.42, 0.62), is_closed_fist=True, ml_gesture="fist", ml_gesture_score=0.91),
+            make_hand(palm=(0.58, 0.62), is_closed_fist=True, ml_gesture="fist", ml_gesture_score=0.90),
+        ],
+        pose=make_pose({11: (0.36, 0.64, 0.94), 12: (0.64, 0.64, 0.94), 13: (0.30, 0.98, 0.15), 14: (0.70, 0.98, 0.15), 15: (0.59, 0.62, 0.90), 16: (0.41, 0.62, 0.90)}),
+    )
+    assert classify_meme(wakanda_cropped_elbows_fists, baseline=base)[0] == "wakanda_forever"
+
+    # High Wakanda Forever raised near face/chin height (even with open/relaxed palms) must NEVER trigger absolute_cinema or shocked_black_guy!
+    wakanda_high_near_face = FrameSignals(
+        face=face,
+        hands=[
+            make_hand(palm=(0.30, 0.46), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.80),
+            make_hand(palm=(0.70, 0.46), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.80),
+        ],
+        pose=make_pose({11: (0.36, 0.64, 0.94), 12: (0.64, 0.64, 0.94), 13: (0.32, 0.88, 0.80), 14: (0.68, 0.88, 0.80), 15: (0.66, 0.46, 0.92), 16: (0.34, 0.46, 0.92)}),
+    )
+    assert classify_meme(wakanda_high_near_face, baseline=base)[0] == "wakanda_forever"
+
+    # True W-pose Absolute Cinema guards: sideways open palms & folded-inward forearms must NOT trigger absolute_cinema!
+    sideways_high_palms = FrameSignals(
+        face=face,
+        hands=[
+            make_hand(palm=(0.16, 0.36), wrist=(0.06, 0.36), middle_tip=(0.28, 0.36), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.90),
+            make_hand(palm=(0.84, 0.36), wrist=(0.94, 0.36), middle_tip=(0.72, 0.36), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.90),
+        ],
+    )
+    assert classify_meme(sideways_high_palms, baseline=base)[0] != "absolute_cinema"
+
+    folded_arms_high = FrameSignals(
+        face=face,
+        pose=make_pose({11: (0.35, 0.52, 0.95), 12: (0.65, 0.52, 0.95), 13: (0.10, 0.64, 0.95), 14: (0.90, 0.64, 0.95), 15: (0.28, 0.45, 0.95), 16: (0.72, 0.45, 0.95)}),
+    )
+    assert classify_meme(folded_arms_high, baseline=base)[0] != "absolute_cinema"
+
+    # 2. Shaq Timeout via pure T-shape geometry (even without HaGRIDv2 softmax)
+    #    AND Trade Offer parallel-palms guard (must NOT be hijacked by shaq_timeout even if HaGRIDv2 outputs timeout=0.88!)
+    timeout_geom = FrameSignals(
+        face=face,
+        hands=[
+            make_hand(palm=(0.50, 0.56), wrist=(0.38, 0.56), middle_tip=(0.62, 0.56), is_open_palm=True),
+            make_hand(palm=(0.50, 0.68), wrist=(0.50, 0.78), middle_tip=(0.50, 0.57), is_open_palm=True),
+        ],
+    )
+    assert classify_meme(timeout_geom, baseline=base)[0] == "shaq_timeout"
+
+    trade_offer_timeout_bait = FrameSignals(
+        face=face,
+        hands=[
+            make_hand(palm=(0.47, 0.68), wrist=(0.46, 0.75), middle_tip=(0.49, 0.57), is_open_palm=True, ml_gesture="timeout", ml_gesture_score=0.88),
+            make_hand(palm=(0.53, 0.68), wrist=(0.54, 0.75), middle_tip=(0.51, 0.57), is_open_palm=True, ml_gesture="holy", ml_gesture_score=0.35),
+        ],
+        aspect_ratio=16.0 / 9.0,
+    )
+    assert classify_meme(trade_offer_timeout_bait, baseline=base)[0] == "trade_offer"
+
+    # Trade Offer pressed flat palms (wrists close together) must NEVER be hijacked by gareth_bale_heart even if HaGRIDv2 outputs hand_heart!
+    trade_offer_heart_bait = FrameSignals(
+        face=face,
+        hands=[
+            make_hand(palm=(0.47, 0.68), wrist=(0.47, 0.75), index_tip=(0.49, 0.57), middle_tip=(0.49, 0.56), thumb_tip=(0.49, 0.65), is_open_palm=True, ml_gesture="hand_heart", ml_gesture_score=0.85),
+            make_hand(palm=(0.53, 0.68), wrist=(0.53, 0.75), index_tip=(0.51, 0.57), middle_tip=(0.51, 0.56), thumb_tip=(0.51, 0.65), is_open_palm=True, ml_gesture="hand_heart2", ml_gesture_score=0.82),
+        ],
+        aspect_ratio=16.0 / 9.0,
+    )
+    assert classify_meme(trade_offer_heart_bait, baseline=base)[0] == "trade_offer"
+
+    # 3. Gareth Bale Heart via pure curved-hand geometry AND 1-hand overlapping fallback with pose wrist confirmation
+    heart_geom = FrameSignals(
+        face=face,
+        hands=[
+            make_hand(palm=(0.43, 0.64), wrist=(0.37, 0.72), index_tip=(0.50, 0.58), thumb_tip=(0.50, 0.66)),
+            make_hand(palm=(0.57, 0.64), wrist=(0.63, 0.72), index_tip=(0.50, 0.58), thumb_tip=(0.50, 0.66)),
+        ],
+    )
+    assert classify_meme(heart_geom, baseline=base)[0] == "gareth_bale_heart"
+    heart_overlap = FrameSignals(
+        face=face,
+        hands=[make_hand(palm=(0.48, 0.62), is_closed_fist=True, ml_gesture="hand_heart", ml_gesture_score=0.92)],
+        pose=make_pose({11: (0.68, 0.52, 0.98), 12: (0.39, 0.52, 0.98), 15: (0.62, 0.62, 0.96), 16: (0.45, 0.64, 0.96)}),
+    )
+    assert classify_meme(heart_overlap, baseline=base)[0] == "gareth_bale_heart"
+    # Curved 2-hand heart with curled fingertips (uncrossed arms) must NEVER trigger wakanda_forever or success_kid!
+    heart_curled_pair = FrameSignals(
+        face=face,
+        hands=[
+            make_hand(palm=(0.44, 0.64), wrist=(0.38, 0.72), index_tip=(0.50, 0.59), thumb_tip=(0.50, 0.66), is_closed_fist=True, ml_gesture="hand_heart", ml_gesture_score=0.78),
+            make_hand(palm=(0.56, 0.64), wrist=(0.62, 0.72), index_tip=(0.50, 0.59), thumb_tip=(0.50, 0.66), is_closed_fist=True, ml_gesture="hand_heart2", ml_gesture_score=0.72),
+        ],
+        pose=make_pose({11: (0.68, 0.52, 0.98), 12: (0.39, 0.52, 0.98), 15: (0.62, 0.68, 0.96), 16: (0.42, 0.68, 0.96)}),
+    )
+    assert classify_meme(heart_curled_pair, baseline=base)[0] == "gareth_bale_heart"
+    # Single curved heart hand in extract_hand_features must NOT be classified as closed fist
+    heart_lms = [(0.45, 0.62, 0.0)] * 21
+    heart_lms[0] = (0.42, 0.70, 0.0)
+    heart_lms[9] = (0.45, 0.60, 0.0)
+    hf_heart = extract_hand_features(heart_lms, ml_gesture="hand_heart", ml_gesture_score=0.86)
+    assert not hf_heart.is_closed_fist
+    # Single hand_heart without the second wrist raised near chest must NOT false-trigger
+    heart_one_arm = FrameSignals(
+        face=face,
+        hands=[make_hand(palm=(0.48, 0.62), ml_gesture="hand_heart", ml_gesture_score=0.92)],
+        pose=make_pose({11: (0.68, 0.52, 0.98), 12: (0.39, 0.52, 0.98), 15: (0.62, 0.62, 0.96), 16: (0.34, 0.96, 0.96)}),
+    )
+    assert classify_meme(heart_one_arm, baseline=base)[0] is None
+
+    # 4. Extract-landmark regression for right AND mirrored left/back-of-hand thumbs_down
+    #    (even if curled index knuckle protrudes in -z or flickers extended, must NEVER become leo_pointing!)
+    td_lms = [(0.30, 0.60, 0.0)] * 21
+    td_lms[0] = (0.38, 0.58, 0.0)   # wrist
+    td_lms[1] = (0.35, 0.60, 0.0)
+    td_lms[2] = (0.31, 0.61, 0.0)   # thumb MCP
+    td_lms[3] = (0.30, 0.67, 0.0)   # thumb IP
+    td_lms[4] = (0.30, 0.73, 0.0)   # thumb TIP pointing straight down
+    for base_i, dy in ((5, -0.02), (9, 0.0), (13, 0.02), (17, 0.04)):
+        td_lms[base_i] = (0.28, 0.58 + dy, 0.0)
+        td_lms[base_i + 1] = (0.26, 0.58 + dy, 0.0)
+        td_lms[base_i + 2] = (0.29, 0.59 + dy, 0.0)
+        td_lms[base_i + 3] = (0.31, 0.59 + dy, 0.0)
+    td_hf = extract_hand_features(td_lms, ml_gesture="dislike", ml_gesture_score=0.92)
+    assert td_hf.is_thumbs_down and not td_hf.is_closed_fist and not td_hf.is_thumbs_up and not td_hf.is_index_only
+    assert classify_meme(FrameSignals(face=face, hands=[td_hf]), baseline=base)[0] == "thumbs_down_cat"
+
+    # Mirrored left-hand back-of-hand thumbs down with -z index protrusion bait
+    td_left = [(1.0 - x, y, z) for (x, y, z) in td_lms]
+    td_left[5] = (0.72, 0.56, 0.0)
+    td_left[6] = (0.74, 0.56, -0.02)
+    td_left[7] = (0.76, 0.57, -0.04)
+    td_left[8] = (0.78, 0.57, -0.06)  # strong -z protrusion bait
+    td_left_hf = extract_hand_features(td_left, handedness="Left", ml_gesture="dislike", ml_gesture_score=0.88)
+    assert td_left_hf.is_thumbs_down and not td_left_hf.is_index_only
+    assert classify_meme(FrameSignals(face=face, hands=[td_left_hf]), baseline=base)[0] == "thumbs_down_cat"
+
+    # 5. Chill Guy subtle closed-mouth smirk regression (EmotiEffLib still mostly Neutral=0.68, gentle AU12/AU14)
+    subtle_smirk = FrameSignals(
+        face=make_face(blendshapes={"mouthSmileLeft": 0.22, "mouthSmileRight": 0.20, "jawOpen": 0.03}),
+        face_expr=make_fx(
+            emotions={"Neutral": 0.68, "Happiness": 0.24, "Contempt": 0.05, "Anger": 0.01},
+            valence=0.08,
+            arousal=0.10,
+            au_presence={12: 0.38, 14: 0.42},
+            au_intensity={12: 0.50, 25: 0.15, 26: 0.10, 4: 0.10},
+        ),
+    )
+    assert classify_meme(subtle_smirk, baseline=base)[0] == "chill_guy"
+
+    # 6. Single-palm stop false-positive rejections (low resting hand, hand on cheek, no_gesture ML label)
+    low_palm = FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.86), wrist=(0.25, 0.94), middle_tip=(0.25, 0.70), index_angle_deg=8.0, is_open_palm=True, ml_gesture="stop", ml_gesture_score=0.90)])
+    cheek_palm = FrameSignals(face=face, hands=[make_hand(palm=(0.45, 0.48), wrist=(0.45, 0.56), middle_tip=(0.45, 0.34), index_angle_deg=8.0, is_open_palm=True, ml_gesture="stop", ml_gesture_score=0.90)])
+    no_gest_palm = FrameSignals(face=face, hands=[make_hand(palm=(0.22, 0.56), wrist=(0.22, 0.64), middle_tip=(0.22, 0.40), index_angle_deg=10.0, is_open_palm=True, ml_gesture="no_gesture", ml_gesture_score=0.80)])
+    assert classify_meme(low_palm, baseline=base)[0] is None
+    assert classify_meme(cheek_palm, baseline=base)[0] is None
+    assert classify_meme(no_gest_palm, baseline=base)[0] is None
+
+    # 7. Simulated 30 FPS transition & activation delay via MemeSmoother:
+    #    brief 3-frame flash (~0.10s) must NOT activate; steady hold activates stop_you_right_there slightly slower (~0.34s) than shaq_timeout (~0.28s)
+    dt = 1.0 / 30.0
+    sm = MemeSmoother()
+    t_sim = 10.0
+    for _ in range(5):
+        sm.update(t_sim, None, 0.0, "")
+        t_sim += dt
+    stop_sig = FrameSignals(face=face, hands=[make_hand(palm=(0.22, 0.56), wrist=(0.22, 0.64), middle_tip=(0.22, 0.40), index_angle_deg=10.0, is_open_palm=True, ml_gesture="stop", ml_gesture_score=0.92)])
+    s_id, s_conf, s_why, _ = classify_meme(stop_sig, baseline=base)
+    assert s_id == "stop_you_right_there" and s_conf < 0.85
+    for _ in range(3):
+        act, _, _, _, _ = sm.update(t_sim, s_id, s_conf, s_why)
+        assert act is None, "Brief 3-frame wave/flash must not trigger stop_you_right_there"
+        t_sim += dt
+    for _ in range(5):
+        sm.update(t_sim, None, 0.0, "")
+        t_sim += dt
+    stop_start = t_sim
+    stop_delay = None
+    for _ in range(18):
+        act, _, _, _, _ = sm.update(t_sim, s_id, s_conf, s_why)
+        if act == "stop_you_right_there":
+            stop_delay = t_sim - stop_start
+            break
+        t_sim += dt
+    assert stop_delay is not None and 0.30 <= stop_delay <= 0.45, f"Unexpected stop activation delay: {stop_delay}"
+
+    sm_t = MemeSmoother()
+    t_sim = 20.0
+    t_id, t_conf, t_why, _ = classify_meme(timeout_geom, baseline=base)
+    assert t_id == "shaq_timeout" and t_conf >= 0.85
+    t_start = t_sim
+    t_delay = None
+    for _ in range(15):
+        act, _, _, _, _ = sm_t.update(t_sim, t_id, t_conf, t_why)
+        if act == "shaq_timeout":
+            t_delay = t_sim - t_start
+            break
+        t_sim += dt
+    assert t_delay is not None and 0.25 <= t_delay < stop_delay, f"Expected timeout ({t_delay}) faster than stop ({stop_delay})"
+
     # Verify wrist Debug labels use exact native HaGRIDv2 34-class names + real ONNX softmax % (ZERO heuristics!)
     assert describe_hand_gesture(make_hand(ml_gesture="middle_finger", ml_gesture_score=0.94)) == "middle_finger 94%"
     assert describe_hand_gesture(make_hand(ml_gesture="ok", ml_gesture_score=0.91)) == "ok 91%"
@@ -277,6 +495,10 @@ def run_unit_tests():
     assert describe_hand_gesture(make_hand(ml_gesture="one", ml_gesture_score=0.90)) == "one 90%"
     assert describe_hand_gesture(make_hand(ml_gesture="mute", ml_gesture_score=0.93)) == "mute 93%"
     assert describe_hand_gesture(make_hand(ml_gesture="like", ml_gesture_score=0.96)) == "like 96%"
+    assert describe_hand_gesture(make_hand(ml_gesture="dislike", ml_gesture_score=0.95)) == "dislike 95%"
+    assert describe_hand_gesture(make_hand(ml_gesture="timeout", ml_gesture_score=0.92)) == "timeout 92%"
+    assert describe_hand_gesture(make_hand(ml_gesture="hand_heart", ml_gesture_score=0.91)) == "hand_heart 91%"
+    assert describe_hand_gesture(make_hand(ml_gesture="xsign", ml_gesture_score=0.90)) == "xsign 90%"
     assert describe_hand_gesture(make_hand(ml_gesture="peace_inverted", ml_gesture_score=0.94)) == "peace_inverted 94%"
     assert describe_hand_gesture(make_hand(ml_gesture="fist", ml_gesture_score=0.92)) == "fist 92%"
     assert describe_hand_gesture(make_hand(ml_gesture="palm", ml_gesture_score=0.93)) == "palm 93%"
@@ -285,7 +507,7 @@ def run_unit_tests():
     # Confirm ZERO fake geometric % is fabricated when ml_gesture is unset
     assert describe_hand_gesture(make_hand(is_middle_only=True, ml_gesture="None")) == "no_gesture"
     assert describe_hand_gesture(make_hand(is_ok_pinch=True, pinch_ratio=0.18, ml_gesture="None")) == "no_gesture"
-    print("[PASS] All 21/21 Classic rules & native HaGRIDv2 ONNX softmax wrist badges verified!")
+    print("[PASS] All 27/27 Classic rules, 6 new meme regression checks & native HaGRIDv2 ONNX softmax wrist badges verified!")
 
     # Thinking Monkey Pack (17 non-overlapping variants + Staring Monkey Idle + Arms_Crossed Pose)
     packs_meta = list_packs(BASE_DIR)
@@ -396,12 +618,14 @@ def run_unit_tests():
     )
 
     # Guard 1: Toggle face_expressions_enabled=False blocks all 6 face memes!
-    for expected_id, sig in cases[15:]:
+    face_cases = [(mid, sig) for mid, sig in cases if mid not in HAND_MEME_GESTURE_LABELS]
+    assert len(face_cases) == 6
+    for expected_id, sig in face_cases:
         got_off, _, _, _ = classify_meme(sig, baseline=base, face_expressions_enabled=False)
         assert got_off is None, f"Face meme {expected_id} must be blocked when face_expressions_enabled=False"
 
     # Guard 2: Active talking blocks all 6 face memes!
-    for expected_id, sig in cases[15:]:
+    for expected_id, sig in face_cases:
         sig.is_talking = True
         got_talk, _, _, _ = classify_meme(sig, baseline=base, face_expressions_enabled=True)
         sig.is_talking = False
@@ -1380,6 +1604,7 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
         for fname, expected in [
             ("absolute_cinema.jpg", "absolute_cinema"),
             ("shocked_black_guy.jpg", "shocked_black_guy"),
+            ("shaq_timeout.jpg", "shaq_timeout"),
             ("roll_safe.jpg", "roll_safe"),
             ("hide_the_pain_harold.jpg", "hide_the_pain_harold"),
             ("the_rock_eyebrow.png", "the_rock_eyebrow"),

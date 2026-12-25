@@ -162,15 +162,21 @@ def extract_landmark_features(
 
 # Semantic HaGRIDv2 class groups used by downstream pack rules (native 34-class taxonomy only)
 HAGRID_OPEN_PALM_CLASSES: tuple[str, ...] = ("palm", "stop", "stop_inverted")
+HAGRID_STOP_PALM_CLASSES: tuple[str, ...] = ("stop", "stop_inverted", "palm")
 HAGRID_FIST_CLASSES: tuple[str, ...] = ("fist",)
 HAGRID_VICTORY_CLASSES: tuple[str, ...] = ("peace", "peace_inverted", "two_up", "two_up_inverted")
 HAGRID_THUMBS_UP_CLASSES: tuple[str, ...] = ("like",)
+HAGRID_THUMBS_DOWN_CLASSES: tuple[str, ...] = ("dislike",)
+HAGRID_ONE_UP_CLASSES: tuple[str, ...] = ("one",)
 HAGRID_POINT_UP_CLASSES: tuple[str, ...] = ("one", "mute")
 HAGRID_POINT_CLASSES: tuple[str, ...] = ("point", "one", "mute")
 HAGRID_OK_CLASSES: tuple[str, ...] = ("ok",)
 HAGRID_MIDDLE_CLASSES: tuple[str, ...] = ("middle_finger",)
 HAGRID_MUTE_CLASSES: tuple[str, ...] = ("mute",)
 HAGRID_HOLY_CLASSES: tuple[str, ...] = ("holy",)
+HAGRID_TIMEOUT_CLASSES: tuple[str, ...] = ("timeout",)
+HAGRID_HAND_HEART_CLASSES: tuple[str, ...] = ("hand_heart", "hand_heart2")
+HAGRID_XSIGN_CLASSES: tuple[str, ...] = ("xsign",)
 
 
 def hagrid_group_score(scores: dict[str, float] | None, group: tuple[str, ...]) -> float:

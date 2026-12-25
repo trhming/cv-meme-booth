@@ -1,9 +1,9 @@
 {
   "id": "classic",
-  "name": "Classic (21 memes)",
-  "short_name": "Classic · 21",
+  "name": "Classic (27 memes)",
+  "short_name": "Classic · 27",
   "brand_name": "Meme Booth",
-  "description": "21 memes with 15 hand, body and cup poses plus 6 facial expressions",
+  "description": "27 memes with 21 hand, body and cup poses plus 6 facial expressions",
   "uses_phone": false,
   "idle": null,
   "memes": [
@@ -93,6 +93,20 @@
       "height": 736
     },
     {
+      "id": "thumbs_down_cat",
+      "name": "Thumbs Down Cat",
+      "category": "One hand",
+      "rank": "Viral Cat Reaction",
+      "pose_vi": "Giơ ngón cái chỉ thẳng xuống (Thumbs Down)",
+      "pose_en": "Point your thumb straight down.",
+      "cv_signals": [
+        "thumbs_down"
+      ],
+      "file": "packs/classic/assets/thumbs_down_cat.jpg",
+      "width": 498,
+      "height": 488
+    },
+    {
       "id": "peace_out",
       "name": "Peace Out (Vanishing Guy)",
       "category": "One hand",
@@ -125,7 +139,7 @@
       "name": "Leonardo DiCaprio Pointing",
       "category": "One hand",
       "rank": "Classic Pose Meme",
-      "pose_vi": "Chỉ 1 ngón trỏ ra xa mặt về phía trước / sang bên",
+      "pose_vi": "Chỉ 1 ngón trỏ ra xa mặt về phía trước hoặc sang ngang",
       "pose_en": "Point forward or to the side, away from your face.",
       "cv_signals": [
         "pointing_forward"
@@ -133,6 +147,34 @@
       "file": "packs/classic/assets/leo_pointing.jpg",
       "width": 1067,
       "height": 1091
+    },
+    {
+      "id": "erm_actually",
+      "name": "Erm, Actually (Nerd Emoji)",
+      "category": "One hand",
+      "rank": "Viral Reaction",
+      "pose_vi": "Giơ 1 ngón trỏ chỉ thẳng lên trời (xa mặt)",
+      "pose_en": "Raise one index finger straight up, away from your face.",
+      "cv_signals": [
+        "index_pointing_up"
+      ],
+      "file": "packs/classic/assets/erm_actually.png",
+      "width": 501,
+      "height": 500
+    },
+    {
+      "id": "stop_you_right_there",
+      "name": "I'm Gonna Stop You Right There",
+      "category": "One hand",
+      "rank": "Classic Pose Meme",
+      "pose_vi": "Giơ 1 bàn tay xòe thẳng lòng bàn tay hướng về camera và giữ yên",
+      "pose_en": "Hold one open palm upright toward the camera and keep it steady.",
+      "cv_signals": [
+        "single_stop_palm"
+      ],
+      "file": "packs/classic/assets/stop_you_right_there.jpg",
+      "width": 295,
+      "height": 171
     },
     {
       "id": "one_does_not_simply",
@@ -161,6 +203,48 @@
       "file": "packs/classic/assets/trade_offer.jpg",
       "width": 607,
       "height": 794
+    },
+    {
+      "id": "shaq_timeout",
+      "name": "Shaq Timeout",
+      "category": "Two hands",
+      "rank": "Viral 2024-2026",
+      "pose_vi": "Ghép 2 bàn tay thành chữ T (1 tay đặt ngang lên đầu tay dọc)",
+      "pose_en": "Form a T timeout sign with one flat horizontal hand on top of a vertical hand.",
+      "cv_signals": [
+        "timeout_t_hands"
+      ],
+      "file": "packs/classic/assets/shaq_timeout.jpg",
+      "width": 1022,
+      "height": 1457
+    },
+    {
+      "id": "gareth_bale_heart",
+      "name": "Gareth Bale Heart",
+      "category": "Two hands",
+      "rank": "Classic Celebration Meme",
+      "pose_vi": "Chụm 2 bàn tay cong lại ghép thành hình trái tim trước ngực",
+      "pose_en": "Curve both hands together in front of your chest to form a heart.",
+      "cv_signals": [
+        "two_hand_heart"
+      ],
+      "file": "packs/classic/assets/gareth_bale_heart.jpg",
+      "width": 1200,
+      "height": 806
+    },
+    {
+      "id": "wakanda_forever",
+      "name": "Wakanda Forever",
+      "category": "Two hands",
+      "rank": "Classic Pose Meme",
+      "pose_vi": "Bắt chéo 2 tay thành hình chữ X trước ngực",
+      "pose_en": "Cross both arms or hands into an X over your chest.",
+      "cv_signals": [
+        "arms_crossed_xsign"
+      ],
+      "file": "packs/classic/assets/wakanda_forever.jpg",
+      "width": 823,
+      "height": 823
     },
     {
       "id": "khaby_lame",

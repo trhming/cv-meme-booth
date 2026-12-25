@@ -16,6 +16,7 @@ from meme_filter.hand_gesture_ml import (
 )
 from meme_filter.packs._shared import (
     FacePlaneGeometry,
+    detect_absolute_cinema,
     summarize_pack_debug_gesture_ascii,
     summarize_pack_debug_gestures,
 )
@@ -165,35 +166,9 @@ def classify_thinking_monkey(
         top = candidates[0]
         return top[0], top[1], top[2], candidates
 
-    cinema_hit = False
-    if len(hands) >= 2:
-        h0, h1 = hands[0], hands[1]
-        sep_x = abs(h0.palm_center[0] - h1.palm_center[0])
-        ref_y = face.chin[1] + (face.height * 0.10) if face else 0.52
-        min_sep = (face.width * 1.60) if face else 0.32
-        both_high = h0.palm_center[1] <= ref_y and h1.palm_center[1] <= ref_y
-        both_open = h0.is_open_palm and h1.is_open_palm
-        not_hugging_head = (
-            face is None
-            or (
-                _dist2d(h0.palm_center, face.center) > face.width * 0.78
-                and _dist2d(h1.palm_center, face.center) > face.width * 0.78
-            )
-        )
-        if both_high and both_open and sep_x > min_sep and not_hugging_head:
-            cinema_hit = True
-            conf = min(0.98, 0.86 + min(sep_x, 0.6) * 0.18)
-            add("monkey_absolute_cinema", conf, tr("Both hands raised and spread apart (sep={:.2f})", sep_x))
-
-    if not cinema_hit and pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:
-        ls, rs = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
-        lw, rw = pose.landmarks[POSE_LEFT_WRIST], pose.landmarks[POSE_RIGHT_WRIST]
-        if all(p[2] > 0.60 for p in (ls, rs, lw, rw)):
-            shoulder_w = max(abs(ls[0] - rs[0]), 0.12)
-            wrist_sep = abs(lw[0] - rw[0])
-            wrists_high = lw[1] < ls[1] + 0.02 and rw[1] < rs[1] + 0.02
-            if wrists_high and wrist_sep > shoulder_w * 1.50:
-                add("monkey_absolute_cinema", 0.84, tr("Both hands at shoulder height (Pose Full)"))
+    cinema_match = detect_absolute_cinema(signals, hands_near_head=False)
+    if cinema_match is not None:
+        add("monkey_absolute_cinema", cinema_match[0], cinema_match[1])
 
     if len(hands) >= 2:
         h0, h1 = hands[0], hands[1]

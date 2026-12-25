@@ -1324,7 +1324,7 @@
       memeTitle.textContent = t("Strike a pose");
       memeCategory.classList.add("hidden");
       memePoseDesc.textContent = (activePackMeta && activePackMeta.description) ||
-        t("Try 15 hand, body and cup poses or 6 facial expressions. Facial detection pauses while you speak.");
+        t("Try 21 hand, body and cup poses or 6 facial expressions. Facial detection pauses while you speak.");
       memeSourceBadge.textContent = t("Ready");
       memeSourceBadge.className = "print-source";
       memeConfTag.textContent = "";

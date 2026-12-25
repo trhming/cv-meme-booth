@@ -1,22 +1,30 @@
-"""Classic 21-Meme Pack rules & Debug gesture labels (15 hand/pose/cup + 6 EmotiEffLib/LibreFace AU faces)."""
+"""Classic 27-Meme Pack rules & Debug gesture labels (21 hand/pose/cup + 6 EmotiEffLib/LibreFace AU faces)."""
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 from meme_filter.i18n import tr
 from meme_filter.hand_gesture_ml import (
     HAGRID_FIST_CLASSES,
+    HAGRID_HAND_HEART_CLASSES,
     HAGRID_HOLY_CLASSES,
     HAGRID_MUTE_CLASSES,
     HAGRID_OK_CLASSES,
+    HAGRID_ONE_UP_CLASSES,
     HAGRID_POINT_CLASSES,
+    HAGRID_STOP_PALM_CLASSES,
+    HAGRID_THUMBS_DOWN_CLASSES,
     HAGRID_THUMBS_UP_CLASSES,
+    HAGRID_TIMEOUT_CLASSES,
     HAGRID_VICTORY_CLASSES,
+    HAGRID_XSIGN_CLASSES,
     hagrid_group_score,
 )
 from meme_filter.packs._shared import (
     FacePlaneGeometry,
+    detect_absolute_cinema,
     summarize_pack_debug_gesture_ascii,
     summarize_pack_debug_gestures,
 )
@@ -35,11 +43,17 @@ HAND_MEME_GESTURE_LABELS: dict[str, str] = {
     "shushing": "mute",
     "roll_safe": "finger_at_temple",
     "thumbs_up_cat": "like",
+    "thumbs_down_cat": "dislike",
     "peace_out": "peace",
     "success_kid": "fist",
     "leo_pointing": "point",
+    "erm_actually": "one",
+    "stop_you_right_there": "stop",
     "one_does_not_simply": "ok",
     "trade_offer": "holy",
+    "shaq_timeout": "timeout",
+    "gareth_bale_heart": "hand_heart",
+    "wakanda_forever": "xsign",
     "khaby_lame": "palms_low",
     "six_seven_kid": "six_seven",
     "disappointed_fan": "hands_on_hips",
@@ -78,7 +92,7 @@ def classify_classic(
     baseline: PersonalBaseline | None = None,
     face_expressions_enabled: bool = True,
 ) -> tuple[str | None, float, str, list[tuple[str, float, str]]]:
-    """V3 Strict Priority-Ordered Classic 21-Meme Classifier."""
+    """V3 Strict Priority-Ordered Classic 27-Meme Classifier."""
     from meme_filter.detector import (
         LM_INNER_LIP_LEFT,
         LM_INNER_LIP_RIGHT,
@@ -162,8 +176,18 @@ def classify_classic(
     # =========================================================================
     # TIER 3: TWO-HAND & FULL-BODY POSES
     # =========================================================================
+    # Check crossed wrists up front so high Wakanda Forever near chin/face
+    # is never hijacked by Shocked Black Guy or Absolute Cinema.
+    pose_wrists_crossed = False
+    if pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:
+        ls_c, rs_c = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
+        lw_c, rw_c = pose.landmarks[POSE_LEFT_WRIST], pose.landmarks[POSE_RIGHT_WRIST]
+        if all(p[2] > 0.55 for p in (ls_c, rs_c, lw_c, rw_c)):
+            sw_c = max(abs(ls_c[0] - rs_c[0]), 0.10)
+            pose_wrists_crossed = (lw_c[0] - rw_c[0]) * (ls_c[0] - rs_c[0]) < -0.04 * sw_c
+
     hands_near_head = False
-    if face is not None:
+    if face is not None and not pose_wrists_crossed:
         if len(hands) >= 2:
             near_cnt = sum(
                 1
@@ -205,49 +229,197 @@ def classify_classic(
         extra = tr(" + mouth open ({:.2f})", jaw_open) if jaw_open >= 0.25 else ""
         add("shocked_black_guy", conf, tr("Hands on both sides of head{}", extra))
 
-    cinema_hit = False
-    if len(hands) >= 2:
-        h0, h1 = hands[0], hands[1]
-        sep_x = abs(h0.palm_center[0] - h1.palm_center[0])
-        ref_y = face.chin[1] + (face.height * 0.10) if face else 0.52
-        min_sep = (face.width * 1.60) if face else 0.32
-        both_high = h0.palm_center[1] <= ref_y and h1.palm_center[1] <= ref_y
-        both_open = h0.is_open_palm and h1.is_open_palm
-        not_hugging_head = (
-            face is None
-            or (
-                _dist2d(h0.palm_center, face.center) > face.width * 0.78
-                and _dist2d(h1.palm_center, face.center) > face.width * 0.78
-            )
-        )
-        if both_high and both_open and sep_x > min_sep and not_hugging_head:
-            cinema_hit = True
-            conf = min(0.98, 0.86 + min(sep_x, 0.6) * 0.18)
-            add("absolute_cinema", conf, tr("Both hands raised and spread apart (sep={:.2f})", sep_x))
-
-    if not cinema_hit and pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:
+    # Wakanda Forever: check BEFORE Absolute Cinema so high crossed arms near chest/face
+    # never misfire as Absolute Cinema or fall through to Success Kid (single-hand fist).
+    wakanda_hit = False
+    if pose_wrists_crossed and pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:
         ls, rs = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
+        le, re = pose.landmarks[POSE_LEFT_ELBOW], pose.landmarks[POSE_RIGHT_ELBOW]
         lw, rw = pose.landmarks[POSE_LEFT_WRIST], pose.landmarks[POSE_RIGHT_WRIST]
-        if all(p[2] > 0.60 for p in (ls, rs, lw, rw)):
-            shoulder_w = max(abs(ls[0] - rs[0]), 0.12)
-            wrist_sep = abs(lw[0] - rw[0])
-            wrists_high = lw[1] < ls[1] + 0.02 and rw[1] < rs[1] + 0.02
-            if wrists_high and wrist_sep > shoulder_w * 1.50 and not hands_near_head:
-                add("absolute_cinema", 0.84, tr("Both hands at shoulder height (Pose Full)"))
+        sw = max(abs(ls[0] - rs[0]), 0.10)
+        sh_y = (ls[1] + rs[1]) * 0.5
+        top_y_lim = min(sh_y - sw * 0.55, face.forehead[1]) if face is not None else (sh_y - sw * 0.55)
+        wrists_x_band = (
+            top_y_lim <= lw[1] <= sh_y + sw * 1.15
+            and top_y_lim <= rw[1] <= sh_y + sw * 1.15
+        )
+        # Elbows are often cropped off the bottom of a close chest-up webcam frame;
+        # enforce elbow posture whenever visible, otherwise allow shoulder+wrist crossing directly.
+        elbows_visible = (le[2] > 0.55 and re[2] > 0.55)
+        elbows_ok = (
+            (le[1] > ls[1] + 0.04 and re[1] > rs[1] + 0.04 and lw[1] <= le[1] + 0.10 and rw[1] <= re[1] + 0.10)
+            if elbows_visible
+            else True
+        )
+        wrists_near_torso = (
+            min(ls[0], rs[0]) - sw * 0.30 <= lw[0] <= max(ls[0], rs[0]) + sw * 0.30
+            and min(ls[0], rs[0]) - sw * 0.30 <= rw[0] <= max(ls[0], rs[0]) + sw * 0.30
+        )
+        if wrists_x_band and elbows_ok and wrists_near_torso:
+            wakanda_hit = True
+            add("wakanda_forever", 0.92, tr("Arms crossed in an X over chest (Pose Full)"))
 
-    if len(hands) >= 2:
+    if not wakanda_hit and len(hands) >= 2:
+        h0, h1 = hands[0], hands[1]
+        palm_d = _dist2d(h0.palm_center, h1.palm_center)
+        avg_palm = (h0.palm_size + h1.palm_size) * 0.5
+        below_forehead_x = face is None or (h0.palm_center[1] > face.forehead[1] and h1.palm_center[1] > face.forehead[1])
+        p_xsign = max(
+            hagrid_group_score(h0.ml_gesture_scores, HAGRID_XSIGN_CLASSES),
+            hagrid_group_score(h1.ml_gesture_scores, HAGRID_XSIGN_CLASSES),
+        )
+        p_heart_pair = max(
+            hagrid_group_score(h0.ml_gesture_scores, HAGRID_HAND_HEART_CLASSES),
+            hagrid_group_score(h1.ml_gesture_scores, HAGRID_HAND_HEART_CLASSES),
+        )
+        if below_forehead_x and palm_d < avg_palm * 1.85 and p_xsign >= 0.52 and p_xsign > p_heart_pair:
+            wakanda_hit = True
+            add("wakanda_forever", max(0.92, p_xsign), tr("Hands crossed in an X (HaGRIDv2 xsign {:.0%})", p_xsign))
+        elif (
+            below_forehead_x
+            and h0.is_closed_fist
+            and h1.is_closed_fist
+            and pose_wrists_crossed
+            and p_heart_pair < 0.45
+        ):
+            # Two closed fists with crossed wrists over chest/chin -> Wakanda Forever, never Success Kid
+            wakanda_hit = True
+            add("wakanda_forever", 0.91, tr("Arms crossed in an X over chest (Pose Full)"))
+
+    if not wakanda_hit:
+        cinema_match = detect_absolute_cinema(signals, hands_near_head=hands_near_head)
+        if cinema_match is not None:
+            add("absolute_cinema", cinema_match[0], cinema_match[1])
+
+    # Close two-hand poses in front of chest: Shaq Timeout (T), Gareth Bale Heart (🫶), Trade Offer (🙏)
+    if len(hands) >= 2 and not wakanda_hit:
         h0, h1 = hands[0], hands[1]
         palm_d = _dist2d(h0.palm_center, h1.palm_center)
         tip_d = _dist2d(h0.middle_tip, h1.middle_tip)
+        idx_tip_d = _dist2d(h0.index_tip, h1.index_tip)
+        thumb_tip_d = _dist2d(h0.thumb_tip, h1.thumb_tip)
+        wrist_d = _dist2d(h0.wrist, h1.wrist)
         avg_palm = (h0.palm_size + h1.palm_size) * 0.5
         below_nose = face is None or (h0.palm_center[1] > face.nose[1] and h1.palm_center[1] > face.nose[1])
-        if below_nose and (palm_d < avg_palm * 1.35 or tip_d < avg_palm * 0.88):
-            p_holy = max(
-                hagrid_group_score(h0.ml_gesture_scores, HAGRID_HOLY_CLASSES),
-                hagrid_group_score(h1.ml_gesture_scores, HAGRID_HOLY_CLASSES),
-            )
+        below_forehead = face is None or (h0.palm_center[1] > face.forehead[1] and h1.palm_center[1] > face.forehead[1])
+
+        p_timeout = max(
+            hagrid_group_score(h0.ml_gesture_scores, HAGRID_TIMEOUT_CLASSES),
+            hagrid_group_score(h1.ml_gesture_scores, HAGRID_TIMEOUT_CLASSES),
+        )
+        p_heart0 = hagrid_group_score(h0.ml_gesture_scores, HAGRID_HAND_HEART_CLASSES)
+        p_heart1 = hagrid_group_score(h1.ml_gesture_scores, HAGRID_HAND_HEART_CLASSES)
+        p_heart = max(p_heart0, p_heart1)
+        p_holy = max(
+            hagrid_group_score(h0.ml_gesture_scores, HAGRID_HOLY_CLASSES),
+            hagrid_group_score(h1.ml_gesture_scores, HAGRID_HOLY_CLASSES),
+        )
+
+        # Shaq Timeout: one horizontal top hand resting over one vertical bottom hand (T-shape)
+        ar = max(float(signals.aspect_ratio or 1.0), 0.25)
+
+        def _axis_vec(h) -> tuple[float, float]:
+            return (h.middle_tip[0] - h.wrist[0]) * ar, (h.middle_tip[1] - h.wrist[1])
+
+        v0x, v0y = _axis_vec(h0)
+        v1x, v1y = _axis_vec(h1)
+        n0, n1 = math.hypot(v0x, v0y), math.hypot(v1x, v1y)
+        abs_cos = abs(v0x * v1x + v0y * v1y) / max(n0 * n1, 1e-6) if (n0 > 1e-4 and n1 > 1e-4) else 1.0
+        # Prayer / Trade Offer palms are parallel (angle < 40 deg, |cos| > 0.77);
+        # T timeout hands are roughly perpendicular (angle >= 48 deg, |cos| <= 0.67).
+        t_orthogonal = abs_cos <= 0.67
+
+        dx0, dy0 = abs(v0x), abs(v0y)
+        dx1, dy1 = abs(v1x), abs(v1y)
+        one_horiz_one_vert = (dx0 > dy0 and dy1 > dx1) or (dx1 > dy1 and dy0 > dx0)
+        palm_y_diff = abs(h0.palm_center[1] - h1.palm_center[1])
+        t_layout_ok = one_horiz_one_vert or (palm_y_diff >= avg_palm * 0.25)
+
+        t_geom = False
+        for top_h, top_dx, top_dy, bot_h, bot_dx, bot_dy in (
+            (h0, dx0, dy0, h1, dx1, dy1),
+            (h1, dx1, dy1, h0, dx0, dy0),
+        ):
+            top_horiz = top_dx > max(top_dy * 1.30, top_h.palm_size * 0.85)
+            bot_vert = bot_dy > max(bot_dx * 1.30, bot_h.palm_size * 0.85)
+            bot_below_top = bot_h.palm_center[1] > top_h.palm_center[1] + avg_palm * 0.25
+            tip_touches_top = _dist2d(bot_h.middle_tip, top_h.palm_center) < avg_palm * 1.15
+            if top_horiz and bot_vert and bot_below_top and tip_touches_top and top_h.is_open_palm and bot_h.is_open_palm:
+                t_geom = True
+                break
+
+        close_for_t = (
+            palm_d < avg_palm * 2.15
+            or min(_dist2d(h0.middle_tip, h1.palm_center), _dist2d(h1.middle_tip, h0.palm_center)) < avg_palm * 1.35
+        )
+        timeout_hit = below_forehead and close_for_t and t_orthogonal and (
+            (p_timeout >= 0.52 and p_timeout >= p_holy and t_layout_ok) or (t_geom and p_holy < 0.55)
+        )
+        if timeout_hit:
+            tag = f" (HaGRIDv2 timeout {p_timeout:.0%})" if p_timeout >= 0.45 else ""
+            add("shaq_timeout", max(0.93, p_timeout), tr("Hands forming a T timeout sign{}", tag))
+
+        # Gareth Bale Heart: both hands curving together into a heart (🫶)
+        # Unlike Trade Offer (flat palms pressed wrist-to-wrist), a two-hand heart has wrists
+        # separated wider than the touching fingertips and curved (non-flat) fingers.
+        close_for_heart = palm_d < avg_palm * 2.35 or idx_tip_d < avg_palm * 1.15 or thumb_tip_d < avg_palm * 1.15
+        wrists_apart_for_heart = (wrist_d >= avg_palm * 1.05) and (wrist_d > min(idx_tip_d, thumb_tip_d) * 1.15)
+        not_flat_prayer = not (h0.is_open_palm and h1.is_open_palm and tip_d < avg_palm * 0.95)
+        heart_geom = (
+            idx_tip_d < avg_palm * 0.72
+            and thumb_tip_d < avg_palm * 0.72
+            and wrists_apart_for_heart
+            and not (h0.is_open_palm and h1.is_open_palm)
+        )
+        heart_ml = (
+            (p_heart >= 0.45 or (p_heart0 + p_heart1) * 0.5 >= 0.30)
+            and p_heart >= p_holy
+            and p_heart >= p_timeout
+            and wrists_apart_for_heart
+            and not_flat_prayer
+        )
+        heart_hit = (not timeout_hit) and below_forehead and close_for_heart and (heart_ml or (heart_geom and p_holy < 0.50))
+        if heart_hit:
+            tag = f" (HaGRIDv2 hand_heart {p_heart:.0%})" if p_heart >= 0.45 else ""
+            add("gareth_bale_heart", max(0.92, p_heart), tr("Both hands forming a heart{}", tag))
+
+        # Trade Offer: flat palms pressed together in front of chest
+        if (not timeout_hit) and (not heart_hit) and below_nose and (palm_d < avg_palm * 1.35 or tip_d < avg_palm * 0.88):
             tag = f" (HaGRIDv2 holy {p_holy:.0%})" if p_holy >= 0.45 else ""
             add("trade_offer", max(0.90, p_holy), tr("Palms together in front of chest{}", tag))
+
+    # Overlapping-hand fallback for Gareth Bale Heart when MediaPipe tracks 1 of 2 touching hands
+    if not candidates and not wakanda_hit and not pose_wrists_crossed and len(hands) == 1:
+        h = hands[0]
+        p_heart = hagrid_group_score(h.ml_gesture_scores, HAGRID_HAND_HEART_CLASSES)
+        p_fist = hagrid_group_score(h.ml_gesture_scores, HAGRID_FIST_CLASSES)
+        p_holy_single = hagrid_group_score(h.ml_gesture_scores, HAGRID_HOLY_CLASSES)
+        both_wrists_heart_arch = False
+        if pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:
+            ls, rs = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
+            lw, rw = pose.landmarks[POSE_LEFT_WRIST], pose.landmarks[POSE_RIGHT_WRIST]
+            if all(p[2] > 0.55 for p in (ls, rs, lw, rw)):
+                sw = max(abs(ls[0] - rs[0]), 0.10)
+                sh_y = (ls[1] + rs[1]) * 0.5
+                pose_wrist_d = _dist2d((lw[0], lw[1]), (rw[0], rw[1]))
+                both_wrists_heart_arch = (
+                    sw * 0.22 <= pose_wrist_d <= sw * 1.05
+                    and sh_y - sw * 0.20 <= lw[1] <= sh_y + sw * 1.15
+                    and sh_y - sw * 0.20 <= rw[1] <= sh_y + sw * 1.15
+                )
+        if (
+            p_heart >= 0.62
+            and p_heart > p_fist
+            and p_heart > p_holy_single
+            and both_wrists_heart_arch
+            and not h.is_open_palm
+            and not h.is_ok_pinch
+        ):
+            add(
+                "gareth_bale_heart",
+                max(0.91, p_heart),
+                tr("Both hands forming a heart{}", f" (HaGRIDv2 hand_heart {p_heart:.0%})"),
+            )
 
     if len(hands) >= 2 and signals.six_seven_score < 0.35:
         h0, h1 = hands[0], hands[1]
@@ -371,20 +543,45 @@ def classify_classic(
             ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_THUMBS_UP_CLASSES)
             tag = f"HaGRIDv2 like {ml_s:.0%}" if ml_s >= 0.45 else "like"
             add("thumbs_up_cat", max(0.92, ml_s), tr("Thumbs up ({})", tag))
+        if h.is_thumbs_down:
+            ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_THUMBS_DOWN_CLASSES)
+            tag = f"HaGRIDv2 dislike {ml_s:.0%}" if ml_s >= 0.45 else "dislike"
+            add("thumbs_down_cat", max(0.92, ml_s), tr("Thumbs down ({})", tag))
         if h.is_closed_fist and h.palm_center[1] < 0.82:
             ml_s = hagrid_group_score(h.ml_gesture_scores, HAGRID_FIST_CLASSES)
             tag = f"HaGRIDv2 fist {ml_s:.0%}" if ml_s >= 0.45 else "fist"
             add("success_kid", max(0.87, ml_s), tr("Closed fist ({})", tag))
         if h.is_index_only:
-            away_from_face = (
-                face is None
-                or d_fw(h.index_tip, face.center) > 0.78
-                or not hand_at_face_plane(h, max_palm_ratio=0.74, max_forward_m=0.24)
-            )
+            at_face_depth = hand_at_face_plane(h, max_palm_ratio=0.74, max_forward_m=0.24)
+            far_from_face_2d = face is None or d_fw(h.index_tip, face.center) > 0.78
+            away_from_face = far_from_face_2d or not at_face_depth
             if away_from_face:
-                p_pt = hagrid_group_score(h.ml_gesture_scores, HAGRID_POINT_CLASSES)
-                tag = f" (HaGRIDv2 {p_pt:.0%})" if p_pt >= 0.45 else ""
-                add("leo_pointing", max(0.87, p_pt), tr("Pointing forward{}", tag))
+                p_one = hagrid_group_score(h.ml_gesture_scores, HAGRID_ONE_UP_CLASSES)
+                p_point_raw = h.ml_gesture_scores.get("point", 0.0)
+                pointing_skyward = (
+                    (far_from_face_2d and h.index_pointing_up and h.index_angle_deg <= 32.0 and p_point_raw < 0.55)
+                    or (p_one >= 0.62 and h.index_angle_deg <= 40.0 and p_point_raw < 0.45)
+                )
+                if pointing_skyward:
+                    tag = f" (HaGRIDv2 one {p_one:.0%})" if p_one >= 0.45 else ""
+                    add("erm_actually", max(0.89, p_one), tr("Index finger raised straight up{}", tag))
+                else:
+                    p_pt = hagrid_group_score(h.ml_gesture_scores, HAGRID_POINT_CLASSES)
+                    tag = f" (HaGRIDv2 {p_pt:.0%})" if p_pt >= 0.45 else ""
+                    add("leo_pointing", max(0.87, p_pt), tr("Pointing forward{}", tag))
+
+    # Single open palm held upright facing camera -> I'm Gonna Stop You Right There
+    # Strict single-hand guard + sub-0.85 confidence so MemeSmoother requires a slightly longer steady hold
+    if not candidates and len(hands) == 1:
+        h = hands[0]
+        p_stop = hagrid_group_score(h.ml_gesture_scores, HAGRID_STOP_PALM_CLASSES)
+        all_four_ext = h.index_extended and h.middle_extended and h.ring_extended and h.pinky_extended
+        upright_palm = (h.middle_tip[1] < h.wrist[1] - h.palm_size * 1.10) and (h.index_angle_deg <= 38.0)
+        away_from_head = face is None or d_fw(h.palm_center, face.center) > 0.65
+        if h.is_open_palm and all_four_ext and upright_palm and away_from_head and h.palm_center[1] < 0.80:
+            if p_stop >= 0.58 or (p_stop == 0.0 and h.ml_gesture == "None"):
+                tag = f" (HaGRIDv2 stop {p_stop:.0%})" if p_stop >= 0.45 else ""
+                add("stop_you_right_there", 0.84, tr("Single open palm held up to stop{}", tag))
 
     if candidates:
         candidates.sort(key=lambda x: x[1], reverse=True)
@@ -526,33 +723,42 @@ def classify_classic(
             conf = min(0.94, 0.78 + max(max(gaze_l_d, gaze_r_d), iris_delta) * 0.25)
             add("monkey_puppet", conf, tr("Looking far {} (iris={:.2f})", side, iris_delta))
 
-        chill_lips_closed = jaw_open < 0.08 and ((not has_au) or (au25_i < 0.60 and au26_i < 0.50))
+        emo_ang = fx.emotions.get("Anger", 0.0) if has_emo else 0.0
+        emo_disg = fx.emotions.get("Disgust", 0.0) if has_emo else 0.0
+        chill_lips_closed = jaw_open < 0.11 and ((not has_au) or (au25_i < 0.85 and au26_i < 0.65))
         chill_emo_ok = (
             (not has_emo)
             or (
-                (emo_hap + emo_cont) >= 0.42
-                and valence >= 0.10
-                and arousal <= 0.48
-                and emo_neu < 0.55
+                (emo_ang + emo_disg) < 0.35
+                and arousal <= 0.54
+                and (
+                    ((emo_hap + emo_cont) >= 0.22 and valence >= 0.02 and emo_neu < 0.80)
+                    or (smile_delta >= 0.22 and emo_neu < 0.85 and valence >= -0.02)
+                )
             )
         )
         chill_au_ok = (
             (not has_au)
             or (
-                (au12_p >= max(0.45, base.au12_pre + 0.25) or au14_p >= 0.45 or au12_i >= 0.60)
-                and au4_i < 0.90
+                (
+                    au12_p >= max(0.32, base.au12_pre + 0.16)
+                    or au14_p >= 0.35
+                    or au12_i >= 0.42
+                    or smile_delta >= 0.24
+                )
+                and au4_i < 0.95
             )
         )
         if (
             chill_lips_closed
-            and 0.15 <= smile_delta <= 0.68
-            and blink_l < 0.40
-            and blink_r < 0.40
+            and 0.13 <= smile_delta <= 0.68
+            and blink_l < 0.42
+            and blink_r < 0.42
             and brow_asym < 0.22
             and chill_emo_ok
             and chill_au_ok
         ):
-            conf = min(0.92, 0.75 + min(smile_delta, 0.4) * 0.22 + (0.06 if au12_p >= 0.55 else 0.0))
+            conf = min(0.93, 0.78 + min(smile_delta, 0.4) * 0.25 + (0.05 if (au12_p >= 0.40 or au14_p >= 0.40) else 0.0))
             tag = f"V={valence:+.2f} AU12={au12_p:.2f}" if (has_emo and has_au) else f"smirk={smile_delta:.2f}"
             add("chill_guy", conf, tr("Relaxed closed-mouth smile ({})", tag))
 

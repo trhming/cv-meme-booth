@@ -2,7 +2,7 @@
 
 **English** · [Tiếng Việt](README.vi.md)
 
-Meme Booth matches your gestures, poses and facial expressions to memes in real time. Use a webcam or a phone camera and switch between **Classic** (21 memes) and **Thinking Monkey** (17 variations and a default Staring Monkey) while the camera is running. The app processes frames locally on the CPU. Actual FPS depends on the camera, resolution and hardware.
+Meme Booth matches your gestures, poses and facial expressions to memes in real time. Use a webcam or a phone camera and switch between **Classic** (27 memes) and **Thinking Monkey** (17 variations and a default Staring Monkey) while the camera is running. The app processes frames locally on the CPU. Actual FPS depends on the camera, resolution and hardware.
 
 ![Web Studio in split view with automatic detection](docs/screenshots/web-booth.png)
 
@@ -29,7 +29,7 @@ Select an image to see it at full size. Camera names and FPS readings are exampl
 
 Pick a pack in Web Booth or press **K** on the OpenCV desktop. Each pack has its own calibration and training data in `profiles/<pack>_profile.json`.
 
-- **Classic** (`classic`) includes 15 gestures, poses and object interactions — Absolute Cinema, Shocked Black Guy, Trade Offer, Khaby Lame, 6-7 Kid, Disappointed Cricket Fan, Thinking Monkey, Shushing, Roll Safe, Thumbs Up Cat, Peace Out, Success Kid, Leo Pointing, One Does Not Simply and Hide the Pain Harold. The six expression memes are The Rock Eyebrow, Monkey Puppet, Surprised Pikachu, IShowSpeed Trying Not to Laugh, Megamind and Chill Guy.
+- **Classic** (`classic`) includes 21 gestures, poses and object interactions — Absolute Cinema, Shocked Black Guy, Trade Offer, Shaq Timeout, Gareth Bale Heart, Wakanda Forever, Khaby Lame, 6-7 Kid, Disappointed Cricket Fan, Thinking Monkey, Shushing, Roll Safe, Thumbs Up Cat, Thumbs Down Cat, Peace Out, Success Kid, Leo Pointing, Erm Actually, I'm Gonna Stop You Right There, One Does Not Simply and Hide the Pain Harold. The six expression memes are The Rock Eyebrow, Monkey Puppet, Surprised Pikachu, IShowSpeed Trying Not to Laugh, Megamind and Chill Guy.
 - **Thinking Monkey** (`thinking_monkey`) features the Barbary macaque from Gibraltar. Hold up a cup or a phone, or try Absolute Cinema, Shy/Polite, Thinking, Shushing, Idea, Thumbs Up, Peace Out or Middle Finger. The seven expressions are Angry (also triggered by crossed arms), Shocked, Winking, Demonic, Tongue Out, Side-Eye and Trying Not to Laugh. Staring Monkey appears when no pose is active.
 - **First use** — Sit naturally with your hands down and select **Calibrate 2s** or press **B** on the desktop. The booth highlights the calibration control until you have a baseline.
 

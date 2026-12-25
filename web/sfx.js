@@ -5,6 +5,9 @@
     the_rock_eyebrow: "boom",
     megamind_no_bitches: "boom",
     absolute_cinema: "boom",
+    wakanda_forever: "boom",
+    shaq_timeout: "boom",
+    stop_you_right_there: "boom",
     monkey_absolute_cinema: "boom",
     monkey_demonic: "boom",
     monkey_angry: "boom",
@@ -20,6 +23,8 @@
     // Bright idea / approval ding
     roll_safe: "ding",
     thinking_monkey: "ding",
+    erm_actually: "ding",
+    gareth_bale_heart: "ding",
     monkey_thinking: "ding",
     monkey_idea: "ding",
     thumbs_up_cat: "ding",
@@ -32,6 +37,7 @@
 
     // Comedic downward glide
     disappointed_fan: "bruh",
+    thumbs_down_cat: "bruh",
     hide_the_pain_harold: "bruh",
     monkey_holding_cup: "bruh",
     speed_trying_not_to_laugh: "bruh",
