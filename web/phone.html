@@ -334,6 +334,13 @@
         memeBanner.classList.remove("show");
       }
 
+      function fitStreamSize(vw, vh, targetW, targetH) {
+        // Match the preset's long edge to the camera's, even after a rotation.
+        if ((vh > vw) !== (targetH > targetW)) [targetW, targetH] = [targetH, targetW];
+        const scale = Math.min(1, targetW / vw, targetH / vh);
+        return [Math.max(1, Math.round(vw * scale)), Math.max(1, Math.round(vh * scale))];
+      }
+
       async function startStream() {
         showErr("");
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -372,16 +379,16 @@
           fpsWindowStart = performance.now();
           led.classList.add("live");
           btnToggle.className = "btn btn-stop";
-          streamSize = [video.videoWidth || w, video.videoHeight || h];
+          streamSize = fitStreamSize(video.videoWidth || w, video.videoHeight || h, w, h);
           acquireWakeLock();
           renderLabels();
-          pumpLoop(myRun);
+          pumpLoop(myRun, w, h);
         } catch (e) {
           showErr("Could not open phone camera: {}", e?.message || e);
         }
       }
 
-      async function pumpLoop(myRun) {
+      async function pumpLoop(myRun, targetW, targetH) {
         const streamId = String(Date.now());
         const targetIntervalMs = 33; // ~30 FPS pacing
         const maxInFlight = 2; // overlap canvas.toBlob() with Wi-Fi upload for 30 FPS
@@ -389,6 +396,8 @@
         let frameSeq = 0;
         let inFlight = 0;
         let slotWaiter = null;
+        let sourceW = 0;
+        let sourceH = 0;
 
         const notifySlot = () => {
           if (slotWaiter) {
@@ -457,15 +466,14 @@
           const vw = video.videoWidth;
           const vh = video.videoHeight;
           if (vw > 0 && vh > 0) {
-            const [tw, th] = resSel.value.split("x").map(Number);
-            const scale = Math.min(1, tw / vw, th / vh);
-            const cw = Math.max(160, Math.round(vw * scale));
-            const ch = Math.max(120, Math.round(vh * scale));
-            if (canvas.width !== cw || canvas.height !== ch) {
-              canvas.width = cw;
-              canvas.height = ch;
+            if (vw !== sourceW || vh !== sourceH) {
+              sourceW = vw;
+              sourceH = vh;
+              streamSize = fitStreamSize(vw, vh, targetW, targetH);
+              [canvas.width, canvas.height] = streamSize;
+              renderLabels();
             }
-            ctx.drawImage(video, 0, 0, cw, ch);
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
             const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.72));
             if (blob && running && myRun === runToken) {
               frameSeq += 1;
