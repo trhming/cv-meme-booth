@@ -6,7 +6,7 @@
 
 - Check `git status --short --branch` before editing. Preserve the user's changes, including untracked files. Only commit, merge, or push when the user requests that action.
 - Get the user's permission before opening a live camera or using personal photos for testing. Prefer synthetic signals, bundled fixtures, and temporary profiles.
-- Keep comments, docstrings, CLI help, terminal output, and logs in English. When a feature or its usage changes, update both `README.md` (Vietnamese) and `README.en.md` (English).
+- Keep comments, docstrings, CLI help, terminal output, and logs in English. When a feature or its usage changes, update both `README.md` (English, default) and `README.vi.md` (Vietnamese).
 
 ### Public Documentation and Screenshots
 

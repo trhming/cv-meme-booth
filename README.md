@@ -1,144 +1,156 @@
-# Meme Booth — Real-Time Computer Vision Automatic Meme Filter (Multi-Pack)
+# Meme Booth — Real-time computer vision meme filter
 
-**Tiếng Việt** · [English](README.en.md)
+**English** · [Tiếng Việt](README.vi.md)
 
-Meme Booth nhận diện cử chỉ, tư thế và biểu cảm qua webcam hoặc camera điện thoại. Bạn có thể đổi giữa **Bộ Cổ Điển** (21 meme) và **Thinking Monkey** (17 biến thể và Staring Monkey khi chờ) ngay khi camera đang chạy. Ứng dụng xử lý trên CPU. FPS thực tế phụ thuộc vào camera, độ phân giải và cấu hình máy.
+Meme Booth matches your gestures, poses and facial expressions to memes in real time. Use a webcam or a phone camera and switch between **Classic** (21 memes) and **Thinking Monkey** (17 variations and a default Staring Monkey) while the camera is running. The app processes frames locally on the CPU. Actual FPS depends on the camera, resolution and hardware.
 
-![Web Booth nhận diện tư thế Absolute Cinema trong chế độ Chia đôi](docs/screenshots/web-booth.png)
+![Web Studio in split view with automatic detection](docs/screenshots/web-booth.png)
 
-## Ảnh demo
+## Screenshots
 
-Chọn ảnh để xem kích thước đầy đủ. Tên camera và chỉ số FPS trong ảnh chỉ để minh họa. Trên Desktop, nhấn **G** để mở bảng hướng dẫn và **K** để đổi bộ meme.
+Select an image to see it at full size. Camera names and FPS readings are examples. On the desktop, press **G** to open the guide and **K** to switch packs.
 
-| Bộ Cổ Điển · 21 meme | Thinking Monkey · 17 tư thế |
+| Classic · 21 memes | Thinking Monkey · 17 poses |
 | :---: | :---: |
-| [![Hướng dẫn 15 tư thế và 6 biểu cảm mặt của bộ Cổ Điển](docs/screenshots/pose-guide-21-vi.jpg)](docs/screenshots/pose-guide-21-vi.jpg) | [![Hướng dẫn tạo dáng, cầm ly, cầm điện thoại và biểu cảm của bộ Thinking Monkey](docs/screenshots/pose-guide-monkey-vi.jpg)](docs/screenshots/pose-guide-monkey-vi.jpg) |
-| **Chọn nguồn camera** | **Góc màn hình và khung xương Debug** |
-| [![Menu nguồn camera với camera tích hợp và webcam USB minh họa](docs/screenshots/camera-picker-vi.png)](docs/screenshots/camera-picker-vi.png) | [![Các điểm nhận diện tay, mặt và cơ thể khi giơ hai tay](docs/screenshots/pip-debug.jpg)](docs/screenshots/pip-debug.jpg) |
+| [![Classic guide with 15 poses and 6 facial expressions](docs/screenshots/pose-guide-21.jpg)](docs/screenshots/pose-guide-21.jpg) | [![Thinking Monkey guide with gestures, cup and phone poses, and facial expressions](docs/screenshots/pose-guide-monkey.jpg)](docs/screenshots/pose-guide-monkey.jpg) |
+| **Camera picker** | **Picture-in-picture with debug overlays** |
+| [![Camera picker showing sample built-in and USB webcams](docs/screenshots/camera-picker.png)](docs/screenshots/camera-picker.png) | [![Hand, face and body landmarks for the hands-up pose](docs/screenshots/pip-debug.jpg)](docs/screenshots/pip-debug.jpg) |
 
-### Thử meme động trong bộ Cổ Điển
+### Try animated memes in Classic
 
 | Peace Out | 6-7 Kid |
 | :---: | :---: |
 | ![Peace Out](packs/classic/assets/peace_out.gif) | ![6-7 Kid](packs/classic/assets/six_seven_kid.gif) |
-| Giơ ngón trỏ và ngón giữa thành chữ V. | Ngửa hai lòng bàn tay rồi nhấc lên hạ xuống luân phiên. |
+| Make a V with your index and middle fingers. | Hold both palms up and alternate raising and lowering your hands. |
 
-## Tính năng nổi bật
+## Features
 
-- **Kiến trúc Multi-Pack đổi bộ nóng không cần tắt camera (`packs/` + menu chọn bộ trên Web / phím `K` trên Desktop):**
-  - **Bộ Cổ Điển (`classic` — 21 meme):** 15 tư thế tay/cơ thể/cầm ly (*Absolute Cinema*, *Shocked Black Guy*, *Trade Offer*, *Khaby Lame*, *6-7 Kid*, *Disappointed Cricket Fan*, *Thinking Monkey*, *Shushing*, *Roll Safe*, *Thumbs Up Cat*, *Peace Out*, *Success Kid*, *Leo Pointing*, *One Does Not Simply*, *Hide the Pain Harold*) + 6 biểu cảm mặt (*The Rock Eyebrow*, *Monkey Puppet*, *Surprised Pikachu*, *IShowSpeed Nhịn Cười*, *Megamind*, *Chill Guy*).
-  - **Bộ Thinking Monkey (`thinking_monkey` — 17 biến thể + 1 Staring Monkey mặc định):** cùng chú khỉ Barbary macaque trước cảng Gibraltar gồm **cầm Ly & cầm Điện Thoại** (YOLO11n 1 lượt), *Absolute Cinema*, *Shy/Polite*, *Thinking*, *Shushing*, *Idea*, *Thumbs Up*, *Peace Out*, *Middle Finger*, và 7 biểu cảm mặt (*Angry/khoanh tay*, *Shocked*, *Winking*, *Demonic*, *Freaky Tongue Out*, *Side-Eye*, *Trying Not to Laugh*).
-  - **Nhắc hiệu chuẩn lần đầu (First-Run Calibration Prompt):** Tự tô vàng nút `Hiệu chuẩn 2s` và hiện banner nhắc nhẹ ở đáy khung camera (cùng stamp `[B]` trên Desktop) khi chưa hiệu chuẩn, lưu profile riêng cho từng bộ trong `profiles/<pack>_profile.json`.
-- **Nhận diện trên CPU**
-  - 10 model gọn nhẹ chạy thuần ONNXRuntime / MediaPipe: `FaceLandmarker`, `HandLandmarker` (21 khớp 3D) + **`HaGRIDv2` 34-class Landmark ResMLP ONNX** (khoảng 338 KB, nhận diện 33 cử chỉ tay và `no_gesture`), `PoseLandmarker Full`, `YOLO11n`, `EmotiEffLib` (`enet_b0_8_va_mtl.onnx`), 3 nhánh `LibreFace AU` (`encoder` / `intensity` / `presence`), và **`face-lens` ONNX** (`face_lens_student.onnx`, chỉ chạy khi mở miệng để nhận diện cử chỉ lè lưỡi).
-  - `AsyncCVWorker` chạy nhận diện trên luồng riêng. Trên Linux, ứng dụng yêu cầu webcam chạy ở 30 FPS và điều chỉnh bộ đệm cùng chế độ phơi sáng nếu thiết bị hỗ trợ.
-  - **Personal Few-Shot Learning (512-dim AU Embedding):** dạy máy học đúng dáng tay hoặc biểu cảm của riêng bạn chỉ trong 2 giây + hiệu chuẩn trạng thái bình thường (`Hiệu chuẩn 2s`).
-- **Bộ chọn nguồn Camera & 3 chế độ dùng Camera Điện Thoại:**
-  - **Webcam cục bộ:** tự động lọc đúng thiết bị thật (loại bỏ node metadata V4L2), đổi nguồn nóng & đổi độ phân giải trực tiếp (`360p` → `1080p Full HD` + nhập `Rộng × Cao` tùy chỉnh).
-  - **Cách A — Dán URL IP/RTSP:** hỗ trợ trực tiếp luồng `http://...` / `rtsp://...` từ IP Webcam, DroidCam, OBS.
-  - **Cách B — Quét mã QR trên iPhone hoặc Android** để mở trang `/phone` qua HTTPS. Web Booth tạo mã QR theo địa chỉ mạng của máy tính. Bạn có thể đổi camera trước/sau và chọn độ phân giải ngay trên điện thoại.
-  - **Cách C — USB Android 12+ trên Linux** dùng `scrcpy` và `v4l2loopback`. Công cụ tự nhận diện bản phân phối Linux để chọn gói cài đặt phù hợp. Xem danh sách hệ thống hỗ trợ trong [script Android USB](scripts/android_usb_cam.sh).
-- **Xuất Camera Ảo (Virtual Camera cho Discord / Zoom / Google Meet / OBS):**
-  - Camera ảo phát video HD 16:9 trên luồng riêng với mục tiêu 30 FPS. Có ba bố cục **Góc màn hình**, **Toàn màn hình**, **Chia đôi** và tùy chọn hiển thị Debug.
-  - **Linux** dùng `v4l2loopback`. Mặc định, script Android USB dùng `/dev/video10` cho đầu vào và ứng dụng ưu tiên *Meme Booth Cam* hoặc `/dev/video11` cho đầu ra. Số thiết bị có thể khác trên máy của bạn.
-  - **Windows / macOS:** tự động cài `pyvirtualcam` khi setup — chỉ cần cài thêm OBS Studio (có sẵn OBS Virtual Camera) rồi chọn *OBS Virtual Camera* trong Discord / Zoom / Meet.
-  - Có sẵn tùy chọn **Lật ngang đầu ra (`--virtual-cam-flip`)** trong menu **Cam ảo** (mặc định tối ưu chuẩn chữ xuôi cho người xem bên kia cuộc gọi và đúng chiều gương tự nhiên cho webcam).
-- **Giao diện Zine Photo Booth đồng bộ Web & Desktop + Studio giải trí V4:**
-  - **Web Booth** mặc định mở tại `http://127.0.0.1:8765` trên máy đang chạy ứng dụng. Web Booth, cửa sổ App không viền (`--app`) và OpenCV Desktop (`--desktop`) đều hỗ trợ **Chia đôi**, **Góc màn hình (PiP)** và **Toàn màn hình**.
-  - **Chụp dải ảnh 4 tấm dọc (`Chụp 4 tấm` trên Web / phím `4` trên Desktop):** chuỗi đếm ngược `5s` × 4 lần tạo dáng kèm hiệu ứng chớp màn trập, tự ghép thành dải ảnh dọc phong cách Indie Zine (`640×1920` lưu trong `snapshots/strip_*.png`) và mở ngay khung xem trước + nút **Tải ảnh PNG**.
-  - **Hỗ trợ Meme động (`.gif` / `.webp` / `.mp4` / `.webm`):** bộ giải mã `AnimatedMedia` phát mượt meme động đồng bộ trên cả Web Booth (`<img>` / `<video autoplay loop muted>`), cửa sổ Desktop OpenCV và Camera Ảo.
-  - **Bảng hiệu ứng âm thanh (Soundboard `SFX`):** tổng hợp âm thanh trực tiếp bằng Web Audio API không cần phụ thuộc ngoài (mặc định tắt để tránh giật mình khi gọi video, hỗ trợ gắn âm thanh tùy chỉnh tại `packs/<pack>/sfx/<meme_id>.(mp3|wav|ogg)`).
-  - **Chế độ 2 người cùng lúc (`2 người` trên Web / phím `2` trên Desktop / `--two-people`):** mặc định chỉ nhận diện một người. Khi bật, ứng dụng dùng `num_faces=2`, `num_hands=4`, `num_poses=2`, tách độc lập Người 1 (trái) & Người 2 (phải) và hiển thị đồng thời 2 thẻ meme trên Web Booth, Desktop và Camera Ảo (góc trên trái + trên phải).
+### Switch meme packs
 
-## Khởi chạy nhanh (Windows / Linux / macOS)
+Pick a pack in Web Booth or press **K** on the OpenCV desktop. Each pack has its own calibration and training data in `profiles/<pack>_profile.json`.
 
-Toàn bộ ảnh của các bộ meme đã được đóng gói sẵn trong `packs/`. Các script khởi chạy sẽ **tự động cài đặt môi trường Python 3.12 (`.venv`), thư viện và các model AI** ở lần chạy đầu tiên rồi tự mở Web Booth trên trình duyệt:
+- **Classic** (`classic`) includes 15 gestures, poses and object interactions — Absolute Cinema, Shocked Black Guy, Trade Offer, Khaby Lame, 6-7 Kid, Disappointed Cricket Fan, Thinking Monkey, Shushing, Roll Safe, Thumbs Up Cat, Peace Out, Success Kid, Leo Pointing, One Does Not Simply and Hide the Pain Harold. The six expression memes are The Rock Eyebrow, Monkey Puppet, Surprised Pikachu, IShowSpeed Trying Not to Laugh, Megamind and Chill Guy.
+- **Thinking Monkey** (`thinking_monkey`) features the Barbary macaque from Gibraltar. Hold up a cup or a phone, or try Absolute Cinema, Shy/Polite, Thinking, Shushing, Idea, Thumbs Up, Peace Out or Middle Finger. The seven expressions are Angry (also triggered by crossed arms), Shocked, Winking, Demonic, Tongue Out, Side-Eye and Trying Not to Laugh. Staring Monkey appears when no pose is active.
+- **First use** — Sit naturally with your hands down and select **Calibrate 2s** or press **B** on the desktop. The booth highlights the calibration control until you have a baseline.
 
-- **Windows:** double-click `run.bat` (hoặc chạy `run.bat` trong Terminal)
-- **macOS:** double-click `run.command` hoặc chạy `./run.sh`
-- **Linux:** chạy `./run.sh` (hoặc `python3 run.py`)
+### Detection and personal training
 
-### Tự chụp khi giữ dáng
+- MediaPipe tracks faces, hands (21 3D landmarks per hand) and body poses with Face Landmarker, Hand Landmarker and Pose Landmarker Full. The bundled HaGRIDv2 ResMLP ONNX model (about 338 KB) scores 33 hand gestures plus `no_gesture`.
+- YOLO11n detects cups and phones in one pass. EmotiEffLib (`enet_b0_8_va_mtl.onnx`) and three LibreFace action unit models (encoder, intensity and presence) analyze facial expressions. The face-lens model (`face_lens_student.onnx`) runs in the background when the mouth opens to detect a protruding tongue.
+- The ten models use MediaPipe and ONNX Runtime. Camera capture, `AsyncCVWorker`, background object and expression detection, and the event-driven `/cam.mjpg` stream keep the interface responsive. On Linux, the app requests 30 FPS and adjusts V4L2 buffering and dynamic exposure where supported.
+- Select **Teach 2s** on a card to record your own gesture or expression. The personal classifier uses few-shot learning with a 512-dimensional facial action unit embedding.
 
-Trên Web Booth, bấm mũi tên **▾** cạnh **Chụp ảnh** rồi bật **Tự chụp 3s**. Trên Desktop, nhấn **A**.
+### Cameras and layouts
 
-![Menu Chế độ chụp với Tự chụp 3s đang bật bên dưới Chụp 4 tấm](docs/screenshots/capture-vi.png)
+- Switch between local webcams while streaming. On Linux the picker filters out V4L2 metadata devices. Choose a resolution from 360p to 1080p or enter a custom width and height.
+- **Option A** — Paste an HTTP, HTTPS or RTSP stream URL from IP Webcam, DroidCam or OBS.
+- **Option B** — Scan the QR code on an iPhone or Android phone to open `/phone` over HTTPS. Web Booth generates the code using the computer's network address. Switch lenses and adjust resolution from the phone browser without installing an app.
+- **Option C** — Use Android 12+ as a USB webcam on Linux with scrcpy and v4l2loopback. The setup tool detects the Linux distribution and selects the appropriate packages. See the [Android USB script](scripts/android_usb_cam.sh) for supported distributions.
+- **Virtual Camera (Discord / Zoom / Google Meet / OBS)** — Broadcast a clean 16:9 HD feed (without app buttons or hotkey bars) in **Picture-in-picture**, **Full screen** or **Split** layout from a dedicated background thread targeting 30 FPS. Toggle from **Virtual cam** in the top bar or press **V** on the desktop.
+  - **Linux** uses `v4l2loopback`. By default, the Android USB script uses `/dev/video10` for input and the app prefers *Meme Booth Cam* or `/dev/video11` for output. Device numbers can vary by system.
+  - **Windows / macOS:** Automatically installs `pyvirtualcam` during setup — install OBS Studio (includes OBS Virtual Camera) and select *OBS Virtual Camera* in Discord, Zoom or Meet.
+  - Includes a **Flip output horizontally (`--virtual-cam-flip`)** option inside the **Virtual cam** popover (off by default so other call participants see readable meme text and your webcam mirrors naturally in self-preview).
+- Web Booth opens at [http://127.0.0.1:8765](http://127.0.0.1:8765) by default. The browser, frameless app window and OpenCV desktop support **Split**, **Picture-in-picture** and **Full screen** layouts.
 
-Khi máy nhận ra tư thế, giữ nguyên dáng đến hết đếm ngược. Ứng dụng lưu một ảnh vào `snapshots/`. Để chụp tiếp, hãy đổi dáng hoặc thả tay, chờ máy bỏ khóa rồi tạo lại dáng.
+### Photo Booth Studio features
 
-Tự chụp mặc định tắt và tạm dừng khi xem thử, hiệu chuẩn hoặc dạy mẫu. Bạn vẫn có thể chụp thủ công bằng **Chụp ảnh** hoặc phím **S**.
+- **4-cut vertical photo strip (`4-cut strip` in Web Booth / `4` on Desktop)** — Runs a 4-shot 5-second countdown with shutter flash, composites a crisp `640×1920` Indie Zine vertical strip into `snapshots/strip_*.png`, and opens a one-click PNG download preview.
+- **Animated memes (`.gif`, `.webp`, `.mp4`, `.webm`)** — Native `AnimatedMedia` decoding animates GIFs and looping videos cleanly across Web Booth, Desktop OpenCV, and Virtual Camera without breaking static-card caching.
+- **Soundboard (`SFX`)** — Zero-dependency Web Audio API synthesizer (off by default so video calls stay quiet) with per-meme sound profiles, countdown ticks, and optional custom audio overrides at `packs/<pack>/sfx/<meme_id>.(mp3|wav|ogg)`.
+- **2-person mode (`2 people` in Web Booth / `2` on Desktop / `--two-people`)** — The default is one person. When enabled, switches MediaPipe to 2 faces, 4 hands and 2 poses, assigns left/right people (`P1` / `P2`) independently, and renders simultaneous dual meme cards in Web Booth, Desktop, and Virtual Camera.
 
-### Đổi ngôn ngữ
+## Quick start
 
-Giao diện mặc định dùng tiếng Anh. Để mở bằng tiếng Việt, chạy `python3 run.py --lang vi` hoặc `run.bat --lang vi` trên Windows.
+Meme images are bundled in `packs/`. On first launch, the scripts set up a Python virtual environment in `.venv`, install dependencies, download missing models and verify the images. The launcher prefers Python 3.12 via uv.
 
-- **Web Booth và cửa sổ App** — Chọn **Tiếng Việt** hoặc **English** cạnh bộ chọn meme. Các tab đang kết nối với cùng một phiên sẽ đổi theo.
-- **Desktop OpenCV** — Nhấn **L** để chuyển qua lại giữa hai ngôn ngữ.
-- **Camera điện thoại** — Trang `/phone` mở theo ngôn ngữ hiện tại của máy tính. Dùng menu trên điện thoại để đổi riêng mà không làm gián đoạn luồng camera.
+- **Windows** — Double-click `run.bat` or run `run.bat` in Command Prompt.
+- **macOS** — Double-click `run.command` or run `./run.sh`.
+- **Linux** — Run `./run.sh` or `python3 run.py`.
 
-Đổi ngôn ngữ không làm mất dữ liệu hiệu chuẩn hay các mẫu đã dạy. Thông báo trong terminal luôn dùng tiếng Anh.
+### Hands-free photos
 
-### Điều chỉnh FPS nhận diện
+In Web Booth, click the **▾** arrow next to **Take photo** and turn on **Auto capture 3s**. On the desktop, press **A**.
 
-Trong **Web Booth** hoặc cửa sổ **App**, mở **Tùy chọn → FPS nhận diện** để chọn **15**, **24**, **30** hoặc **Không giới hạn** (mặc định). Trên **Desktop OpenCV**, nhấn **I** để chuyển lần lượt giữa các mức. Lựa chọn có hiệu lực ngay và được lưu cho lần mở sau.
+![Capture modes menu with Auto capture 3s enabled below the 4-cut strip option](docs/screenshots/capture-en.png)
 
-![Menu Tùy chọn với mức 24 FPS được chọn và chỉ số CAM, AI bên dưới](docs/screenshots/options-vi.png)
+Once the booth recognizes your pose, hold it through the countdown. The booth saves one photo in `snapshots/`. Switch poses or relax until the pose unlocks, then pose again for another photo.
 
-Thử **15 FPS** để giảm tải CPU. Nếu máy bỏ sót cử chỉ nhanh, hãy tăng lên **24** hoặc **30 FPS**. Giới hạn này chỉ áp dụng cho nhận diện. Trong **Tùy chọn** hoặc khi bật Debug, **CAM** cho biết FPS đầu vào và **AI** cho biết FPS nhận diện thực tế.
+Auto capture starts off and pauses during previews, calibration and training. You can still use **Take photo** or press **S** to capture manually.
 
-Để dùng mức khác cho một lần chạy, dùng `python3 run.py --cv-fps 15` hoặc `run.bat --cv-fps 15` trên Windows. Tham số `--cv-fps` được ưu tiên hơn mức đã lưu khi khởi động. Dùng `--cv-fps 0` để bỏ giới hạn cho phiên này.
+### Change the language
 
-### Các tùy chọn dòng lệnh
+The interface starts in English by default. Use `--lang vi` to start in Vietnamese. Terminal output is always in English.
 
-Thay từng mục `<...>`, kể cả hai dấu ngoặc, bằng giá trị trên máy bạn. Dùng số thứ tự webcam cho `<CAMERA_INDEX>` (mặc định là `0`), URL luồng video do ứng dụng camera cung cấp cho `<CAMERA_URL>` và đường dẫn thiết bị đầu ra Linux cho `<VCAM_DEVICE>`.
+- **Web Booth and app window** — Choose **English** or **Tiếng Việt** next to the meme pack selector. The change applies to all tabs connected to the same running booth.
+- **OpenCV desktop** — Press **L** to switch languages.
+- **Phone camera** — The `/phone` page opens in the booth's current language. Its own selector changes the phone interface independently while streaming.
+
+Switching languages preserves calibration and recorded samples.
+
+### Adjust detection FPS
+
+In **Web Booth** or the **App** window, open **Options → Detection FPS** and select **15**, **24**, **30**, or **Unlimited** (the default). On the **OpenCV desktop**, press **I** to cycle through the presets. Changes take effect immediately and are saved for the next launch.
+
+![Options menu with 24 FPS selected and live CAM and AI rates below](docs/screenshots/options-en.png)
+
+Try **15 FPS** to reduce CPU usage. If the booth misses quick gestures, try **24** or **30 FPS**. The limit applies only to detection. In **Options** or with Debug enabled, **CAM** shows the camera input rate and **AI** shows the actual detection rate.
+
+To override the saved limit for one launch, use `python3 run.py --cv-fps 15` or `run.bat --cv-fps 15` on Windows. Use `--cv-fps 0` to run without a limit for that session.
+
+### Command-line options
+
+Replace each placeholder, including the angle brackets, before running a command. Use your webcam index for `<CAMERA_INDEX>` (default `0`), the stream URL from your camera app for `<CAMERA_URL>`, and the Linux output device path for `<VCAM_DEVICE>`.
 
 ```bash
-python3 run.py                                      # Mặc định: mở Web Booth (bộ Classic 21)
-python3 run.py --pack thinking_monkey               # Mở thẳng bộ Thinking Monkey (17+1)
-python3 run.py --app                                # Mở cửa sổ App riêng không viền (Chrome/Edge)
-python3 run.py --desktop                            # Mở cửa sổ Desktop OpenCV
-python3 run.py --no-open                            # Chạy server Web không tự mở trình duyệt
-python3 run.py --width 1920 --height 1080           # Chỉ định độ phân giải webcam khởi đầu
-python3 run.py --cv-fps 15                          # Giới hạn nhận diện ở 15 FPS để giảm tải CPU
-python3 run.py --camera "<CAMERA_INDEX>"            # Chọn webcam theo số thứ tự
-python3 run.py --camera-url "<CAMERA_URL>"          # Mở luồng HTTP hoặc RTSP
-python3 run.py --phone-port 8766                    # Đổi cổng HTTPS cho Camera ĐT (/phone)
-python3 run.py --virtual-cam                        # Bật sẵn Camera ảo (Discord/Zoom/Meet/OBS)
-python3 run.py --virtual-cam-mode overlay           # Bố cục Camera ảo (auto/overlay/takeover/split)
-python3 run.py --virtual-cam-device "<VCAM_DEVICE>" # Chọn đầu ra v4l2loopback trên Linux
-python3 run.py --virtual-cam-flip                   # Lật ngang đầu ra Camera ảo
-python3 run.py --two-people                         # Bật sẵn chế độ nhận diện 2 người cùng lúc
-python3 run.py --no-face-memes                      # Chỉ dùng 15 meme tay/cơ thể/cầm ly
-python3 run.py --debug                              # Hiện khung xương, cử chỉ, cảm xúc, AU & khung YOLO
-python3 run.py --setup-only                         # Cài thư viện, tải model AI và kiểm tra ảnh có sẵn
+python3 run.py                                      # Open Web Booth with Classic
+python3 run.py --lang vi                            # Start in Vietnamese
+python3 run.py --pack thinking_monkey               # Start with Thinking Monkey
+python3 run.py --app                                # Open a frameless Chrome/Edge window
+python3 run.py --desktop                            # Open the OpenCV desktop interface
+python3 run.py --no-open                            # Start the server without opening a browser
+python3 run.py --width 1920 --height 1080           # Request Full HD capture
+python3 run.py --cv-fps 15                          # Limit detection to 15 FPS to reduce CPU usage
+python3 run.py --camera "<CAMERA_INDEX>"            # Select a local camera by index
+python3 run.py --camera-url "<CAMERA_URL>"          # Open an HTTP or RTSP stream
+python3 run.py --phone-port 8766                    # Set the phone camera HTTPS port
+python3 run.py --virtual-cam                        # Start Virtual Camera output immediately
+python3 run.py --virtual-cam-mode overlay           # Virtual Camera layout (auto/overlay/takeover/split)
+python3 run.py --virtual-cam-device "<VCAM_DEVICE>" # Choose the Linux v4l2loopback output
+python3 run.py --virtual-cam-flip                   # Flip Virtual Camera output horizontally
+python3 run.py --two-people                         # Start in simultaneous 2-person detection mode
+python3 run.py --no-face-memes                      # Disable facial expression memes
+python3 run.py --debug                              # Show landmarks, gestures, emotions, AUs and YOLO boxes
+python3 run.py --setup-only                         # Install dependencies, download models and check images
 ```
 
-### Mẹo dùng Camera Điện Thoại
+### Phone camera tips
 
-- **Cách B (QR Web)** — Kết nối điện thoại và máy tính vào cùng mạng Wi-Fi. Nếu UFW chặn kết nối, thay `<PHONE_IP>` bằng địa chỉ IP của điện thoại trên mạng Wi-Fi này. Nếu bạn đã đổi `--phone-port`, thay `8766` bằng cổng trong địa chỉ `/phone` cạnh mã QR.
+**Option B (QR code)** — Connect the phone and computer to the same Wi-Fi. If UFW blocks the connection, replace `<PHONE_IP>` with the phone's IP address on that network. If you changed `--phone-port`, replace `8766` with the port in the `/phone` address beside the QR code.
 
-  ```bash
-  sudo ufw allow in from "<PHONE_IP>" to any port 8766 proto tcp
-  ```
+```bash
+sudo ufw allow in from "<PHONE_IP>" to any port 8766 proto tcp
+```
 
-  Kiểm tra địa chỉ trên điện thoại có khớp với địa chỉ Web Booth hiển thị trước khi tiếp tục qua cảnh báo chứng chỉ cục bộ. Sau đó bấm **Bật & phát camera về PC**.
-- **Cách C (USB Android 12+ → Linux):** Bật **USB Debugging** trên điện thoại, cắm cáp USB, sau đó bấm nút **`Cài gói (...)`** / **`Bật USB Cam`** ngay trong menu **Nguồn Camera → URL & USB**, hoặc chạy độc lập:
-  ```bash
-  ./scripts/android_usb_cam.sh --install   # Tự nhận distro & cài scrcpy (>=2.2), adb, v4l2loopback
-  ./scripts/android_usb_cam.sh             # Dùng camera trước với thiết lập mặc định
-  ```
+Check that the phone is opening the address displayed by your own booth. For its self-signed certificate, use **Advanced → Proceed** if prompted. Then tap **Stream camera to PC**.
 
-## Kiểm thử & CI
+**Option C (Android USB)** — Enable USB debugging on Android 12+, connect the cable and approve the connection on the phone. In **Camera source → URL & USB**, click **Install packages** if needed, then **Start USB camera**. You can also run the script directly.
 
-GitHub Actions (`.github/workflows/ci.yml`) tự động chạy 2 luồng trên mỗi push/PR: `fast-tests` (`--fast`, không cần tải model nặng) và `integration-tests` (cache thư mục `models/` và kiểm thử nhận diện trên ảnh thật).
+```bash
+./scripts/android_usb_cam.sh --install           # Install scrcpy >= 2.2, adb and v4l2loopback
+./scripts/android_usb_cam.sh                     # Use the front camera with default settings
+```
+
+## Tests & CI
+
+GitHub Actions (`.github/workflows/ci.yml`) runs two jobs on every push and pull request: `fast-tests` (`--fast`, verifying all unit rules, i18n, bundled HaGRIDv2 ONNX, Virtual Camera, 4-cut strip, animated media, 2-person mode and HTTP routes without external model downloads) and `integration-tests` (caching `models/` and running the full real-photo suite).
 
 ```bash
 python3 run.py --setup-only
-.venv/bin/python tests/test_detector.py --fast   # Kiểm thử nhanh (unit, i18n, ONNX, HTTP, strip, 2P)
-.venv/bin/python tests/test_detector.py          # Đầy đủ cả ảnh thật (Linux/macOS)
+.venv/bin/python tests/test_detector.py --fast   # Fast unit/ONNX/HTTP suite
+.venv/bin/python tests/test_detector.py          # Full suite including real photos (Linux/macOS)
 .venv\Scripts\python.exe tests/test_detector.py  # Windows
 ```
 
 ## License
 
-Mã nguồn được phát hành theo giấy phép [MIT License](LICENSE). Các hình ảnh meme minh họa trong thư mục `packs/` thuộc bản quyền của các chủ sở hữu tương ứng và chỉ được đính kèm phục vụ mục đích cá nhân, học tập và minh họa. Model nhận diện lè lưỡi sử dụng `student.onnx` từ [face-lens (snakajima)](https://huggingface.co/snakajima/face-lens) theo giấy phép CC BY 4.0 (tự động tải khi cài đặt).
+The source code is available under the [MIT License](LICENSE). Meme images in `packs/` belong to their respective owners and are included for personal, educational and demonstration purposes. Tongue detection uses `student.onnx` from [face-lens by snakajima](https://huggingface.co/snakajima/face-lens), distributed under CC BY 4.0 and downloaded during setup.
