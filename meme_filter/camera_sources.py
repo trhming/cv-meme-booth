@@ -949,6 +949,82 @@ def _find_terminal_launcher(script_path: str) -> list[str] | None:
     return None
 
 
+def run_privileged_linux_command(
+    root_cmd: str,
+    banner_title: str,
+    script_prefix: str,
+    pending_err_msg: str,
+    manual_fallback_msg: str,
+    on_terminal_prompt: Callable[[str], None] | None = None,
+) -> tuple[bool, str]:
+    """Run a root shell command on Linux via euid==0, passwordless sudo, pkexec, or desktop terminal."""
+    ok = False
+    err_detail = ""
+    cancelled = False
+    try:
+        is_root = hasattr(os, "geteuid") and os.geteuid() == 0
+        if is_root:
+            r = subprocess.run(["sh", "-c", root_cmd], capture_output=True, text=True, timeout=600)
+            ok = r.returncode == 0
+            err_detail = (r.stderr or r.stdout or "").strip()
+        elif shutil.which("sudo") and subprocess.run(["sudo", "-n", "true"], capture_output=True, timeout=3).returncode == 0:
+            r = subprocess.run(["sudo", "-n", "sh", "-c", root_cmd], capture_output=True, text=True, timeout=600)
+            ok = r.returncode == 0
+            err_detail = (r.stderr or r.stdout or "").strip()
+        else:
+            tried_pkexec_no_agent = False
+            if shutil.which("pkexec"):
+                r = subprocess.run(["pkexec", "sh", "-c", root_cmd], capture_output=True, text=True, timeout=600)
+                if r.returncode == 0:
+                    ok = True
+                elif r.returncode == 126:
+                    cancelled = True
+                    err_detail = tr("Administrator authentication canceled.")
+                else:
+                    combined = (r.stderr or r.stdout or "").strip()
+                    if r.returncode == 127 or "authentication agent" in combined.lower() or "no authorization" in combined.lower():
+                        tried_pkexec_no_agent = True
+                    else:
+                        err_detail = combined
+
+            if not ok and not cancelled and (tried_pkexec_no_agent or not shutil.which("pkexec")):
+                with tempfile.NamedTemporaryFile("w", suffix=".sh", prefix=script_prefix, delete=False) as tf:
+                    tf.write("#!/usr/bin/env bash\n")
+                    tf.write(f'echo "=== {banner_title} ==="\n')
+                    tf.write(f"sudo sh -c {shlex.quote(root_cmd)}\n")
+                    tf.write("rc=$?\n")
+                    tf.write('if [ "$rc" -eq 0 ]; then echo "[OK] Done! Closing in 2 seconds..."; sleep 2; ')
+                    tf.write('else echo "[ERROR] Exit code $rc. Press Enter to close..."; read -r _; fi\n')
+                    tf.write("exit $rc\n")
+                    tmp_script = tf.name
+                os.chmod(tmp_script, 0o700)
+                term_cmd = _find_terminal_launcher(tmp_script)
+                if term_cmd:
+                    if on_terminal_prompt is not None:
+                        on_terminal_prompt(Path(term_cmd[0]).name)
+                    try:
+                        r2 = subprocess.run(term_cmd, timeout=600)
+                        ok = r2.returncode == 0
+                        if not ok:
+                            err_detail = pending_err_msg
+                    finally:
+                        try:
+                            os.unlink(tmp_script)
+                        except OSError:
+                            pass
+                else:
+                    try:
+                        os.unlink(tmp_script)
+                    except OSError:
+                        pass
+                    err_detail = manual_fallback_msg
+    except subprocess.TimeoutExpired:
+        err_detail = tr("Installation timed out.")
+    except Exception as e:
+        err_detail = str(e)
+    return ok, err_detail
+
+
 class AndroidUsbCamManager:
     """Mode C (Android 12+ -> Linux): Auto-detect distro, install scrcpy/adb/v4l2loopback,
     and manage `scrcpy --video-source=camera --v4l2-sink=/dev/videoX`.
@@ -1151,71 +1227,21 @@ class AndroidUsbCamManager:
             self._install_msg = tr("{} — enter your administrator password if prompted...", action_lbl)
 
         def _worker():
-            ok = False
-            err_detail = ""
-            cancelled = False
-            try:
-                is_root = hasattr(os, "geteuid") and os.geteuid() == 0
-                if is_root:
-                    r = subprocess.run(["sh", "-c", root_cmd], capture_output=True, text=True, timeout=600)
-                    ok = r.returncode == 0
-                    err_detail = (r.stderr or r.stdout or "").strip()
-                elif shutil.which("sudo") and subprocess.run(["sudo", "-n", "true"], capture_output=True, timeout=3).returncode == 0:
-                    r = subprocess.run(["sudo", "-n", "sh", "-c", root_cmd], capture_output=True, text=True, timeout=600)
-                    ok = r.returncode == 0
-                    err_detail = (r.stderr or r.stdout or "").strip()
-                else:
-                    tried_pkexec_no_agent = False
-                    if shutil.which("pkexec"):
-                        r = subprocess.run(["pkexec", "sh", "-c", root_cmd], capture_output=True, text=True, timeout=600)
-                        if r.returncode == 0:
-                            ok = True
-                        elif r.returncode == 126:
-                            cancelled = True
-                            err_detail = tr("Administrator authentication canceled.")
-                        else:
-                            combined = (r.stderr or r.stdout or "").strip()
-                            if r.returncode == 127 or "authentication agent" in combined.lower() or "no authorization" in combined.lower():
-                                tried_pkexec_no_agent = True
-                            else:
-                                err_detail = combined
+            def _on_term(term_name: str):
+                with self._install_lock:
+                    self._install_msg = tr("Enter your sudo password in the terminal window ({}).", term_name)
 
-                    if not ok and not cancelled and (tried_pkexec_no_agent or not shutil.which("pkexec")):
-                        # Fallback: open user's desktop terminal to run interactive `sudo`
-                        with tempfile.NamedTemporaryFile("w", suffix=".sh", prefix="meme_usb_install_", delete=False) as tf:
-                            tf.write("#!/usr/bin/env bash\n")
-                            tf.write('echo "=== Meme Booth: Android USB camera setup ==="\n')
-                            tf.write(f"sudo sh -c {shlex.quote(root_cmd)}\n")
-                            tf.write("rc=$?\n")
-                            tf.write('if [ "$rc" -eq 0 ]; then echo "[OK] Done! Closing in 2 seconds..."; sleep 2; ')
-                            tf.write('else echo "[ERROR] Exit code $rc. Press Enter to close..."; read -r _; fi\n')
-                            tf.write("exit $rc\n")
-                            tmp_script = tf.name
-                        os.chmod(tmp_script, 0o700)
-                        term_cmd = _find_terminal_launcher(tmp_script)
-                        if term_cmd:
-                            with self._install_lock:
-                                self._install_msg = tr("Enter your sudo password in the terminal window ({}).", Path(term_cmd[0]).name)
-                            try:
-                                r2 = subprocess.run(term_cmd, timeout=600)
-                                ok = r2.returncode == 0
-                                if not ok:
-                                    err_detail = tr("Installation still pending. Check the terminal window.")
-                            finally:
-                                try:
-                                    os.unlink(tmp_script)
-                                except OSError:
-                                    pass
-                        else:
-                            try:
-                                os.unlink(tmp_script)
-                            except OSError:
-                                pass
-                            err_detail = tr("No Polkit dialog or terminal available. Run manually: {}", plan.get('display_install_cmd', root_cmd))
-            except subprocess.TimeoutExpired:
-                err_detail = tr("Installation timed out.")
-            except Exception as e:
-                err_detail = str(e)
+            ok, err_detail = run_privileged_linux_command(
+                root_cmd=root_cmd,
+                banner_title="Meme Booth: Android USB camera setup",
+                script_prefix="meme_usb_install_",
+                pending_err_msg=tr("Installation still pending. Check the terminal window."),
+                manual_fallback_msg=tr(
+                    "No Polkit dialog or terminal available. Run manually: {}",
+                    plan.get("display_install_cmd", root_cmd),
+                ),
+                on_terminal_prompt=_on_term,
+            )
 
             # Re-verify actual availability after command finishes
             post = self.status()

@@ -14,11 +14,9 @@ from __future__ import annotations
 import ctypes
 import os
 import platform
-import shlex
 import shutil
 import struct
 import subprocess
-import tempfile
 import threading
 import time
 from collections import deque
@@ -30,9 +28,9 @@ import numpy as np
 
 from meme_filter.camera_sources import (
     _MODPROBE_LOOPBACK_CMD,
-    _find_terminal_launcher,
     _linux_query_v4l2_caps,
     detect_v4l2loopback_install_plan,
+    run_privileged_linux_command,
 )
 from meme_filter.i18n import tr
 
@@ -499,70 +497,18 @@ class VirtualCameraManager:
             self._install_msg = tr("{} — enter your administrator password if prompted...", action_lbl)
 
         def _worker():
-            ok = False
-            err_detail = ""
-            cancelled = False
-            try:
-                is_root = hasattr(os, "geteuid") and os.geteuid() == 0
-                if is_root:
-                    r = subprocess.run(["sh", "-c", root_cmd], capture_output=True, text=True, timeout=600)
-                    ok = r.returncode == 0
-                    err_detail = (r.stderr or r.stdout or "").strip()
-                elif shutil.which("sudo") and subprocess.run(["sudo", "-n", "true"], capture_output=True, timeout=3).returncode == 0:
-                    r = subprocess.run(["sudo", "-n", "sh", "-c", root_cmd], capture_output=True, text=True, timeout=600)
-                    ok = r.returncode == 0
-                    err_detail = (r.stderr or r.stdout or "").strip()
-                else:
-                    tried_pkexec_no_agent = False
-                    if shutil.which("pkexec"):
-                        r = subprocess.run(["pkexec", "sh", "-c", root_cmd], capture_output=True, text=True, timeout=600)
-                        if r.returncode == 0:
-                            ok = True
-                        elif r.returncode == 126:
-                            cancelled = True
-                            err_detail = tr("Administrator authentication canceled.")
-                        else:
-                            combined = (r.stderr or r.stdout or "").strip()
-                            if r.returncode == 127 or "authentication agent" in combined.lower() or "no authorization" in combined.lower():
-                                tried_pkexec_no_agent = True
-                            else:
-                                err_detail = combined
+            def _on_term(term_name: str):
+                with self._install_lock:
+                    self._install_msg = tr("Enter your sudo password in the terminal window ({}).", term_name)
 
-                    if not ok and not cancelled and (tried_pkexec_no_agent or not shutil.which("pkexec")):
-                        with tempfile.NamedTemporaryFile("w", suffix=".sh", prefix="meme_vcam_setup_", delete=False) as tf:
-                            tf.write("#!/usr/bin/env bash\n")
-                            tf.write('echo "=== Meme Booth: Virtual Camera setup ==="\n')
-                            tf.write(f"sudo sh -c {shlex.quote(root_cmd)}\n")
-                            tf.write("rc=$?\n")
-                            tf.write('if [ "$rc" -eq 0 ]; then echo "[OK] Done! Closing in 2 seconds..."; sleep 2; ')
-                            tf.write('else echo "[ERROR] Exit code $rc. Press Enter to close..."; read -r _; fi\n')
-                            tf.write("exit $rc\n")
-                            tmp_script = tf.name
-                        os.chmod(tmp_script, 0o700)
-                        term_cmd = _find_terminal_launcher(tmp_script)
-                        if term_cmd:
-                            with self._install_lock:
-                                self._install_msg = tr("Enter your sudo password in the terminal window ({}).", Path(term_cmd[0]).name)
-                            try:
-                                r2 = subprocess.run(term_cmd, timeout=600)
-                                ok = r2.returncode == 0
-                                if not ok:
-                                    err_detail = tr("Setup did not complete. Check the terminal window.")
-                            finally:
-                                try:
-                                    os.unlink(tmp_script)
-                                except OSError:
-                                    pass
-                        else:
-                            try:
-                                os.unlink(tmp_script)
-                            except OSError:
-                                pass
-                            err_detail = tr("No Polkit dialog or terminal available. Run manually: sudo {}", _MODPROBE_LOOPBACK_CMD)
-            except subprocess.TimeoutExpired:
-                err_detail = tr("Installation timed out.")
-            except Exception as e:
-                err_detail = str(e)
+            ok, err_detail = run_privileged_linux_command(
+                root_cmd=root_cmd,
+                banner_title="Meme Booth: Virtual Camera setup",
+                script_prefix="meme_vcam_setup_",
+                pending_err_msg=tr("Setup did not complete. Check the terminal window."),
+                manual_fallback_msg=tr("No Polkit dialog or terminal available. Run manually: sudo {}", _MODPROBE_LOOPBACK_CMD),
+                on_terminal_prompt=_on_term,
+            )
 
             post = self.status()
             if ok or (not post["needs_install"] and not post["needs_modprobe"]):
