@@ -13,19 +13,21 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from meme_filter.i18n import tr
+from meme_filter.zine_draw import (
+    COL_COBALT,
+    COL_INK,
+    COL_LEMON,
+    COL_MUTED,
+    COL_SHEET,
+    draw_zine_box as _zine_box,
+    draw_zine_stamp,
+    fit_contain_rgb as _fit_contain,
+    fit_cover_rgb as _fit_cover,
+    make_halftone_paper,
+)
 
 if TYPE_CHECKING:
     from meme_filter.renderer import FontManager
-
-# Direction B — Indie Zine Palette (RGB)
-COL_PAPER = (244, 239, 226)
-COL_DOT = (212, 206, 193)
-COL_SHEET = (255, 253, 247)
-COL_INK = (20, 20, 20)
-COL_MUTED = (75, 74, 69)
-COL_COBALT = (29, 78, 216)
-COL_LEMON = (250, 204, 21)
-COL_REC = (225, 29, 72)
 
 
 @dataclass
@@ -127,51 +129,6 @@ class PhotoStripSession:
         return False
 
 
-def _fit_cover(rgb: np.ndarray, tw: int, th: int) -> np.ndarray:
-    ih, iw = rgb.shape[:2]
-    scale = max(tw / max(iw, 1), th / max(ih, 1))
-    nw, nh = max(tw, int(iw * scale)), max(th, int(ih * scale))
-    resized = cv2.resize(rgb, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
-    x0, y0 = (nw - tw) // 2, (nh - th) // 2
-    return resized[y0 : y0 + th, x0 : x0 + tw].copy()
-
-
-def _fit_contain(rgb: np.ndarray, tw: int, th: int, bg_rgb=COL_INK) -> np.ndarray:
-    canvas = np.full((th, tw, 3), bg_rgb, dtype=np.uint8)
-    ih, iw = rgb.shape[:2]
-    scale = min(tw / max(iw, 1), th / max(ih, 1))
-    nw, nh = max(1, int(iw * scale)), max(1, int(ih * scale))
-    resized = cv2.resize(rgb, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
-    x0, y0 = (tw - nw) // 2, (th - nh) // 2
-    canvas[y0 : y0 + nh, x0 : x0 + nw] = resized
-    return canvas
-
-
-def _zine_box(
-    d: ImageDraw.ImageDraw,
-    box: tuple[int, int, int, int],
-    fill_rgb=COL_SHEET,
-    shadow_rgb=COL_INK,
-    shadow_offset: int = 5,
-    radius: int = 3,
-    width: int = 2,
-) -> None:
-    x1, y1, x2, y2 = box
-    if shadow_offset > 0:
-        d.rounded_rectangle(
-            (x1 + shadow_offset, y1 + shadow_offset, x2 + shadow_offset, y2 + shadow_offset),
-            radius=radius,
-            fill=(*shadow_rgb, 255),
-        )
-    d.rounded_rectangle(
-        (x1, y1, x2, y2),
-        radius=radius,
-        fill=(*fill_rgb, 255),
-        outline=(*COL_INK, 255),
-        width=width,
-    )
-
-
 def _draw_stamp(
     d: ImageDraw.ImageDraw,
     font_mgr: FontManager,
@@ -187,13 +144,21 @@ def _draw_stamp(
     pad_x: int = 8,
     pad_y: int = 4,
 ) -> int:
-    font = font_mgr.get(size, bold=bold, mono=mono)
-    tw = int(d.textlength(text, font=font))
-    th = size + pad_y * 2 + 2
-    w = tw + pad_x * 2
-    _zine_box(d, (x, y, x + w, y + th), fill_rgb=bg_rgb, shadow_offset=shadow_offset, radius=2)
-    d.text((x + pad_x, y + pad_y - 1), text, font=font, fill=(*fg_rgb, 255))
-    return x + w
+    return draw_zine_stamp(
+        d,
+        font_mgr,
+        x,
+        y,
+        text,
+        fg_rgb=fg_rgb,
+        bg_rgb=bg_rgb,
+        shadow_offset=shadow_offset,
+        size=size,
+        bold=bold,
+        mono=mono,
+        pad_x=pad_x,
+        pad_y=pad_y,
+    )
 
 
 def _truncate(d: ImageDraw.ImageDraw, text: str, font, max_w: int) -> str:
@@ -215,9 +180,7 @@ def compose_four_cut_strip(
     timestamp: datetime | None = None,
 ) -> np.ndarray:
     """Composite up to 4 StripShots into a crisp Direction B Indie Zine 640x1920 vertical BGR strip."""
-    arr = np.full((height, width, 4), (*COL_PAPER, 255), dtype=np.uint8)
-    arr[8::16, 8::16, :3] = COL_DOT
-    canvas = Image.fromarray(arr, mode="RGBA")
+    canvas = make_halftone_paper(width, height)
     d = ImageDraw.Draw(canvas)
 
     # Outer risograph print border
