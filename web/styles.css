@@ -772,29 +772,25 @@ button, input, select {
   scroll-margin-block: 12px;
 }
 
-.fps-settings,
-.orient-settings {
+.fps-settings {
   display: grid;
   gap: 8px;
   border-top: 2px solid var(--ink);
   padding: 9px 2px 0;
 }
 
-.fps-settings .stamp-tab,
-.orient-settings .stamp-tab {
+.fps-settings .stamp-tab {
   flex: 1 0 auto;
   justify-content: center;
   padding: 0 7px;
 }
 
-.fps-settings .stamp-tab[aria-pressed="true"],
-.orient-settings .stamp-tab[aria-pressed="true"] {
+.fps-settings .stamp-tab[aria-pressed="true"] {
   background: var(--lemon);
   font-weight: 800;
 }
 
-.fps-settings .stamp-tab:focus-visible,
-.orient-settings .stamp-tab:focus-visible {
+.fps-settings .stamp-tab:focus-visible {
   outline: 3px solid var(--cobalt);
   outline-offset: -3px;
 }
@@ -1071,11 +1067,23 @@ button:focus-visible {
   font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 800;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border: 2px solid var(--ink);
   border-radius: 2px;
   background: var(--lemon);
   color: var(--ink);
+  cursor: pointer;
+  line-height: 1.3;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.orient-badge:hover {
+  background: #FDE047;
+}
+
+.orient-badge:active {
+  transform: translate(1px, 1px);
+  box-shadow: none;
 }
 
 .orient-quick {

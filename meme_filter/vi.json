@@ -466,5 +466,6 @@
   "Rotate 90°": "Xoay 90°",
   "Rotate ({}°)": "Xoay ({}°)",
   "Flip H": "Lật ngang",
-  "Flip V": "Lật dọc"
+  "Flip V": "Lật dọc",
+  "Reset rotation": "Đặt lại góc xoay"
 }
