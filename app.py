@@ -585,6 +585,119 @@ def main() -> int:
         state["mirror_override"] = nxt
         set_toast(tr("Mirror camera: {}", on_off(nxt)))
 
+    def build_web_state(
+        *,
+        cam_w: int,
+        cam_h: int,
+        manual_id: str | None,
+        mirror_active: bool,
+        toast: str,
+        result: DetectionResult | None = None,
+        display_fps: float = 0.0,
+        countdown: int | None = None,
+        trained_counts: dict[str, int] | None = None,
+        banner_overlay: dict | None = None,
+        strip_state: dict | None = None,
+        reason_override: str | None = None,
+        phone_connected: bool | None = None,
+        phone_fps: float | None = None,
+    ) -> dict:
+        payload = {
+            "language": get_language(),
+            "auto_capture": state["auto_capture"],
+            "countdown": countdown,
+            "photo_saved": state["photo_saved"],
+            "pack_id": detector.pack_id,
+            "pack_name": renderer.pack.name,
+            "pack_short_name": renderer.pack.short_name,
+            "brand_name": renderer.pack.brand_name,
+            "uses_phone": renderer.pack.uses_phone,
+            "idle": renderer.pack.idle,
+            "active_meme_id": None,
+            "raw_meme_id": None,
+            "manual_meme_id": manual_id,
+            "confidence": 0.0,
+            "reason": reason_override or "",
+            "source": "auto",
+            "hold_progress": 0.0,
+            "fps": round(display_fps, 1),
+            "cv_fps": 0.0,
+            "cv_fps_limit": state["cv_fps_limit"],
+            "cam_w": cam_w,
+            "cam_h": cam_h,
+            "res_presets": [f"{w}x{h}" for w, h in RES_PRESETS],
+            "camera_source": state["source_id"],
+            "camera_label": state["source_label"],
+            "phone_connected": phone_server.is_connected() if phone_connected is None else phone_connected,
+            "phone_fps": round(phone_server.phone_fps(), 1) if phone_fps is None else phone_fps,
+            "hands": 0,
+            "ml_gestures": "—",
+            "gesture_active": False,
+            "cups": 0,
+            "cup_held": False,
+            "phones": 0,
+            "phone_held": False,
+            "face_expressions": detector.face_expressions_enabled,
+            "top_emotion": "—",
+            "active_aus": "—",
+            "is_talking": False,
+            "mode": MODES[state["mode_idx"]],
+            "engine": detector.detection_mode,
+            "debug": state["debug"],
+            "mirror": mirror_active,
+            "calibrated": detector.personal.baseline.calibrated,
+            "trained_counts": (
+                trained_counts
+                if trained_counts is not None
+                else {k: len(v) for k, v in detector.personal.samples.items()}
+            ),
+            "job": banner_overlay,
+            "vcam_running": virtual_cam.is_running,
+            "vcam_fps": round(virtual_cam.output_fps(), 1) if virtual_cam.is_running else 0.0,
+            "vcam_mode": virtual_cam.mode,
+            "vcam_debug": virtual_cam.show_debug,
+            "two_people": state["two_people"],
+            "people_count": 0,
+            "secondary_meme_id": None,
+            "secondary_confidence": 0.0,
+            "secondary_reason": "",
+            "strip": strip_state,
+            "latest_strip_url": state["latest_strip_url"],
+            "latest_strip_name": state["latest_strip_name"],
+            "toast": toast,
+        }
+        if result is not None:
+            sig = result.signals
+            gest_str, gest_active = summarize_debug_gestures(result, pack_id=detector.pack_id)
+            fx = sig.face_expr
+            au_tags = fx.active_au_tags()[:5] if (fx is not None and fx.has_au) else []
+            payload.update(
+                {
+                    "active_meme_id": result.active_meme_id,
+                    "raw_meme_id": result.raw_meme_id,
+                    "confidence": round(result.confidence, 3),
+                    "reason": reason_override if reason_override is not None else result.reason,
+                    "source": result.source,
+                    "hold_progress": round(result.hold_progress, 3),
+                    "cv_fps": round(result.fps, 1),
+                    "hands": len(sig.hands),
+                    "ml_gestures": gest_str,
+                    "gesture_active": gest_active,
+                    "cups": len(sig.cups),
+                    "cup_held": sig.cup_is_held,
+                    "phones": len(sig.phones),
+                    "phone_held": sig.phone_is_held,
+                    "top_emotion": f"{fx.top_emotion} {fx.top_emotion_score:.0%}" if (fx is not None and fx.has_emotion) else "—",
+                    "active_aus": ", ".join(au_tags) if au_tags else "—",
+                    "is_talking": sig.is_talking,
+                    "people_count": int(getattr(result, "people_count", 0)),
+                    "secondary_meme_id": None if manual_id else getattr(result, "secondary_meme_id", None),
+                    "secondary_confidence": round(float(getattr(result, "secondary_confidence", 0.0)), 3),
+                    "secondary_reason": getattr(result, "secondary_reason", ""),
+                }
+            )
+        return payload
+
     def set_cv_fps(fps: int):
         # Serialize concurrent changes from multiple Web Booth tabs.
         with fps_lock:
@@ -1059,67 +1172,20 @@ def main() -> int:
                         )
                         if web_server is not None:
                             meme_ids = pack_ctx["meme_ids"]
+                            waiting_manual = meme_ids[state["manual_idx"]] if 0 <= state["manual_idx"] < len(meme_ids) else None
                             web_server.update_cam_frame(placeholder, quality=80)
                             web_server.update_state(
-                                {
-                                    "language": get_language(),
-                                    "auto_capture": state["auto_capture"],
-                                    "countdown": None,
-                                    "pack_id": detector.pack_id,
-                                    "pack_name": renderer.pack.name,
-                                    "pack_short_name": renderer.pack.short_name,
-                                    "brand_name": renderer.pack.brand_name,
-                                    "uses_phone": renderer.pack.uses_phone,
-                                    "idle": renderer.pack.idle,
-                                    "active_meme_id": None,
-                                    "raw_meme_id": None,
-                                    "manual_meme_id": meme_ids[state["manual_idx"]] if 0 <= state["manual_idx"] < len(meme_ids) else None,
-                                    "confidence": 0.0,
-                                    "reason": tr("Waiting for a phone to connect to {}...", phone_server.url),
-                                    "source": "auto",
-                                    "hold_progress": 0.0,
-                                    "fps": 0.0,
-                                    "cv_fps": 0.0,
-                                    "cv_fps_limit": state["cv_fps_limit"],
-                                    "cam_w": placeholder.shape[1],
-                                    "cam_h": placeholder.shape[0],
-                                    "res_presets": [f"{w}x{h}" for w, h in RES_PRESETS],
-                                    "camera_source": state["source_id"],
-                                    "camera_label": state["source_label"],
-                                    "phone_connected": False,
-                                    "phone_fps": 0.0,
-                                    "hands": 0,
-                                    "ml_gestures": "—",
-                                    "gesture_active": False,
-                                    "cups": 0,
-                                    "cup_held": False,
-                                    "phones": 0,
-                                    "phone_held": False,
-                                    "face_expressions": detector.face_expressions_enabled,
-                                    "top_emotion": "—",
-                                    "active_aus": "—",
-                                    "is_talking": False,
-                                    "mode": MODES[state["mode_idx"]],
-                                    "engine": detector.detection_mode,
-                                    "debug": state["debug"],
-                                    "mirror": is_mirror_enabled(),
-                                    "calibrated": detector.personal.baseline.calibrated,
-                                    "trained_counts": {k: len(v) for k, v in detector.personal.samples.items()},
-                                    "job": None,
-                                    "vcam_running": virtual_cam.is_running,
-                                    "vcam_fps": round(virtual_cam.output_fps(), 1) if virtual_cam.is_running else 0.0,
-                                    "vcam_mode": virtual_cam.mode,
-                                    "vcam_debug": virtual_cam.show_debug,
-                                    "two_people": state["two_people"],
-                                    "people_count": 0,
-                                    "secondary_meme_id": None,
-                                    "secondary_confidence": 0.0,
-                                    "secondary_reason": "",
-                                    "strip": strip_session.update(),
-                                    "latest_strip_url": state["latest_strip_url"],
-                                    "latest_strip_name": state["latest_strip_name"],
-                                    "toast": state["toast"] if time.monotonic() < state["toast_until"] else "",
-                                }
+                                build_web_state(
+                                    cam_w=placeholder.shape[1],
+                                    cam_h=placeholder.shape[0],
+                                    manual_id=waiting_manual,
+                                    mirror_active=is_mirror_enabled(),
+                                    toast=state["toast"] if time.monotonic() < state["toast_until"] else "",
+                                    strip_state=strip_session.update(),
+                                    reason_override=tr("Waiting for a phone to connect to {}...", phone_server.url),
+                                    phone_connected=False,
+                                    phone_fps=0.0,
+                                )
                             )
                         time.sleep(0.05)
                     continue
@@ -1295,74 +1361,20 @@ def main() -> int:
                 # Stream clean HD webcam (with optional zine debug landmarks) at full native 30 FPS!
                 cam_out = draw_debug_on_cam(frame, result, show_phone=renderer.pack.uses_phone) if state["debug"] else frame
                 web_server.update_cam_frame(cam_out)
-
-                sig = result.signals
-                gest_str, gest_active = summarize_debug_gestures(result, pack_id=detector.pack_id)
-                fx = sig.face_expr
-                emo_str = f"{fx.top_emotion} {fx.top_emotion_score:.0%}" if (fx is not None and fx.has_emotion) else "—"
-                au_tags = fx.active_au_tags()[:5] if (fx is not None and fx.has_au) else []
-                au_str = ", ".join(au_tags) if au_tags else "—"
                 web_server.update_state(
-                    {
-                        "language": get_language(),
-                        "auto_capture": state["auto_capture"],
-                        "countdown": countdown,
-                        "photo_saved": state["photo_saved"],
-                        "pack_id": detector.pack_id,
-                        "pack_name": renderer.pack.name,
-                        "pack_short_name": renderer.pack.short_name,
-                        "brand_name": renderer.pack.brand_name,
-                        "uses_phone": renderer.pack.uses_phone,
-                        "idle": renderer.pack.idle,
-                        "active_meme_id": result.active_meme_id,
-                        "raw_meme_id": result.raw_meme_id,
-                        "manual_meme_id": manual_id,
-                        "confidence": round(result.confidence, 3),
-                        "reason": result.reason,
-                        "source": result.source,
-                        "hold_progress": round(result.hold_progress, 3),
-                        "fps": round(display_fps, 1),
-                        "cv_fps": round(result.fps, 1),
-                        "cv_fps_limit": state["cv_fps_limit"],
-                        "cam_w": frame.shape[1],
-                        "cam_h": frame.shape[0],
-                        "res_presets": [f"{w}x{h}" for w, h in RES_PRESETS],
-                        "camera_source": state["source_id"],
-                        "camera_label": state["source_label"],
-                        "phone_connected": phone_server.is_connected(),
-                        "phone_fps": round(phone_server.phone_fps(), 1),
-                        "hands": len(sig.hands),
-                        "ml_gestures": gest_str,
-                        "gesture_active": gest_active,
-                        "cups": len(sig.cups),
-                        "cup_held": sig.cup_is_held,
-                        "phones": len(sig.phones),
-                        "phone_held": sig.phone_is_held,
-                        "face_expressions": detector.face_expressions_enabled,
-                        "top_emotion": emo_str,
-                        "active_aus": au_str,
-                        "is_talking": sig.is_talking,
-                        "mode": MODES[state["mode_idx"]],
-                        "engine": detector.detection_mode,
-                        "debug": state["debug"],
-                        "mirror": mirror_active,
-                        "calibrated": detector.personal.baseline.calibrated,
-                        "trained_counts": trained_counts,
-                        "job": banner_overlay,
-                        "vcam_running": virtual_cam.is_running,
-                        "vcam_fps": round(virtual_cam.output_fps(), 1) if virtual_cam.is_running else 0.0,
-                        "vcam_mode": virtual_cam.mode,
-                        "vcam_debug": virtual_cam.show_debug,
-                        "two_people": state["two_people"],
-                        "people_count": int(getattr(result, "people_count", 0)),
-                        "secondary_meme_id": None if manual_id else getattr(result, "secondary_meme_id", None),
-                        "secondary_confidence": round(float(getattr(result, "secondary_confidence", 0.0)), 3),
-                        "secondary_reason": getattr(result, "secondary_reason", ""),
-                        "strip": strip_state,
-                        "latest_strip_url": state["latest_strip_url"],
-                        "latest_strip_name": state["latest_strip_name"],
-                        "toast": toast,
-                    }
+                    build_web_state(
+                        cam_w=frame.shape[1],
+                        cam_h=frame.shape[0],
+                        manual_id=manual_id,
+                        mirror_active=mirror_active,
+                        toast=toast,
+                        result=result,
+                        display_fps=display_fps,
+                        countdown=countdown,
+                        trained_counts=trained_counts,
+                        banner_overlay=banner_overlay,
+                        strip_state=strip_state,
+                    )
                 )
 
             else:
