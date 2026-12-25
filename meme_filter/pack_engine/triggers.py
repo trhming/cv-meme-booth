@@ -269,29 +269,7 @@ class TriggerContext:
             ctx.yaw_abs = abs(face.yaw_deg - base.yaw_deg)
             ctx.iris_delta = abs(face.iris_gaze_x - base.iris_gaze_x)
 
-            # Tongue-out signal with CIE-Lab dark hollow cavity guard
-            has_tongue = fx is not None and fx.has_tongue
-            tongue_ml = fx.tongue_out_score if (has_tongue and fx is not None) else 0.0
-            mouth_dark = fx.mouth_dark_frac if (has_tongue and fx is not None) else 0.0
-            lip_gap = (
-                abs(face.landmarks[LM_MOUTH_BOTTOM][1] - face.landmarks[LM_MOUTH_TOP][1]) / max(face.height, 0.04)
-                if len(face.landmarks) > LM_MOUTH_BOTTOM
-                else 0.0
-            )
-            mouth_parted = (ctx.jaw_open >= 0.07) or (lip_gap >= 0.04)
-            is_dark_shock_hole = has_tongue and (
-                mouth_dark >= 0.45 or ((ctx.emo_surp + ctx.emo_fear) >= 0.65 and mouth_dark >= 0.30)
-            )
-            ctx.tongue_active = (
-                (has_tongue and mouth_parted and tongue_ml >= 0.65 and not is_dark_shock_hole)
-                or (ctx.tongue_out >= 0.42)
-            )
-            if ctx.tongue_active:
-                use_ml = has_tongue and (not is_dark_shock_hole) and tongue_ml >= 0.65
-                ctx.tongue_score = tongue_ml if use_ml else ctx.tongue_out
-                ctx.tongue_tag = f"ONNX tongue={ctx.tongue_score:.0%}" if use_ml else f"tongueOut={ctx.tongue_score:.2f}"
-
-            # Rounded O-mouth geometry (used by Pikachu-style surprised_o_mouth)
+            # Rounded O-mouth geometry (evaluated BEFORE tongue so O-face guards can prevent hijacking)
             lm = face.landmarks
             if len(lm) > LM_INNER_LIP_RIGHT and ctx.jaw_open >= 0.14 and ctx.jaw_delta >= 0.10:
                 gap = geom.d_fw(lm[LM_MOUTH_TOP][:2], lm[LM_MOUTH_BOTTOM][:2])
@@ -307,6 +285,44 @@ class TriggerContext:
                     and ctx.yaw_abs <= 35.0
                     and signals.eyes_closed_duration < 0.24
                 )
+
+            # Tongue-out signal with CIE-Lab dark hollow cavity & rounded O-mouth guards
+            has_tongue = fx is not None and fx.has_tongue
+            tongue_ml = fx.tongue_out_score if (has_tongue and fx is not None) else 0.0
+            mouth_dark = fx.mouth_dark_frac if (has_tongue and fx is not None) else 0.0
+            lip_gap = (
+                abs(face.landmarks[LM_MOUTH_BOTTOM][1] - face.landmarks[LM_MOUTH_TOP][1]) / max(face.height, 0.04)
+                if len(face.landmarks) > LM_MOUTH_BOTTOM
+                else 0.0
+            )
+            mouth_parted = (ctx.jaw_open >= 0.08) or (lip_gap >= 0.045)
+            is_dark_shock_hole = has_tongue and (
+                mouth_dark >= 0.38
+                or ((ctx.emo_surp + ctx.emo_fear) >= 0.45 and mouth_dark >= 0.24)
+                or (ctx.round_mouth and mouth_dark >= 0.20)
+            )
+            # Rounded/puckered O-face (Huh?/Pikachu) often triggers false face-lens scores (~0.70..0.90);
+            # require unmistakable tongue evidence when lips are rounded into an O.
+            round_o_blocks_ml = ctx.round_mouth and not (
+                ctx.tongue_out >= 0.35
+                or (
+                    tongue_ml >= 0.94
+                    and mouth_dark < 0.16
+                    and ctx.mouth_funnel < 0.35
+                    and ctx.mouth_pucker < 0.45
+                )
+            )
+            ml_tongue_ok = (
+                has_tongue
+                and mouth_parted
+                and tongue_ml >= 0.82
+                and not is_dark_shock_hole
+                and not round_o_blocks_ml
+            )
+            ctx.tongue_active = ml_tongue_ok or (ctx.tongue_out >= 0.50)
+            if ctx.tongue_active:
+                ctx.tongue_score = tongue_ml if ml_tongue_ok else ctx.tongue_out
+                ctx.tongue_tag = f"ONNX tongue={ctx.tongue_score:.0%}" if ml_tongue_ok else f"tongueOut={ctx.tongue_score:.2f}"
 
         # Crossed-wrists check (shared across Wakanda / Shocked / Absolute Cinema)
         if pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:

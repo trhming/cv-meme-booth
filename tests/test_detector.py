@@ -621,6 +621,78 @@ def run_unit_tests():
     )
     assert classify_meme(cat_dark_shock, baseline=base, pack_id="cat")[0] == "cat_huh_pop"
 
+    # Lit rounded O-mouth (Huh?/Pikachu) with false-positive face-lens tongue=0.88 must NOT hijack to tongue_out!
+    o_lms = [(0.5, 0.5, 0.0)] * 478
+    o_lms[234], o_lms[454] = (0.40, 0.50, 0.0), (0.60, 0.50, 0.0)
+    o_lms[10], o_lms[152] = (0.50, 0.36, 0.0), (0.50, 0.64, 0.0)
+    o_lms[13], o_lms[14] = (0.50, 0.55, 0.0), (0.50, 0.585, 0.0)   # gap = 0.035 / 0.20 = 0.175 fw
+    o_lms[78], o_lms[308] = (0.48, 0.567, 0.0), (0.52, 0.567, 0.0) # width = 0.04 / 0.20 = 0.20 fw -> ratio = 0.875
+    o_face = FaceFeatures(
+        landmarks=o_lms,
+        blendshapes={"jawOpen": 0.28, "mouthFunnel": 0.38, "mouthSmileLeft": 0.02, "mouthSmileRight": 0.02},
+        center=(0.50, 0.50),
+        width=0.20,
+        height=0.28,
+        nose=(0.50, 0.50),
+        mouth_center=(0.50, 0.567),
+        mouth_left=(0.46, 0.567),
+        mouth_right=(0.54, 0.567),
+        chin=(0.50, 0.64),
+        left_temple=(0.40, 0.41),
+        right_temple=(0.60, 0.41),
+        left_eye_outer=(0.44, 0.45),
+        right_eye_outer=(0.56, 0.45),
+        forehead=(0.50, 0.36),
+        yaw_deg=0.0,
+        pitch_deg=0.0,
+        roll_deg=0.0,
+    )
+    lit_o_sig = FrameSignals(
+        face=o_face,
+        face_expr=make_fx(
+            emotions={"Neutral": 0.55, "Surprise": 0.35, "Fear": 0.05, "Happiness": 0.02},
+            tongue_out_score=0.88,
+            mouth_dark_frac=0.22,
+            has_tongue=True,
+        ),
+    )
+    assert classify_meme(lit_o_sig, baseline=base, pack_id="cat")[0] == "cat_huh_pop"
+
+    # Moderate open mouth with borderline face-lens score=0.76 must NOT false-trigger tongue out
+    mid_open_sig = FrameSignals(
+        face=make_face(blendshapes={"jawOpen": 0.18, "mouthFunnel": 0.05}),
+        face_expr=make_fx(emotions={"Neutral": 0.70, "Happiness": 0.10}, tongue_out_score=0.76, mouth_dark_frac=0.18, has_tongue=True),
+    )
+    assert classify_meme(mid_open_sig, baseline=base, pack_id="cat")[0] is None
+    assert classify_meme(mid_open_sig, baseline=base, pack_id="thinking_monkey")[0] is None
+
+    # Genuine protruding tongue (relaxed lips, high score=0.95, low dark frac=0.14) must STILL match!
+    real_tongue_sig = FrameSignals(
+        face=make_face(blendshapes={"jawOpen": 0.25, "mouthFunnel": 0.05}),
+        face_expr=make_fx(emotions={"Happiness": 0.35, "Neutral": 0.30}, tongue_out_score=0.95, mouth_dark_frac=0.14, has_tongue=True),
+    )
+    assert classify_meme(real_tongue_sig, baseline=base, pack_id="cat")[0] == "cat_tongue_rigby"
+    assert classify_meme(real_tongue_sig, baseline=base, pack_id="thinking_monkey")[0] == "monkey_tongue_out"
+
+    # Simulated 30 FPS MemeSmoother: rest -> rounded O-mouth (tongue=0.88) -> activates cat_huh_pop cleanly
+    sm_o = MemeSmoother()
+    t_o = 30.0
+    dt_o = 1.0 / 30.0
+    for _ in range(5):
+        assert sm_o.update(t_o, None, 0.0, "")[0] is None
+        t_o += dt_o
+    o_id, o_conf, o_why, _ = classify_meme(lit_o_sig, baseline=base, pack_id="cat")
+    assert o_id == "cat_huh_pop"
+    o_activated = None
+    for _ in range(18):
+        got_o = sm_o.update(t_o, o_id, o_conf, o_why)[0]
+        assert got_o != "cat_tongue_rigby"
+        if got_o == "cat_huh_pop":
+            o_activated = True
+            break
+        t_o += dt_o
+    assert o_activated, "Lit rounded O-mouth failed to activate cat_huh_pop via MemeSmoother"
+
     # Low crossed-arms regression (16:9 frame, wrists lower chest / upper belly, tucked vis=0.38)
     low_crossed = FrameSignals(
         face=face,
