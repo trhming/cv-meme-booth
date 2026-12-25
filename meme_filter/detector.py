@@ -969,10 +969,10 @@ class MemeDetector:
         self._bg_fx_p2_fut = None
         self.motion_tracker = SixSevenMotionTracker()
         self.speech_tracker = SpeechMotionTracker()
-        self.smoother = MemeSmoother(enter_sec=0.28, exit_grace_sec=0.36, vote_window=6, min_votes=4)
+        self.smoother = MemeSmoother(enter_sec=0.28, exit_grace_sec=0.36, vote_window=7, min_votes=5)
         self.p2_motion_tracker = SixSevenMotionTracker()
         self.p2_speech_tracker = SpeechMotionTracker()
-        self.p2_smoother = MemeSmoother(enter_sec=0.28, exit_grace_sec=0.36, vote_window=6, min_votes=4)
+        self.p2_smoother = MemeSmoother(enter_sec=0.28, exit_grace_sec=0.36, vote_window=7, min_votes=5)
 
         self._frame_idx = 0
         self._last_ts_ms = 0
@@ -1070,10 +1070,10 @@ class MemeDetector:
     def reset_temporal_state(self):
         self.motion_tracker = SixSevenMotionTracker()
         self.speech_tracker = SpeechMotionTracker()
-        self.smoother = MemeSmoother(enter_sec=0.28, exit_grace_sec=0.36, vote_window=6, min_votes=4)
+        self.smoother = MemeSmoother(enter_sec=0.28, exit_grace_sec=0.36, vote_window=7, min_votes=5)
         self.p2_motion_tracker = SixSevenMotionTracker()
         self.p2_speech_tracker = SpeechMotionTracker()
-        self.p2_smoother = MemeSmoother(enter_sec=0.28, exit_grace_sec=0.36, vote_window=6, min_votes=4)
+        self.p2_smoother = MemeSmoother(enter_sec=0.28, exit_grace_sec=0.36, vote_window=7, min_votes=5)
         self._last_cups = []
         self._last_cup_time = 0.0
         self._cup_streak = 0

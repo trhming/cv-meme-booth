@@ -992,8 +992,8 @@ def test_multi_person():
 
     assert parse_args([]).two_people is False
     assert parse_args(["--two-people"]).two_people is True
-    assert parse_args([]).cv_fps == 18.0
-    assert parse_args(["--cv-fps", "30"]).cv_fps == 30.0
+    assert parse_args([]).cv_fps == 0.0
+    assert parse_args(["--cv-fps", "18"]).cv_fps == 18.0
 
     # Two faces standing side-by-side (P1 left at x=0.28, P2 right at x=0.74), submitted out of order
     f_right = make_face(center=(0.74, 0.45), width=0.18, height=0.25)

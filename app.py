@@ -106,7 +106,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--virtual-cam-mode", choices=VCAM_MODES, default="auto", help="Virtual Camera layout mode (default: auto)")
     p.add_argument("--virtual-cam-flip", action="store_true", help="Flip Virtual Camera output horizontally")
     p.add_argument("--two-people", action="store_true", help="Enable simultaneous 2-person detection (up to 2 faces & 4 hands)")
-    p.add_argument("--cv-fps", type=float, default=18.0, help="Target AI inference rate in Hz (default: 18; 0 = unlimited, display stays 30 FPS)")
+    p.add_argument("--cv-fps", type=float, default=0.0, help="Optional AI inference rate cap in Hz (default: 0 = full camera FPS)")
     return p.parse_args(argv)
 
 
@@ -218,7 +218,7 @@ class AsyncCVWorker:
     frame-skip quantization down to 15 FPS) while running AI detection continuously at max speed.
     """
 
-    def __init__(self, detector: MemeDetector, target_fps: float = 18.0):
+    def __init__(self, detector: MemeDetector, target_fps: float = 0.0):
         self.detector = detector
         self._min_interval = (1.0 / target_fps) if target_fps and target_fps > 0 else 0.0
         self._last_run_ts: float = 0.0
