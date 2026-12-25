@@ -57,6 +57,12 @@
   const liveLed = document.getElementById("liveLed");
   const vfTallyTag = document.getElementById("vfTallyTag");
   const camResLabel = document.getElementById("camResLabel");
+  const camOrientBadge = document.getElementById("camOrientBadge");
+  const btnRotCcw = document.getElementById("btnRotCcw");
+  const btnRotCw = document.getElementById("btnRotCw");
+  const btnQuickFlipH = document.getElementById("btnQuickFlipH");
+  const btnQuickFlipV = document.getElementById("btnQuickFlipV");
+  const rotButtons = Array.from(document.querySelectorAll("[data-cam-rotate]"));
   const memeCard = document.getElementById("memeCard");
   const memeImg = document.getElementById("memeImg");
   const memeVideo = document.getElementById("memeVideo");
@@ -152,6 +158,7 @@
   const lblTwoPeople = document.getElementById("lblTwoPeople");
   const pillDebug = document.getElementById("pillDebug");
   const pillMirror = document.getElementById("pillMirror");
+  const pillFlipV = document.getElementById("pillFlipV");
   const pillAutoCapture = document.getElementById("pillAutoCapture");
 
   const captureControl = document.getElementById("captureControl");
@@ -166,6 +173,7 @@
   const btnSfx = document.getElementById("btnSfx");
   const btnDebug = document.getElementById("btnDebug");
   const btnMirror = document.getElementById("btnMirror");
+  const btnFlipV = document.getElementById("btnFlipV");
   const btnCalib = document.getElementById("btnCalib");
   const btnStrip = document.getElementById("btnStrip");
   const btnSnap = document.getElementById("btnSnap");
@@ -722,10 +730,13 @@
   }
 
   // ==================== Resolution Selector & Custom Popover ====================
-  function syncResolutionDropdown(camW, camH) {
+  function syncResolutionDropdown(camW, camH, rotation = 0) {
     if (!camW || !camH) return;
     const key = `${camW}x${camH}`;
-    camResLabel.textContent = `${camW}×${camH}`;
+    const swapped = rotation === 90 || rotation === 270;
+    const dispW = swapped ? camH : camW;
+    const dispH = swapped ? camW : camH;
+    camResLabel.textContent = `${dispW}×${dispH}`;
     if (key === lastCamRes) return;
     lastCamRes = key;
 
@@ -805,6 +816,65 @@
       const text = t("Custom limit of {} fps", limit);
       if (customFpsLimit.textContent !== text) customFpsLimit.textContent = text;
     }
+  }
+
+  function syncOrientationControls(rotation, mirror, flipV) {
+    const rot = Number.isFinite(rotation) ? ((rotation % 360) + 360) % 360 : 0;
+    for (const button of rotButtons) {
+      const selected = Number(button.dataset.camRotate) === rot;
+      if (button.getAttribute("aria-pressed") !== String(selected)) {
+        button.setAttribute("aria-pressed", String(selected));
+      }
+    }
+    if (camOrientBadge) {
+      camOrientBadge.classList.toggle("hidden", rot === 0);
+      if (rot !== 0) camOrientBadge.textContent = `${rot}°`;
+    }
+    if (typeof mirror === "boolean") {
+      syncToggleItem(btnMirror, pillMirror, mirror);
+      if (btnQuickFlipH) {
+        btnQuickFlipH.classList.toggle("active", mirror);
+        btnQuickFlipH.setAttribute("aria-pressed", String(mirror));
+      }
+    }
+    if (typeof flipV === "boolean") {
+      syncToggleItem(btnFlipV, pillFlipV, flipV);
+      if (btnQuickFlipV) {
+        btnQuickFlipV.classList.toggle("active", flipV);
+        btnQuickFlipV.setAttribute("aria-pressed", String(flipV));
+      }
+    }
+  }
+
+  for (const button of rotButtons) {
+    button.addEventListener("click", async () => {
+      const response = await sendControl("rotate", button.dataset.camRotate);
+      if (response) syncOrientationControls(response.rotation, response.mirror, response.flip_v);
+    });
+  }
+  if (btnRotCcw) {
+    btnRotCcw.addEventListener("click", async () => {
+      const response = await sendControl("rotate", "ccw");
+      if (response) syncOrientationControls(response.rotation, response.mirror, response.flip_v);
+    });
+  }
+  if (btnRotCw) {
+    btnRotCw.addEventListener("click", async () => {
+      const response = await sendControl("rotate", "cw");
+      if (response) syncOrientationControls(response.rotation, response.mirror, response.flip_v);
+    });
+  }
+  if (btnQuickFlipH) {
+    btnQuickFlipH.addEventListener("click", async () => {
+      const response = await sendControl("toggle", "mirror");
+      if (response) syncOrientationControls(response.rotation, response.mirror, response.flip_v);
+    });
+  }
+  if (btnQuickFlipV) {
+    btnQuickFlipV.addEventListener("click", async () => {
+      const response = await sendControl("toggle", "flip_v");
+      if (response) syncOrientationControls(response.rotation, response.mirror, response.flip_v);
+    });
   }
 
   for (const button of fpsButtons) {
@@ -920,6 +990,7 @@
   }
   btnDebug.addEventListener("click", () => sendControl("toggle", "debug"));
   if (btnMirror) btnMirror.addEventListener("click", () => sendControl("toggle", "mirror"));
+  if (btnFlipV) btnFlipV.addEventListener("click", () => sendControl("toggle", "flip_v"));
   btnCalib.addEventListener("click", () => {
     closeOptionsPopover();
     sendControl("calibrate", "1");
@@ -1085,9 +1156,7 @@
     syncToggleItem(btnDebug, pillDebug, dbgOn);
     debugChips.classList.toggle("hidden", !dbgOn);
 
-    if (typeof state.mirror === "boolean") {
-      syncToggleItem(btnMirror, pillMirror, state.mirror);
-    }
+    syncOrientationControls(state.rotation, state.mirror, state.flip_v);
 
     if (typeof state.face_expressions === "boolean") {
       syncToggleItem(btnFaceExpr, pillFaceExpr, state.face_expressions);
@@ -1157,7 +1226,7 @@
     if (fpsPill.textContent !== fpsLabel) fpsPill.textContent = fpsLabel;
     if (fpsReadout.textContent !== rates) fpsReadout.textContent = rates;
     syncFpsLimit(state.cv_fps_limit);
-    syncResolutionDropdown(state.cam_w, state.cam_h);
+    syncResolutionDropdown(state.cam_w, state.cam_h, state.rotation || 0);
     if (state.camera_label) {
       camSourceLabel.textContent = state.camera_label;
     }

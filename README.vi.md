@@ -35,6 +35,7 @@ Chọn ảnh để xem kích thước đầy đủ. Tên camera và chỉ số F
   - **Personal Few-Shot Learning (512-dim AU Embedding):** dạy máy học đúng dáng tay hoặc biểu cảm của riêng bạn chỉ trong 2 giây + hiệu chuẩn trạng thái bình thường (`Hiệu chuẩn 2s`).
 - **Bộ chọn nguồn Camera & 3 chế độ dùng Camera Điện Thoại:**
   - **Webcam cục bộ:** tự động lọc đúng thiết bị thật (loại bỏ node metadata V4L2), đổi nguồn nóng & đổi độ phân giải trực tiếp (`360p` → `1080p Full HD` + nhập `Rộng × Cao` tùy chỉnh).
+  - **Xoay & lật camera ngang/dọc (`↺` / `↻` / `↔` / `↕`):** xoay khung hình `0°`, `90°`, `180°`, `270°` và lật ngang hoặc lật dọc trước khi nhận diện để dùng điện thoại ở bất kỳ hướng ngang dọc nào. Có sẵn nút nhanh ngay trên khung camera, trong **Tùy chọn**, trên trang `/phone`, qua `--rotate` / `--flip-v` / `--no-mirror`, hoặc trên Desktop bằng phím **O** (xoay 90°), **H** (lật ngang) và **U** (lật dọc).
   - **Cách A — Dán URL IP/RTSP:** hỗ trợ trực tiếp luồng `http://...` / `rtsp://...` từ IP Webcam, DroidCam, OBS.
   - **Cách B — Quét mã QR trên iPhone hoặc Android** để mở trang `/phone` qua HTTPS. Web Booth tạo mã QR theo địa chỉ mạng của máy tính. Bạn có thể đổi camera trước/sau và chọn độ phân giải ngay trên điện thoại.
   - **Cách C — USB Android 12+ trên Linux** dùng `scrcpy` và `v4l2loopback`. Công cụ tự nhận diện bản phân phối Linux để chọn gói cài đặt phù hợp. Xem danh sách hệ thống hỗ trợ trong [script Android USB](scripts/android_usb_cam.sh).
@@ -102,6 +103,9 @@ python3 run.py --width 1920 --height 1080           # Chỉ định độ phân 
 python3 run.py --cv-fps 15                          # Giới hạn nhận diện ở 15 FPS để giảm tải CPU
 python3 run.py --camera "<CAMERA_INDEX>"            # Chọn webcam theo số thứ tự
 python3 run.py --camera-url "<CAMERA_URL>"          # Mở luồng HTTP hoặc RTSP
+python3 run.py --rotate 90                          # Xoay camera theo chiều kim đồng hồ (0, 90, 180 hoặc 270)
+python3 run.py --flip-v                             # Lật dọc khung hình camera
+python3 run.py --no-mirror                          # Tắt lật gương ngang camera
 python3 run.py --phone-port 8766                    # Đổi cổng HTTPS cho Camera ĐT (/phone)
 python3 run.py --virtual-cam                        # Bật sẵn Camera ảo (Discord/Zoom/Meet/OBS)
 python3 run.py --virtual-cam-mode overlay           # Bố cục Camera ảo (auto/overlay/takeover/split)

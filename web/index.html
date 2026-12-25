@@ -23,10 +23,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n>Meme Booth — Automatic pose detection</title>
-  <link rel="stylesheet" href="/styles.css?v=25" />
+  <link rel="stylesheet" href="/styles.css?v=26" />
   <script defer src="/i18n.js"></script>
   <script defer src="/sfx.js?v=24"></script>
-  <script defer src="/app.js?v=27"></script>
+  <script defer src="/app.js?v=28"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -274,7 +274,28 @@
                   </span>
                   <span class="menu-pill" id="pillMirror" data-i18n>ON</span>
                 </button>
+
+                <button type="button" class="menu-toggle-item" id="btnFlipV" aria-pressed="false">
+                  <span class="menu-item-copy">
+                    <strong data-i18n>Flip vertically</strong>
+                    <small data-i18n>Flip camera feed upside down</small>
+                  </span>
+                  <span class="menu-pill" id="pillFlipV" data-i18n>OFF</span>
+                </button>
               </div>
+
+              <section class="orient-settings" aria-labelledby="rotTitle">
+                <div class="menu-item-copy">
+                  <strong id="rotTitle" data-i18n>Camera rotation</strong>
+                  <small data-i18n>Rotate sideways or upside-down phone cameras.</small>
+                </div>
+                <div class="stamp-group" role="group" aria-labelledby="rotTitle">
+                  <button type="button" class="stamp-tab" data-cam-rotate="0" aria-pressed="true">0°</button>
+                  <button type="button" class="stamp-tab" data-cam-rotate="90" aria-pressed="false">90°</button>
+                  <button type="button" class="stamp-tab" data-cam-rotate="180" aria-pressed="false">180°</button>
+                  <button type="button" class="stamp-tab" data-cam-rotate="270" aria-pressed="false">270°</button>
+                </div>
+              </section>
 
               <section class="fps-settings" aria-labelledby="fpsTitle">
                 <div class="menu-item-copy">
@@ -351,8 +372,17 @@
           <div class="booth-head-left">
             <span class="live-stamp" data-i18n>Live</span>
             <span class="mono-inline" id="camResLabel">1280×720</span>
+            <span class="orient-badge hidden" id="camOrientBadge">90°</span>
           </div>
-          <span class="tally-stamp" id="vfTallyTag" data-i18n>Waiting for a pose</span>
+          <div class="booth-head-right">
+            <div class="orient-quick" role="group" aria-label="Camera orientation">
+              <button type="button" class="orient-btn" id="btnRotCcw" title="Rotate left 90°" aria-label="Rotate left 90°">↺</button>
+              <button type="button" class="orient-btn" id="btnRotCw" title="Rotate right 90°" aria-label="Rotate right 90°">↻</button>
+              <button type="button" class="orient-btn active" id="btnQuickFlipH" title="Flip horizontally" aria-label="Flip horizontally" aria-pressed="true">↔</button>
+              <button type="button" class="orient-btn" id="btnQuickFlipV" title="Flip vertically" aria-label="Flip vertically" aria-pressed="false">↕</button>
+            </div>
+            <span class="tally-stamp" id="vfTallyTag" data-i18n>Waiting for a pose</span>
+          </div>
         </div>
 
         <div class="booth-frame">

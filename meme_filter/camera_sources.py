@@ -404,6 +404,7 @@ class PhoneCameraServer:
         port: int = 8766,
         base_dir: Path | str | None = None,
         status_provider: Callable[[], dict[str, Any]] | None = None,
+        control_handler: Callable[[str, str], dict[str, Any]] | None = None,
         bind_host: str = "0.0.0.0",
     ):
         self.bind_host = bind_host
@@ -412,6 +413,7 @@ class PhoneCameraServer:
         self.phone_html_path = self.base_dir / "web" / "phone.html"
         self.cert_dir = self.base_dir / "certs"
         self._status_provider = status_provider
+        self._control_handler = control_handler
 
         self._lock = threading.Lock()
         self._frame_cond = threading.Condition(self._lock)
@@ -488,6 +490,29 @@ class PhoneCameraServer:
 
             def do_POST(self):
                 path = self.path.split("?", 1)[0]
+                if path == "/phone/control":
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if length <= 0 or length > 16_384:
+                        self._send(HTTPStatus.BAD_REQUEST, b'{"error":"invalid payload"}', "application/json; charset=utf-8")
+                        return
+                    raw = self.rfile.read(length)
+                    try:
+                        payload = json.loads(raw.decode("utf-8"))
+                        if parent._control_handler is None:
+                            resp = {"error": "Phone controls unavailable"}
+                        else:
+                            resp = parent._control_handler(
+                                str(payload.get("key", "")),
+                                str(payload.get("value", "")),
+                            )
+                    except Exception as e:
+                        resp = {"error": str(e)}
+                    self._send(
+                        HTTPStatus.OK,
+                        json.dumps(resp, ensure_ascii=False).encode("utf-8"),
+                        "application/json; charset=utf-8",
+                    )
+                    return
                 if path != "/phone/frame":
                     self._send(HTTPStatus.NOT_FOUND, b"Not Found", "text/plain")
                     return
@@ -534,6 +559,9 @@ class PhoneCameraServer:
                     "countdown": st.get("countdown"),
                     "photo_saved": st.get("photo_saved"),
                     "reason": st.get("reason", ""),
+                    "rotation": st.get("rotation", 0),
+                    "mirror": st.get("mirror"),
+                    "flip_v": st.get("flip_v", False),
                 }
                 self._send(
                     HTTPStatus.OK,

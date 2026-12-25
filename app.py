@@ -52,6 +52,7 @@ from meme_filter.web_server import WebStreamServer
 BASE_DIR = Path(__file__).resolve().parent
 MODES = ["split", "overlay", "takeover"]
 ENGINES = ["hybrid", "personal", "auto"]
+CAMERA_ROTATIONS = (0, 90, 180, 270)
 CV_FPS_PRESETS = (15, 24, 30, 0)
 CV_FPS_PATH = BASE_DIR / "profiles" / "cv_fps.txt"
 RES_PRESETS: list[tuple[int, int]] = [
@@ -103,6 +104,34 @@ def should_mirror_frame(
     return True
 
 
+def orient_camera_frame(
+    frame: np.ndarray,
+    rotation: int = 0,
+    mirror: bool = False,
+    flip_v: bool = False,
+) -> np.ndarray:
+    """Rotate (0/90/180/270 deg clockwise), then flip vertically/horizontally.
+
+    Rotation is applied first so horizontal mirror and vertical flip always match
+    the upright viewer axes and Virtual Camera `unmirror_cam` cleanly reverses only
+    the final horizontal mirror.
+    """
+    rot = int(rotation) % 360
+    if rot == 90:
+        frame = cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)
+    elif rot == 180:
+        frame = cv2.rotate(frame, cv2.ROTATE_180)
+    elif rot == 270:
+        frame = cv2.rotate(frame, cv2.ROTATE_90_COUNTERCLOCKWISE)
+    if flip_v and mirror:
+        frame = cv2.flip(frame, -1)
+    elif flip_v:
+        frame = cv2.flip(frame, 0)
+    elif mirror:
+        frame = cv2.flip(frame, 1)
+    return frame
+
+
 def load_cv_fps(path: Path) -> int:
     """The interactive preset is shared by all packs and both interfaces."""
     try:
@@ -137,6 +166,8 @@ def parse_args(argv: list[str] | None = None, *, default_cv_fps: int = 0) -> arg
     p.add_argument("--no-face-memes", action="store_true", help="Start with the 6 facial-expression memes disabled")
     p.add_argument("--calibrate", action="store_true", help="Start 2s NEUTRAL baseline calibration immediately")
     p.add_argument("--no-mirror", action="store_true", help="Disable horizontal webcam mirror flip")
+    p.add_argument("--rotate", type=int, choices=CAMERA_ROTATIONS, default=0, help="Rotate camera frame clockwise in degrees (default: 0)")
+    p.add_argument("--flip-v", action="store_true", help="Flip camera frame vertically")
     p.add_argument("--web", action="store_true", help="Run Meme Booth Web UI in browser (default)")
     p.add_argument("--app", action="store_true", help="Open Meme Booth Web UI as a native frameless desktop app window")
     p.add_argument("--desktop", action="store_true", help="Use Desktop OpenCV GUI window instead of Web UI")
@@ -469,6 +500,8 @@ def main() -> int:
         "local_index": init_cam_index,
         "is_android_usb": init_is_android_usb,
         "mirror_override": None,
+        "rotation": int(args.rotate),
+        "flip_v": bool(args.flip_v),
         "last_url": args.camera_url,
         "pending_source": None,
         "local_cameras": local_cams_cache,
@@ -541,6 +574,32 @@ def main() -> int:
         ok_vc, msg_vc = virtual_cam.start()
         print(f"[VirtualCam] {msg_vc}")
 
+    def on_phone_control(key: str, value: str) -> dict:
+        if key == "rotate":
+            if value in ("cw", "90_cw", ""):
+                rotate_camera(90)
+            elif value in ("ccw", "90_ccw"):
+                rotate_camera(-90)
+            elif value in {"0", "90", "180", "270"}:
+                set_rotation(int(value))
+            else:
+                return {"error": "Invalid rotation value"}
+        elif key == "flip_h":
+            toggle_mirror()
+        elif key == "flip_v":
+            toggle_flip_v()
+        elif key == "reset_orientation":
+            reset_orientation()
+        else:
+            return {"error": "Unsupported phone control"}
+        return {
+            "ok": True,
+            "rotation": state["rotation"],
+            "mirror": is_mirror_enabled(),
+            "flip_v": state["flip_v"],
+            "toast": state["toast"],
+        }
+
     phone_server = PhoneCameraServer(
         port=args.phone_port,
         base_dir=BASE_DIR,
@@ -550,7 +609,11 @@ def main() -> int:
             "countdown": state["countdown"] if state["source_id"] == "phone_web" else None,
             "photo_saved": state["photo_saved"] if state["source_id"] == "phone_web" else None,
             "reason": state["last_reason"],
+            "rotation": state["rotation"],
+            "mirror": is_mirror_enabled(),
+            "flip_v": state["flip_v"],
         },
+        control_handler=on_phone_control,
     )
 
     def get_cameras_info() -> dict:
@@ -584,6 +647,32 @@ def main() -> int:
         nxt = not is_mirror_enabled()
         state["mirror_override"] = nxt
         set_toast(tr("Mirror camera: {}", on_off(nxt)))
+
+    def set_rotation(deg: int):
+        norm = int(deg) % 360
+        if norm not in CAMERA_ROTATIONS:
+            return
+        state["rotation"] = norm
+        cv_worker.reset()
+        auto_capture.reset()
+        set_toast(tr("Camera rotation: {}°", norm))
+
+    def rotate_camera(delta: int = 90):
+        set_rotation((state["rotation"] + delta) % 360)
+
+    def toggle_flip_v():
+        state["flip_v"] = not state["flip_v"]
+        cv_worker.reset()
+        auto_capture.reset()
+        set_toast(tr("Flip camera vertically: {}", on_off(state["flip_v"])))
+
+    def reset_orientation():
+        state["rotation"] = 0
+        state["flip_v"] = False
+        state["mirror_override"] = None
+        cv_worker.reset()
+        auto_capture.reset()
+        set_toast(tr("Camera orientation reset"))
 
     def build_web_state(
         *,
@@ -645,6 +734,8 @@ def main() -> int:
             "engine": detector.detection_mode,
             "debug": state["debug"],
             "mirror": mirror_active,
+            "rotation": state["rotation"],
+            "flip_v": state["flip_v"],
             "calibrated": detector.personal.baseline.calibrated,
             "trained_counts": (
                 trained_counts
@@ -871,6 +962,8 @@ def main() -> int:
                     toggle_auto_capture()
                 elif value == "mirror":
                     toggle_mirror()
+                elif value == "flip_v":
+                    toggle_flip_v()
                 elif value == "two_people":
                     toggle_two_people()
                 elif value == "debug":
@@ -884,6 +977,17 @@ def main() -> int:
                     )
                 elif value == "guide":
                     state["guide"] = not state["guide"]
+            elif key == "rotate":
+                if value in ("cw", "90_cw", ""):
+                    rotate_camera(90)
+                elif value in ("ccw", "90_ccw"):
+                    rotate_camera(-90)
+                elif value in {"0", "90", "180", "270"}:
+                    set_rotation(int(value))
+                else:
+                    return {"error": "Invalid rotation value"}
+            elif key == "reset_orientation":
+                reset_orientation()
             elif key == "strip":
                 if value == "start":
                     toggle_photo_strip("start")
@@ -1015,6 +1119,8 @@ def main() -> int:
                 "trained_count": len(detector.personal.trained_meme_ids()),
                 "debug": state["debug"],
                 "mirror": is_mirror_enabled(),
+                "rotation": state["rotation"],
+                "flip_v": state["flip_v"],
                 "face_expressions": detector.face_expressions_enabled,
                 "camera_source": state["source_id"],
                 "camera_label": state["source_label"],
@@ -1055,8 +1161,8 @@ def main() -> int:
             "  [M] Change layout (split / PiP / full screen)  |  [F] Toggle facial expressions\n"
             "  [R] Change resolution  |  [B] Calibrate for 2s  |  [C] Switch cameras\n"
             "  [A] Toggle auto capture (hold a pose for 3s)  |  [4] 4-cut strip  |  [2] 2-person mode\n"
-            "  [V] Virtual cam  |  [I] Detection FPS  |  [H] Mirror  |  [S] Capture  |  [Q] Quit\n"
-            "  [T] Teach a pose ([ / ], SPACE, X)  |  [P] Engine  |  [D] Debug\n"
+            "  [V] Virtual cam  |  [I] Detection FPS  |  [O] Rotate 90°  |  [H] Mirror  |  [U] Flip V\n"
+            "  [S] Capture  |  [Q] Quit  |  [T] Teach a pose ([ / ], SPACE, X)  |  [P] Engine  |  [D] Debug\n"
         )
 
     window_name = "Meme Booth"
@@ -1086,6 +1192,8 @@ def main() -> int:
                     state["local_index"] = None
                     state["is_android_usb"] = False
                     state["mirror_override"] = None
+                    state["rotation"] = 0
+                    state["flip_v"] = False
                     cv_worker.reset()
                     cam_fps_times.clear()
                     set_toast(tr("Switched to phone camera. Scan the QR code and start streaming on your phone."), 4.0)
@@ -1105,6 +1213,8 @@ def main() -> int:
                         state["source_label"] = short_nm
                         state["is_android_usb"] = is_usb_cam
                         state["mirror_override"] = None
+                        state["rotation"] = 0
+                        state["flip_v"] = False
                         cv_worker.reset()
                         cam_fps_times.clear()
                         set_toast(tr("Switched to {}", cam_entry['name'] if cam_entry else short_nm), 3.0)
@@ -1124,6 +1234,8 @@ def main() -> int:
                         state["local_index"] = None
                         state["is_android_usb"] = False
                         state["mirror_override"] = None
+                        state["rotation"] = 0
+                        state["flip_v"] = False
                         cv_worker.reset()
                         cam_fps_times.clear()
                         set_toast(tr("Connected to IP camera: {}", url_v), 3.5)
@@ -1202,11 +1314,16 @@ def main() -> int:
                     time.sleep(0.02)
                     continue
 
-            state["cur_res"] = (frame.shape[1], frame.shape[0])
+            raw_w, raw_h = frame.shape[1], frame.shape[0]
+            state["cur_res"] = (raw_w, raw_h)
 
             mirror_active = is_mirror_enabled()
-            if mirror_active:
-                frame = cv2.flip(frame, 1)
+            frame = orient_camera_frame(
+                frame,
+                rotation=state["rotation"],
+                mirror=mirror_active,
+                flip_v=state["flip_v"],
+            )
 
             now = time.monotonic()
             cam_fps_times.append(now)
@@ -1363,8 +1480,8 @@ def main() -> int:
                 web_server.update_cam_frame(cam_out)
                 web_server.update_state(
                     build_web_state(
-                        cam_w=frame.shape[1],
-                        cam_h=frame.shape[0],
+                        cam_w=raw_w,
+                        cam_h=raw_h,
                         manual_id=manual_id,
                         mirror_active=mirror_active,
                         toast=toast,
@@ -1437,6 +1554,10 @@ def main() -> int:
                     toggle_auto_capture()
                 elif key in (ord("h"), ord("H")):
                     toggle_mirror()
+                elif key in (ord("o"), ord("O")):
+                    rotate_camera(90)
+                elif key in (ord("u"), ord("U")):
+                    toggle_flip_v()
                 elif key == ord("4"):
                     toggle_photo_strip("toggle")
                 elif key == ord("2"):

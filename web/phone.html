@@ -118,6 +118,11 @@
       grid-template-columns: 1fr 1fr;
       gap: 8px;
     }
+    .orient-controls {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr 1fr;
+      gap: 8px;
+    }
     .btn, select {
       border: 2px solid var(--ink);
       background: var(--sheet);
@@ -130,6 +135,8 @@
       cursor: pointer;
     }
     .btn:active { transform: translate(2px, 2px); box-shadow: none; }
+    .btn.active { background: var(--lemon); color: var(--ink); }
+    .btn-sm { padding: 8px 8px; font-size: 0.8rem; }
     .btn-start { background: var(--cobalt); color: #fff; grid-column: span 2; }
     .btn-stop { background: var(--rec); color: #fff; grid-column: span 2; }
     .status {
@@ -176,6 +183,12 @@
         </select>
       </div>
 
+      <div class="orient-controls" role="group" aria-label="Camera orientation">
+        <button class="btn btn-sm" id="btnPhoneRotate" data-i18n>Rotate 90°</button>
+        <button class="btn btn-sm" id="btnPhoneFlipH" aria-pressed="false" data-i18n>Flip H</button>
+        <button class="btn btn-sm" id="btnPhoneFlipV" aria-pressed="false" data-i18n>Flip V</button>
+      </div>
+
       <div class="status" id="statusText">
         <span data-i18n>Tap Stream camera to PC to use your phone as a webcam for Meme Booth.</span>
       </div>
@@ -195,6 +208,9 @@
       const fpsTag = document.getElementById("fpsTag");
       const btnToggle = document.getElementById("btnToggle");
       const btnFlip = document.getElementById("btnFlip");
+      const btnPhoneRotate = document.getElementById("btnPhoneRotate");
+      const btnPhoneFlipH = document.getElementById("btnPhoneFlipH");
+      const btnPhoneFlipV = document.getElementById("btnPhoneFlipV");
       const resSel = document.getElementById("resSel");
       const statusText = document.getElementById("statusText");
       const errBox = document.getElementById("errBox");
@@ -212,11 +228,40 @@
       let error = null;
       let boothState = {};
 
+      function renderOrientation() {
+        const rot = Number(boothState.rotation || 0);
+        btnPhoneRotate.textContent = rot ? t("Rotate ({}°)", rot) : t("Rotate 90°");
+        btnPhoneRotate.classList.toggle("active", rot !== 0);
+        const mir = Boolean(boothState.mirror);
+        btnPhoneFlipH.classList.toggle("active", mir);
+        btnPhoneFlipH.setAttribute("aria-pressed", String(mir));
+        const fv = Boolean(boothState.flip_v);
+        btnPhoneFlipV.classList.toggle("active", fv);
+        btnPhoneFlipV.setAttribute("aria-pressed", String(fv));
+      }
+
       function renderBanner() {
         const name = boothState.active_meme_name;
         const label = i18n.captureNotice(boothState) || (name ? t("Now showing: {}", t(name)) : "");
         memeBanner.textContent = label;
         memeBanner.classList.toggle("show", Boolean(label));
+        renderOrientation();
+      }
+
+      async function sendPhoneControl(key, value) {
+        try {
+          const res = await fetch("/phone/control", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ key, value }),
+          });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (data && !data.error) {
+            boothState = { ...boothState, ...data };
+            renderOrientation();
+          }
+        } catch (_) {}
       }
 
       function renderLabels() {
@@ -387,9 +432,21 @@
         facingMode = facingMode === "user" ? "environment" : "user";
         if (running) startStream();
       });
+      btnPhoneRotate.addEventListener("click", () => sendPhoneControl("rotate", "cw"));
+      btnPhoneFlipH.addEventListener("click", () => sendPhoneControl("flip_h", "1"));
+      btnPhoneFlipV.addEventListener("click", () => sendPhoneControl("flip_v", "1"));
       resSel.addEventListener("change", () => {
         if (running) startStream();
       });
+      fetch("/phone/status")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((st) => {
+          if (st) {
+            boothState = { ...boothState, ...st };
+            renderOrientation();
+          }
+        })
+        .catch(() => {});
     })();
   </script>
 </body>

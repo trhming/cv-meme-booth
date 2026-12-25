@@ -451,5 +451,20 @@
   "Landmarks, gestures & AI telemetry": "Khung xương, cử chỉ & thông số AI",
   "Mirror camera": "Lật gương camera",
   "Flip camera feed horizontally": "Đảo trái–phải khung hình camera",
-  "Mirror camera: {}": "Lật gương camera: {}"
+  "Mirror camera: {}": "Lật gương camera: {}",
+  "Flip vertically": "Lật dọc camera",
+  "Flip camera feed upside down": "Đảo trên–dưới khung hình camera",
+  "Flip camera vertically: {}": "Lật dọc camera: {}",
+  "Camera rotation": "Xoay camera",
+  "Camera rotation: {}°": "Xoay camera: {}°",
+  "Camera orientation": "Hướng camera",
+  "Camera orientation reset": "Đã đặt lại hướng camera",
+  "Rotate sideways or upside-down phone cameras.": "Xoay camera điện thoại bị nằm ngang hoặc lộn ngược.",
+  "Rotate left 90°": "Xoay trái 90°",
+  "Rotate right 90°": "Xoay phải 90°",
+  "Flip horizontally": "Lật ngang camera",
+  "Rotate 90°": "Xoay 90°",
+  "Rotate ({}°)": "Xoay ({}°)",
+  "Flip H": "Lật ngang",
+  "Flip V": "Lật dọc"
 }

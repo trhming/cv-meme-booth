@@ -588,7 +588,7 @@ def run_unit_tests():
     assert decoded_qr == qr_url, f"QR decode mismatch: {decoded_qr!r} != {qr_url!r}"
 
     # 6b. Local cameras, Multi-Distro Linux Detector (Arch/CachyOS/Manjaro, Ubuntu/Debian, Fedora, RHEL/Rocky, openSUSE, Void, Alpine)
-    from app import should_mirror_frame
+    from app import orient_camera_frame, parse_args, should_mirror_frame
     from meme_filter.camera_sources import MIN_SCRCPY_VERSION, _parse_scrcpy_version, detect_linux_distro_plan
     cams = list_local_cameras()
     assert isinstance(cams, list)
@@ -606,6 +606,32 @@ def run_unit_tests():
     assert should_mirror_frame(None, no_mirror_flag=False, is_android_usb=False, is_rear_camera=True) is False
     assert should_mirror_frame(True, no_mirror_flag=True, is_android_usb=True, is_rear_camera=True) is True
     assert should_mirror_frame(False, no_mirror_flag=False, is_android_usb=False) is False
+
+    # Orientation transform: 0/90/180/270 clockwise rotation + horizontal mirror + vertical flip + CLI flags
+    a_orient_def = parse_args([])
+    assert a_orient_def.rotate == 0 and a_orient_def.flip_v is False
+    a_orient_set = parse_args(["--rotate", "270", "--flip-v"])
+    assert a_orient_set.rotate == 270 and a_orient_set.flip_v is True
+    grid = np.zeros((2, 3, 3), dtype=np.uint8)
+    grid[0, 0] = (10, 20, 30)  # top-left
+    grid[0, 2] = (40, 50, 60)  # top-right
+    grid[1, 0] = (70, 80, 90)  # bottom-left
+    grid[1, 2] = (100, 110, 120)  # bottom-right
+    assert np.array_equal(orient_camera_frame(grid, 0, False, False), grid)
+    r90 = orient_camera_frame(grid, 90, False, False)
+    assert r90.shape == (3, 2, 3) and tuple(r90[0, 1]) == (10, 20, 30) and tuple(r90[0, 0]) == (70, 80, 90)
+    r180 = orient_camera_frame(grid, 180, False, False)
+    assert r180.shape == (2, 3, 3) and tuple(r180[1, 2]) == (10, 20, 30) and tuple(r180[0, 0]) == (100, 110, 120)
+    r270 = orient_camera_frame(grid, 270, False, False)
+    assert r270.shape == (3, 2, 3) and tuple(r270[2, 0]) == (10, 20, 30) and tuple(r270[0, 0]) == (40, 50, 60)
+    fh = orient_camera_frame(grid, 0, mirror=True, flip_v=False)
+    assert tuple(fh[0, 2]) == (10, 20, 30) and tuple(fh[0, 0]) == (40, 50, 60)
+    fv = orient_camera_frame(grid, 0, mirror=False, flip_v=True)
+    assert tuple(fv[1, 0]) == (10, 20, 30) and tuple(fv[0, 0]) == (70, 80, 90)
+    fboth = orient_camera_frame(grid, 90, mirror=True, flip_v=True)
+    assert np.array_equal(fboth, cv2.flip(cv2.flip(r90, 0), 1))
+    # Virtual Camera unmirror_cam reverses only final horizontal mirror after rotation & flip_v
+    assert np.array_equal(cv2.flip(fboth, 1), orient_camera_frame(grid, 90, mirror=False, flip_v=True))
 
     no_which = lambda _name: None
     p_cachy = detect_linux_distro_plan('ID=cachyos\nID_LIKE=arch\nPRETTY_NAME="CachyOS"', which_fn=no_which, kernel_release="7.4.0-2-cachyos", headers_exist=False)
@@ -627,13 +653,22 @@ def run_unit_tests():
     p_alp = detect_linux_distro_plan('ID=alpine\nPRETTY_NAME="Alpine Linux"', which_fn=no_which, headers_exist=True)
     assert p_alp["family"] == "alpine" and p_alp["pkg_manager"] == "apk"
 
-    # 6c. Mode B: Companion HTTPS PhoneCameraServer GET /phone + POST /phone/frame + non-blocking TLS preconnect
+    # 6c. Mode B: Companion HTTPS PhoneCameraServer GET /phone + POST /phone/frame + POST /phone/control + non-blocking TLS preconnect
     import socket
+    phone_ctrl_log: list[tuple[str, str]] = []
     with tempfile.TemporaryDirectory() as tmp:
         psrv = PhoneCameraServer(
             port=0,
             base_dir=BASE_DIR,
-            status_provider=lambda: {"active_meme_id": "absolute_cinema", "active_meme_name": "Absolute Cinema", "reason": "ok"},
+            status_provider=lambda: {
+                "active_meme_id": "absolute_cinema",
+                "active_meme_name": "Absolute Cinema",
+                "reason": "ok",
+                "rotation": 90,
+                "mirror": False,
+                "flip_v": True,
+            },
+            control_handler=lambda k, v: (phone_ctrl_log.append((k, v)) or {"ok": True, "rotation": 90, "mirror": False, "flip_v": True}),
             bind_host="127.0.0.1",
         )
         psrv.cert_dir = Path(tmp) / "certs"
@@ -649,8 +684,19 @@ def run_unit_tests():
             with urllib.request.urlopen(f"{base_p}/phone", timeout=3, context=ctx) as r:
                 body = r.read()
                 assert r.status == 200 and b"Meme Booth" in body and b"langSelect" in body
+                assert b"btnPhoneRotate" in body and b"btnPhoneFlipH" in body and b"btnPhoneFlipV" in body
             with urllib.request.urlopen(f"{base_p}/i18n.js", timeout=3, context=ctx) as r:
                 assert b"Stream camera to PC" in r.read()
+            req_pctrl = urllib.request.Request(
+                f"{base_p}/phone/control",
+                data=json.dumps({"key": "rotate", "value": "cw"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req_pctrl, timeout=3, context=ctx) as r:
+                resp_pc = json.loads(r.read().decode("utf-8"))
+                assert r.status == 200 and resp_pc["ok"] is True and resp_pc["rotation"] == 90
+            assert phone_ctrl_log == [("rotate", "cw")]
             if pinfo["https"]:
                 # Plain HTTP hit on HTTPS port should return 302 redirect to https://.../phone
                 with socket.create_connection(("127.0.0.1", psrv.port), timeout=2) as plain:
@@ -884,6 +930,12 @@ def test_virtual_camera():
     # Overlay idle must output 100% pure clean webcam (zero app chrome / buttons!)
     vc_ov_idle = renderer.render_virtual_cam(cam_in, idle_res, mode="overlay", debug=False)
     assert vc_ov_idle.shape == (720, 1280, 3) and np.array_equal(vc_ov_idle, cam_in)
+
+    # Portrait rotated phone feed (720x1280) must pillarbox cleanly inside 1280x720 rather than cropping head/hands
+    portrait_cam = np.full((1280, 720, 3), (30, 120, 210), dtype=np.uint8)
+    vc_port = renderer.render_virtual_cam(portrait_cam, idle_res, mode="overlay", debug=False)
+    assert vc_port.shape == (720, 1280, 3)
+    assert tuple(vc_port[360, 10]) == (20, 20, 20) and tuple(vc_port[360, 640]) == (30, 120, 210)
 
     # Overlay active pops Polaroid card into top-right corner only
     vc_ov_hit = renderer.render_virtual_cam(cam_in, hit_res, mode="overlay", debug=False)
@@ -1209,6 +1261,14 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                 ("/", b"btnOptions"),
                 ("/", b"optionsPopover"),
                 ("/", b"btnMirror"),
+                ("/", b"btnFlipV"),
+                ("/", b"btnRotCcw"),
+                ("/", b"btnRotCw"),
+                ("/", b"btnQuickFlipH"),
+                ("/", b"btnQuickFlipV"),
+                ("/", b'data-cam-rotate="90"'),
+                ("/styles.css", b".orient-quick"),
+                ("/app.js", b"syncOrientationControls"),
                 ("/", b"fpsReadout"),
                 ("/", b'data-cv-fps="0"'),
                 ("/app.js", b"cv_fps_limit"),
@@ -1259,6 +1319,8 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                 ("mode", "overlay"),
                 ("resolution", "1920x1080"),
                 ("cv_fps_limit", "24"),
+                ("rotate", "cw"),
+                ("toggle", "flip_v"),
                 ("toggle", "face_expr"),
                 ("toggle", "two_people"),
                 ("strip", "start"),
@@ -1276,6 +1338,8 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                 ("mode", "overlay"),
                 ("resolution", "1920x1080"),
                 ("cv_fps_limit", "24"),
+                ("rotate", "cw"),
+                ("toggle", "flip_v"),
                 ("toggle", "face_expr"),
                 ("toggle", "two_people"),
                 ("strip", "start"),

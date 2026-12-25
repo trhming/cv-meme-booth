@@ -43,6 +43,7 @@ Pick a pack in Web Booth or press **K** on the OpenCV desktop. Each pack has its
 ### Cameras and layouts
 
 - Switch between local webcams while streaming. On Linux the picker filters out V4L2 metadata devices. Choose a resolution from 360p to 1080p or enter a custom width and height.
+- **Rotate and flip (`↺` / `↻` / `↔` / `↕`)** — Rotate the incoming feed by `0°`, `90°`, `180°` or `270°` and flip horizontally or vertically before detection, so phones and mounted cameras work in any portrait or landscape orientation. Available on the camera header, inside **Options**, on `/phone`, via `--rotate` / `--flip-v` / `--no-mirror`, or on Desktop with **O** (rotate 90°), **H** (flip horizontally) and **U** (flip vertically).
 - **Option A** — Paste an HTTP, HTTPS or RTSP stream URL from IP Webcam, DroidCam or OBS.
 - **Option B** — Scan the QR code on an iPhone or Android phone to open `/phone` over HTTPS. Web Booth generates the code using the computer's network address. Switch lenses and adjust resolution from the phone browser without installing an app.
 - **Option C** — Use Android 12+ as a USB webcam on Linux with scrcpy and v4l2loopback. The setup tool detects the Linux distribution and selects the appropriate packages. See the [Android USB script](scripts/android_usb_cam.sh) for supported distributions.
@@ -112,6 +113,9 @@ python3 run.py --width 1920 --height 1080           # Request Full HD capture
 python3 run.py --cv-fps 15                          # Limit detection to 15 FPS to reduce CPU usage
 python3 run.py --camera "<CAMERA_INDEX>"            # Select a local camera by index
 python3 run.py --camera-url "<CAMERA_URL>"          # Open an HTTP or RTSP stream
+python3 run.py --rotate 90                          # Rotate camera clockwise (0, 90, 180 or 270)
+python3 run.py --flip-v                             # Flip camera feed vertically
+python3 run.py --no-mirror                          # Disable horizontal mirror flip
 python3 run.py --phone-port 8766                    # Set the phone camera HTTPS port
 python3 run.py --virtual-cam                        # Start Virtual Camera output immediately
 python3 run.py --virtual-cam-mode overlay           # Virtual Camera layout (auto/overlay/takeover/split)

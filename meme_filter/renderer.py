@@ -91,6 +91,14 @@ ENGINE_LABELS = {
     "auto": "Automatic",
 }
 
+
+def _fit_cam_rgb(cam_img: np.ndarray, tw: int, th: int) -> np.ndarray:
+    """Fill landscape cameras edge-to-edge; pillarbox portrait cameras so faces/hands are not cropped."""
+    ih, iw = cam_img.shape[:2]
+    if ih > iw and tw > th:
+        return _fit_contain_rgb(cam_img, tw, th, bg_rgb=COL_INK)
+    return _fit_cover_rgb(cam_img, tw, th)
+
 class FontManager:
     def __init__(self):
         self._bold_path = next((p for p in FONT_BOLD_CANDIDATES if Path(p).exists()), None)
@@ -840,7 +848,7 @@ class MemeRenderer:
                 self._draw_debug_strip(d, result, vx1 + 12, vy1 + 12, calibrated, det_mode)
 
         elif mode == "overlay":
-            canvas = Image.fromarray(_fit_cover_rgb(cam_rgb, self._full_w, self._full_h), mode="RGB").convert("RGBA")
+            canvas = Image.fromarray(_fit_cam_rgb(cam_rgb, self._full_w, self._full_h), mode="RGB").convert("RGBA")
             d = ImageDraw.Draw(canvas)
 
             nx_o = self._draw_stamp(d, 20, 18, brand, fg_rgb=COL_INK, bg_rgb=COL_LEMON, shadow_offset=3, size=14, bold=True)
@@ -884,11 +892,11 @@ class MemeRenderer:
                 pw, ph = 284, 160
                 px1, py1 = 44, fy2 - ph - 18
                 _draw_zine_box(d, (px1 - 6, py1 - 6, px1 + pw + 6, py1 + ph + 6), fill_rgb=COL_SHEET, shadow_offset=4, radius=3)
-                pip = _fit_cover_rgb(cam_rgb, pw, ph)
+                pip = _fit_cam_rgb(cam_rgb, pw, ph)
                 canvas.paste(Image.fromarray(pip, mode="RGB").convert("RGBA"), (px1, py1))
                 d.rectangle((px1, py1, px1 + pw, py1 + ph), outline=(*COL_INK, 255), width=2)
             else:
-                canvas = Image.fromarray(_fit_cover_rgb(cam_rgb, self._full_w, self._full_h), mode="RGB").convert("RGBA")
+                canvas = Image.fromarray(_fit_cam_rgb(cam_rgb, self._full_w, self._full_h), mode="RGB").convert("RGBA")
                 d = ImageDraw.Draw(canvas)
                 nx_t = self._draw_stamp(d, 20, 18, brand, fg_rgb=COL_INK, bg_rgb=COL_LEMON, shadow_offset=3, size=14, bold=True)
                 self._draw_stamp(
@@ -1102,11 +1110,11 @@ class MemeRenderer:
                         cv2.rectangle(out, (px1 - 4 + 4, py1 - 4 + 4), (px1 + pw + 4 + 4, py1 + ph + 4 + 4), ink_bgr, -1)
                         cv2.rectangle(out, (px1 - 5, py1 - 5), (px1 + pw + 5, py1 + ph + 5), sheet_bgr, -1)
                         cv2.rectangle(out, (px1 - 5, py1 - 5), (px1 + pw + 5, py1 + ph + 5), ink_bgr, 2)
-                        pip_bgr = _fit_cover_rgb(cam_src, pw, ph)
+                        pip_bgr = _fit_cam_rgb(cam_src, pw, ph)
                         out[py1 : py1 + ph, px1 : px1 + pw] = pip_bgr
                         cv2.rectangle(out, (px1, py1), (px1 + pw - 1, py1 + ph - 1), ink_bgr, 2)
                         return cv2.flip(out, 1) if flip_output else out
-                out = _fit_cover_rgb(cam_src, out_w, out_h)
+                out = _fit_cam_rgb(cam_src, out_w, out_h)
                 return cv2.flip(out, 1) if flip_output else out
 
             if mode == "split":
@@ -1125,7 +1133,7 @@ class MemeRenderer:
                 cv2.rectangle(out, (lx1, ly1), (lx1 + left_w, ly1 + panel_h), ink_bgr, 2)
                 inner_p = 10
                 vw, vh = left_w - inner_p * 2, panel_h - inner_p * 2
-                out[ly1 + inner_p : ly1 + inner_p + vh, lx1 + inner_p : lx1 + inner_p + vw] = _fit_cover_rgb(cam_src, vw, vh)
+                out[ly1 + inner_p : ly1 + inner_p + vh, lx1 + inner_p : lx1 + inner_p + vw] = _fit_cam_rgb(cam_src, vw, vh)
                 cv2.rectangle(
                     out,
                     (lx1 + inner_p, ly1 + inner_p),
@@ -1143,7 +1151,7 @@ class MemeRenderer:
                 return cv2.flip(out, 1) if flip_output else out
 
             # Default: 'overlay' (Picture-in-Picture — 100% clean webcam when idle, crisp Polaroid pop-in on trigger)
-            out = _fit_cover_rgb(cam_src, out_w, out_h)
+            out = _fit_cam_rgb(cam_src, out_w, out_h)
             has_p1 = bool(shown_id and shown_id in self.images)
             has_p2 = bool(sec_id and sec_id in self.images)
             if has_p1 and has_p2:

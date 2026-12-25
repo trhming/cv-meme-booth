@@ -772,25 +772,29 @@ button, input, select {
   scroll-margin-block: 12px;
 }
 
-.fps-settings {
+.fps-settings,
+.orient-settings {
   display: grid;
   gap: 8px;
   border-top: 2px solid var(--ink);
   padding: 9px 2px 0;
 }
 
-.fps-settings .stamp-tab {
+.fps-settings .stamp-tab,
+.orient-settings .stamp-tab {
   flex: 1 0 auto;
   justify-content: center;
   padding: 0 7px;
 }
 
-.fps-settings .stamp-tab[aria-pressed="true"] {
+.fps-settings .stamp-tab[aria-pressed="true"],
+.orient-settings .stamp-tab[aria-pressed="true"] {
   background: var(--lemon);
   font-weight: 800;
 }
 
-.fps-settings .stamp-tab:focus-visible {
+.fps-settings .stamp-tab:focus-visible,
+.orient-settings .stamp-tab:focus-visible {
   outline: 3px solid var(--cobalt);
   outline-offset: -3px;
 }
@@ -1044,15 +1048,79 @@ button:focus-visible {
 
 .booth-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
 }
 
 .booth-head-left {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.booth-head-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.orient-badge {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+  background: var(--lemon);
+  color: var(--ink);
+}
+
+.orient-quick {
+  display: inline-flex;
+  align-items: stretch;
+  height: 28px;
+  background: var(--sheet);
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.orient-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  border: none;
+  border-right: 2px solid var(--ink);
+  background: var(--sheet);
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+
+.orient-btn:last-child {
+  border-right: none;
+}
+
+.orient-btn:hover {
+  background: #FFF9DB;
+}
+
+.orient-btn.active {
+  background: var(--lemon);
+  color: var(--ink);
+}
+
+.orient-btn:focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: -2px;
 }
 
 .live-stamp {
