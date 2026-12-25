@@ -8,7 +8,7 @@ Meme Booth nhận diện cử chỉ, tư thế và biểu cảm qua webcam hoặ
 
 ## Ảnh demo
 
-Chọn ảnh để xem kích thước đầy đủ. Tên camera và chỉ số FPS trong ảnh chỉ để minh họa. Trên Desktop, nhấn **G** để mở bảng hướng dẫn và **K** để đổi bộ meme.
+Chọn ảnh để xem kích thước đầy đủ. Tên camera và chỉ số FPS trong ảnh chỉ để minh họa. Trên Web Booth, bấm **Hướng dẫn** bên trái **Tùy chọn** để xem các tư thế. Chọn **Xem thử** hoặc **Dạy 2 giây** để quay lại camera, hoặc nhấn **Esc** để đóng bảng. Trên Desktop, nhấn **G** để mở bảng hướng dẫn và **K** để đổi bộ meme.
 
 | Bộ Cổ Điển · 21 meme | Thinking Monkey · 17 tư thế |
 | :---: | :---: |

@@ -23,10 +23,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n>Meme Booth — Automatic pose detection</title>
-  <link rel="stylesheet" href="/styles.css?v=28" />
+  <link rel="stylesheet" href="/styles.css?v=29" />
   <script defer src="/i18n.js"></script>
   <script defer src="/sfx.js?v=25"></script>
-  <script defer src="/app.js?v=31"></script>
+  <script defer src="/app.js?v=32"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -224,10 +224,11 @@
           </div>
         </div>
 
-        <!-- Action Stamps (Compact Option B: Options ▾ · SFX · Take photo | ▾) -->
+        <!-- Booth actions -->
         <div class="bar-group action-group">
           <button class="zine-btn zine-btn-rec hidden" id="btnTopExitPreview" title="Exit preview (Esc)" data-i18n>Exit preview</button>
 
+          <button type="button" class="zine-btn" id="btnGuide" aria-haspopup="dialog" aria-controls="guideDialog" data-i18n>Guide</button>
           <!-- Detection and booth options -->
           <div class="menu-control" id="optionsControl">
             <button type="button" class="zine-btn zine-btn-menu" id="btnOptions" aria-expanded="false" aria-haspopup="dialog" title="Detection &amp; booth options">
@@ -478,21 +479,19 @@
         </div>
       </aside>
     </main>
-
-    <!-- Bottom: Multi-Pack Zine Index -->
-    <section class="index-section" id="indexSection" aria-label="27 poses and expressions">
-      <div class="index-head">
-        <div>
-          <h2 class="index-title" id="indexTitle" data-i18n>27 poses and expressions</h2>
-          <p class="index-sub"><span data-i18n>Click</span> <strong data-i18n>Teach 2s</strong> <span data-i18n>on a card to teach the model your own pose or expression (512-dimensional AU embedding).</span></p>
-        </div>
-        <div class="filter-bar" id="filterChips" role="tablist" aria-label="Filter poses">
-        </div>
-      </div>
-
-      <div class="pose-grid" id="memeGrid"></div>
-    </section>
   </div>
+
+  <dialog class="guide-dialog" id="guideDialog" aria-labelledby="indexTitle" closedby="any">
+    <div class="index-head">
+      <h2 class="index-title" id="indexTitle" data-i18n>Guide</h2>
+      <button type="button" class="zine-btn zine-btn-sm" id="btnCloseGuide" autofocus data-i18n>Close</button>
+    </div>
+    <div class="guide-body">
+      <p class="index-sub"><span data-i18n>Click</span> <strong data-i18n>Teach 2s</strong> <span data-i18n>on a card to teach the model your own pose or expression (512-dimensional AU embedding).</span></p>
+      <div class="filter-bar" id="filterChips" role="group" aria-label="Filter poses"></div>
+      <div class="pose-grid" id="memeGrid"></div>
+    </div>
+  </dialog>
 
   <!-- 4-Cut Photo Strip Result Modal -->
   <div class="strip-modal-backdrop hidden" id="stripModal" role="dialog" aria-modal="true" aria-label="4-Cut Photo Strip Ready">

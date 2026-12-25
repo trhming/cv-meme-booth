@@ -8,7 +8,7 @@ Meme Booth matches your gestures, poses and facial expressions to memes in real 
 
 ## Screenshots
 
-Select an image to see it at full size. Camera names and FPS readings are examples. On the desktop, press **G** to open the guide and **K** to switch packs.
+Select an image to see it at full size. Camera names and FPS readings are examples. In Web Booth, click **Guide** to the left of **Options** to browse poses. Choose **Preview** or **Teach 2s** to return to the camera, or press **Esc** to close the guide. On the desktop, press **G** to open the guide and **K** to switch packs.
 
 | Classic · 21 memes | Thinking Monkey · 17 poses |
 | :---: | :---: |

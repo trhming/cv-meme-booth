@@ -185,7 +185,7 @@
   const stripDownloadLink = document.getElementById("stripDownloadLink");
   const btnCloseStripModal = document.getElementById("btnCloseStripModal");
   const btnShootStripAgain = document.getElementById("btnShootStripAgain");
-  const indexSection = document.getElementById("indexSection");
+  const guideDialog = document.getElementById("guideDialog");
   const indexTitle = document.getElementById("indexTitle");
   const filterChips = document.getElementById("filterChips");
   const memeGrid = document.getElementById("memeGrid");
@@ -315,7 +315,6 @@
         ? t("{} guide", activePackMeta.name)
         : t("{} poses and expressions", catalog.length);
       indexTitle.textContent = heading;
-      if (indexSection) indexSection.setAttribute("aria-label", heading);
     }
     rebuildFilterTabs();
     renderGrid(window.__lastTrainedCounts || {}, null);
@@ -1018,7 +1017,15 @@
   btnExitPreview.addEventListener("click", () => sendControl("preview", ""));
   btnTopExitPreview.addEventListener("click", () => sendControl("preview", ""));
 
+  document.getElementById("btnGuide").addEventListener("click", () => {
+    closeAllPopovers();
+    guideDialog.showModal();
+    renderGrid(window.__lastTrainedCounts || {}, lastShownMemeId);
+  });
+  document.getElementById("btnCloseGuide").addEventListener("click", () => guideDialog.close());
+
   window.addEventListener("keydown", (e) => {
+    if (guideDialog.open) return; // Native Escape must not cancel a strip or preview.
     if (e.key === "Escape") {
       if (stripModal && !stripModal.classList.contains("hidden")) {
         stripModal.classList.add("hidden");
@@ -1051,6 +1058,7 @@
   }
 
   function renderGrid(trainedCounts, activeId) {
+    if (!guideDialog.open) return;
     const items = catalog.filter((m) => matchesFilter(m, trainedCounts));
     memeGrid.innerHTML = "";
 
@@ -1083,8 +1091,12 @@
         </div>
       `;
 
-      cell.querySelector('[data-act="record"]').addEventListener("click", () => sendControl("record", m.id));
+      cell.querySelector('[data-act="record"]').addEventListener("click", () => {
+        guideDialog.close();
+        sendControl("record", m.id);
+      });
       cell.querySelector('[data-act="preview"]').addEventListener("click", () => {
+        guideDialog.close();
         sendControl("preview", lastManualMemeId === m.id ? "" : m.id);
       });
       const clr = cell.querySelector('[data-act="clear"]');
@@ -1195,6 +1207,7 @@
           stripDownloadLink.href = state.latest_strip_url;
           stripDownloadLink.download = state.latest_strip_name || "meme_strip.png";
         }
+        if (guideDialog.open) guideDialog.close();
         if (stripModal) stripModal.classList.remove("hidden");
       }
     }
@@ -1372,7 +1385,7 @@
     if (trainedSig !== lastTrainedSig || manualChanged) {
       lastTrainedSig = trainedSig;
       renderGrid(trainedCounts, shownId);
-    } else if (shownId !== lastShownMemeId) {
+    } else if (guideDialog.open && shownId !== lastShownMemeId) {
       document.querySelectorAll(".pose-cell").forEach((el) => {
         el.classList.toggle("is-live", el.dataset.memeId === shownId);
       });
