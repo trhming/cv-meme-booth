@@ -1141,6 +1141,10 @@ class AndroidUsbCamManager:
 
     def __init__(self):
         self._proc: subprocess.Popen | None = None
+        self._process_lock = threading.Lock()
+        self._device_lock = threading.Lock()
+        self._serials: dict[str, str] = {}
+        self._active_device_id = ""
         self._active_sink: str | None = None
         self._active_index: int | None = None
         self._install_lock = threading.Lock()
@@ -1204,23 +1208,47 @@ class AndroidUsbCamManager:
         sinks.sort(key=lambda s: (1 if "meme booth" in s["name"].lower() else 0, s["index"]))
         return sinks
 
-    def _adb_devices(self) -> list[str]:
+    def _adb_devices(self) -> list[dict[str, str]]:
+        """Keep serials private and selection IDs stable across ADB list reordering."""
         adb = shutil.which("adb")
         if not adb:
             return []
         try:
-            res = subprocess.run([adb, "devices"], capture_output=True, text=True, timeout=4)
-            devs = []
-            for line in res.stdout.splitlines()[1:]:
-                parts = line.strip().split()
-                if len(parts) >= 2 and parts[1] == "device":
-                    devs.append(parts[0])
-            return devs
-        except Exception:
+            res = subprocess.run([adb, "devices", "-l"], capture_output=True, text=True, timeout=4, check=True)
+        except (OSError, subprocess.SubprocessError):
             return []
+        devices = []
+        with self._device_lock:
+            for line in res.stdout.splitlines():
+                parts = line.split()
+                if len(parts) < 2 or parts[1] != "device":
+                    continue
+                serial = parts[0]
+                if ":" in serial or serial.startswith("emulator-") or "._adb-tls-connect." in serial:
+                    continue
+                model = next((v[6:] for v in parts[2:] if v.startswith("model:")), "")
+                if not model or serial in model:
+                    model = "Android"
+                key = self._serials.setdefault(serial, str(len(self._serials) + 1))
+                devices.append({"id": key, "name": model.replace("_", " ")})
+        return sorted(devices, key=lambda device: int(device["id"]))
 
     def is_running(self) -> bool:
-        return self._proc is not None and self._proc.poll() is None
+        proc = self._proc
+        return proc is not None and proc.poll() is None
+
+    @property
+    def active_index(self) -> int | None:
+        return self._active_index if self.is_running() else None
+
+    def disconnected(self, index: int) -> bool:
+        """Poll scrcpy without running ADB or waiting on a camera switch."""
+        if not self._process_lock.acquire(blocking=False):
+            return False
+        try:
+            return self.active_index != index
+        finally:
+            self._process_lock.release()
 
     def is_installing(self) -> bool:
         with self._install_lock:
@@ -1285,7 +1313,8 @@ class AndroidUsbCamManager:
             "install_state": inst_state,
             "install_message": inst_msg,
             "active_sink": self._active_sink if self.is_running() else None,
-            "active_index": self._active_index if self.is_running() else None,
+            "active_index": self.active_index,
+            "active_device_id": self._active_device_id if self.is_running() else "",
             "hints": missing_hints,
         }
 
@@ -1294,6 +1323,7 @@ class AndroidUsbCamManager:
         auto_start_facing: str | None = None,
         size: str = "1280x720",
         on_started: Callable[[int], None] | None = None,
+        device_id: str = "",
     ) -> tuple[bool, str]:
         """Auto-detect Linux distro, install missing packages & load v4l2loopback asynchronously."""
         st = self.status()
@@ -1318,7 +1348,7 @@ class AndroidUsbCamManager:
 
         if not steps:
             if auto_start_facing:
-                ok_s, msg_s, s_idx = self.start(facing=auto_start_facing, size=size)
+                ok_s, msg_s, s_idx = self.start(facing=auto_start_facing, size=size, device_id=device_id)
                 if ok_s and s_idx is not None and on_started:
                     on_started(s_idx)
                 return ok_s, msg_s
@@ -1358,7 +1388,7 @@ class AndroidUsbCamManager:
                 final_msg = tr("Ready on {} (adb, scrcpy and virtual camera /dev/video10)!", plan['name'])
                 if auto_start_facing:
                     if post["adb_devices"]:
-                        ok_s, msg_s, s_idx = self.start(facing=auto_start_facing, size=size)
+                        ok_s, msg_s, s_idx = self.start(facing=auto_start_facing, size=size, device_id=device_id)
                         final_msg = msg_s
                         if ok_s and s_idx is not None and on_started:
                             on_started(s_idx)
@@ -1377,7 +1407,11 @@ class AndroidUsbCamManager:
         self._install_thread.start()
         return True, tr("{}...", action_lbl)
 
-    def start(self, facing: str = "front", size: str = "1280x720") -> tuple[bool, str, int | None]:
+    def start(self, facing: str = "front", size: str = "1280x720", device_id: str = "") -> tuple[bool, str, int | None]:
+        with self._process_lock:
+            return self._start(facing, size, device_id)
+
+    def _start(self, facing: str, size: str, device_id: str) -> tuple[bool, str, int | None]:
         st = self.status()
         if not st["supported_os"]:
             return False, tr("Option C (scrcpy over USB) requires Linux."), None
@@ -1389,7 +1423,17 @@ class AndroidUsbCamManager:
         if not st["adb_devices"]:
             return False, tr("No Android phone detected. Enable USB debugging and approve the connection on your phone."), None
 
-        self.stop()
+        devices = st["adb_devices"]
+        if not device_id:
+            if len(devices) != 1:
+                return False, tr("Choose an Android phone before starting the USB camera."), None
+            device_id = devices[0]["id"]
+        if not any(device["id"] == device_id for device in devices):
+            return False, tr("Selected phone disconnected. Choose another phone."), None
+        with self._device_lock:
+            serial = next(key for key, value in self._serials.items() if value == device_id)
+
+        self._stop()
         sink = st["sinks"][0]
         sink_path = sink["path"]
         sink_idx = int(sink["index"])
@@ -1398,6 +1442,7 @@ class AndroidUsbCamManager:
         scrcpy_bin, _ = self._find_scrcpy()
         cmd = [
             scrcpy_bin or shutil.which("scrcpy") or "scrcpy",
+            f"--serial={serial}",
             "--video-source=camera",
             f"--camera-facing={face_arg}",
             f"--camera-size={size}",
@@ -1412,8 +1457,12 @@ class AndroidUsbCamManager:
             if self._proc.poll() is not None:
                 err = (self._proc.stderr.read() if self._proc.stderr else "").strip().splitlines()
                 msg = err[-1] if err else tr("scrcpy exited unexpectedly")
+                with self._device_lock:
+                    for known_serial in self._serials:
+                        msg = msg.replace(known_serial, "Android")
                 self._proc = None
                 return False, tr("Could not start the scrcpy camera: {}", msg), None
+            self._active_device_id = device_id
             self._active_sink = sink_path
             self._active_index = sink_idx
             return True, tr("Android USB camera ({}) connected via {}", face_arg, sink_path), sink_idx
@@ -1422,6 +1471,10 @@ class AndroidUsbCamManager:
             return False, tr("Failed to start scrcpy: {}", e), None
 
     def stop(self):
+        with self._process_lock:
+            self._stop()
+
+    def _stop(self):
         if self._proc is not None:
             try:
                 self._proc.terminate()
@@ -1432,5 +1485,6 @@ class AndroidUsbCamManager:
                 except Exception:
                     pass
             self._proc = None
+            self._active_device_id = ""
             self._active_sink = None
             self._active_index = None

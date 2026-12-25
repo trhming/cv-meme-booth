@@ -174,16 +174,43 @@ if [ "$INSTALL_ONLY" -eq 1 ]; then
 fi
 
 SCRCPY_BIN="$(find_modern_scrcpy)"
-if ! adb devices | grep -qE $'\tdevice$'; then
+serials=()
+models=()
+while read -r serial state details; do
+    [[ "$state" == device ]] || continue
+    case "$serial" in *:*|emulator-*|*._adb-tls-connect.*) continue ;; esac
+    model=Android
+    if [[ "$details" =~ (^|[[:space:]])model:([^[:space:]]+) ]]; then
+        model="${BASH_REMATCH[2]//_/ }"
+        [[ "$model" != *"$serial"* ]] || model=Android
+    fi
+    serials+=("$serial")
+    models+=("$model")
+done < <(adb devices -l)
+
+if (( ${#serials[@]} == 0 )); then
     echo "[!] No Android device connected via USB debugging."
     echo "    1. Enable USB debugging on your Android 12+ phone."
     echo "    2. Connect the USB cable and tap Allow on your phone."
     exit 1
 fi
 
+choice=1
+if (( ${#serials[@]} > 1 )); then
+    echo "Choose an Android phone:"
+    for i in "${!models[@]}"; do
+        printf '  %d. %s\n' "$((i + 1))" "${models[i]}"
+    done
+    if ! read -r -p "Phone number: " choice || ! [[ "$choice" =~ ^[1-9][0-9]*$ ]] || (( choice > ${#serials[@]} )); then
+        echo "[!] Select a valid phone number." >&2
+        exit 1
+    fi
+fi
+
 echo "[ok] Streaming the Android camera ($FACING, $SIZE) -> $SINK ..."
 echo "     Open Meme Booth and select 'Android USB Cam ($SINK)' in the Camera menu."
 exec "$SCRCPY_BIN" \
+    --serial="${serials[choice - 1]}" \
     --video-source=camera \
     --camera-facing="$FACING" \
     --camera-size="$SIZE" \

@@ -996,6 +996,61 @@ def run_unit_tests():
     print(f"[PASS] Camera sources verified (QR decoded, non-blocking HTTPS /phone={pinfo['https']}, {len(cams)} local cams, Android USB status OK)!")
 
 
+def test_android_usb_selection():
+    """Simulate ADB hotplug and scrcpy processes without opening a real camera."""
+    from unittest.mock import Mock, patch
+    from meme_filter import camera_sources as sources
+
+    manager = sources.AndroidUsbCamManager()
+    sink = {"index": 10, "path": "/dev/video10", "name": "Android USB Cam"}
+    first = "fake-a device usb:1-1 model:Sample_Phone transport_id:1"
+    second = "fake-b device usb:1-2 model:Sample_Phone transport_id:2"
+    ignored = "fake-c unauthorized\nemulator-5554 device\nhost:5555 device\nfake._adb-tls-connect._tcp device"
+    with (
+        patch.object(sources.platform, "system", return_value="Linux"),
+        patch.object(sources.shutil, "which", return_value="adb"),
+        patch.object(manager, "_find_scrcpy", return_value=("scrcpy", (3, 1))),
+        patch.object(manager, "_find_loopback_sinks", return_value=[sink]),
+        patch.object(sources.subprocess, "run") as adb,
+        patch.object(sources.subprocess, "Popen") as spawn,
+        patch.object(sources.time, "sleep"),
+    ):
+        def plug(*rows):
+            adb.return_value.stdout = "\n".join(("List of devices attached", ignored, *rows))
+
+        plug()
+        assert not manager.start()[0]
+        plug(first)
+        proc_a, proc_b = Mock(), Mock()
+        proc_a.poll.return_value = proc_b.poll.return_value = None
+        spawn.side_effect = [proc_a, proc_b]
+        assert manager.start()[0] and "--serial=fake-a" in spawn.call_args.args[0]
+        plug(first, second)
+        status = manager.status()
+        assert "fake-" not in json.dumps(status)
+        a, b = status["adb_devices"]
+        assert a["id"] != b["id"] and a["name"] == b["name"] == "Sample Phone"
+        assert status["active_device_id"] == a["id"]
+        assert not manager.start()[0]  # Ambiguous request must preserve the active phone.
+        plug(first)
+        assert not manager.start(device_id=b["id"])[0]
+        proc_a.terminate.assert_not_called()
+        assert not manager.disconnected(10)
+        plug(second, first)
+        assert manager.status()["adb_devices"] == [a, b]
+        started = []
+        assert manager.install_dependencies("back", device_id=b["id"], on_started=started.append)[0]
+        assert started == [10] and spawn.call_count == 2
+        assert "--serial=fake-b" in spawn.call_args.args[0] and "--camera-facing=back" in spawn.call_args.args[0]
+        proc_a.terminate.assert_called_once()
+        plug(first)
+        proc_b.poll.return_value = 1
+        assert manager.disconnected(10) and not manager.status()["active_device_id"]
+        assert spawn.call_count == 2  # No automatic switch to the remaining device.
+        manager.stop()
+    print("[PASS] Android USB selection, duplicate models, stale selection and disconnect verified.")
+
+
 def test_classic_pikachu():
     base = PersonalBaseline(calibrated=True, jaw_open=0.01, mouth_pucker=0.44)
     pika = "surprised_pikachu"
@@ -1692,6 +1747,7 @@ if __name__ == "__main__":
     cli = ap.parse_args()
 
     run_unit_tests()
+    test_android_usb_selection()
     test_classic_pikachu()
     test_auto_capture()
     test_languages()

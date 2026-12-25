@@ -180,7 +180,9 @@ Nếu máy thứ nhất mất mạng, sau 2,5 giây không nhận được hình
   ```
 
   Kiểm tra địa chỉ trên điện thoại có khớp với địa chỉ Web Booth hiển thị trước khi tiếp tục qua cảnh báo chứng chỉ cục bộ. Sau đó bấm **Bật & phát camera về PC**.
-- **Cách C (USB Android 12+ → Linux):** Bật **USB Debugging** trên điện thoại, cắm cáp USB, sau đó bấm nút **`Cài gói (...)`** / **`Bật USB Cam`** ngay trong menu **Nguồn Camera → URL & USB**, hoặc chạy độc lập:
+- **Cách C (USB Android 12+ → Linux):** Bật **USB Debugging** trên điện thoại, cắm cáp USB, sau đó bấm nút **`Cài gói (...)`** / **`Bật USB Cam`** ngay trong menu **Nguồn Camera → URL & USB**. Nếu chỉ cắm một máy, ứng dụng tự chọn máy đó. Nếu cắm nhiều máy, hãy chọn tên mẫu điện thoại trước khi bật camera. Các máy trùng tên có số thứ tự riêng. Cắm thêm máy không làm đổi nguồn đang phát. Để đổi máy, chọn điện thoại khác rồi bấm **Khởi động lại USB**. Nếu rút máy đang phát, hãy chọn máy khác rồi bấm **Bật USB Cam**.
+
+  Khi chạy script trực tiếp, bạn cũng có thể chọn máy theo số thứ tự nếu đang cắm nhiều điện thoại.
   ```bash
   ./scripts/android_usb_cam.sh --install   # Tự nhận distro & cài scrcpy (>=2.5), adb, v4l2loopback
   ./scripts/android_usb_cam.sh             # Dùng camera trước với thiết lập mặc định

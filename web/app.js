@@ -95,6 +95,7 @@
   const usbStatusChips = document.getElementById("usbStatusChips");
   const usbInstallMsg = document.getElementById("usbInstallMsg");
   const usbHints = document.getElementById("usbHints");
+  const usbDeviceSel = document.getElementById("usbDeviceSel");
   const usbFacingSel = document.getElementById("usbFacingSel");
   const btnInstallAndroidUsb = document.getElementById("btnInstallAndroidUsb");
   const btnStartAndroidUsb = document.getElementById("btnStartAndroidUsb");
@@ -477,7 +478,23 @@
         btnInstallAndroidUsb.textContent = t("Load virtual camera");
       }
     }
-    btnStartAndroidUsb.disabled = isInstalling;
+    const devices = usb.adb_devices || [];
+    const deviceList = JSON.stringify([devices, usb.active_device_id, document.documentElement.lang]);
+    if (usbDeviceSel.dataset.list !== deviceList) {
+      const previous = usbDeviceSel.value;
+      usbDeviceSel.dataset.list = deviceList;
+      usbDeviceSel.replaceChildren();
+      if (devices.length > 1) usbDeviceSel.add(new Option(t("Choose an Android phone"), ""));
+      for (const device of devices) {
+        const label = device.id === usb.active_device_id ? t("{} (active)", device.name) : device.name;
+        usbDeviceSel.add(new Option(`${device.id} · ${label}`, device.id));
+      }
+      const selected = devices.some(d => d.id === previous) ? previous : usb.active_device_id;
+      if (selected) usbDeviceSel.value = selected;
+      usbDeviceSel.classList.toggle("hidden", devices.length === 0);
+    }
+    usbDeviceSel.disabled = isInstalling || devices.length < 2;
+    btnStartAndroidUsb.disabled = isInstalling || (devices.length > 1 && !usbDeviceSel.value);
     btnStopAndroidUsb.classList.toggle("hidden", !usb.running);
     btnStartAndroidUsb.textContent = usb.running ? t("Restart USB camera") : t("Start USB camera");
   }
@@ -568,8 +585,12 @@
     });
   }
 
+  usbDeviceSel.addEventListener("change", () => {
+    btnStartAndroidUsb.disabled = !usbDeviceSel.value;
+  });
+
   btnStartAndroidUsb.addEventListener("click", async () => {
-    const resp = await sendControl("camera_source", `android_usb:${usbFacingSel.value}`);
+    const resp = await sendControl("camera_source", `android_usb:${usbFacingSel.value}:${usbDeviceSel.value}`);
     if (resp && resp.cameras) renderCamerasInfo(resp.cameras);
   });
 

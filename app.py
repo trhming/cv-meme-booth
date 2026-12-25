@@ -535,15 +535,15 @@ def main() -> int:
     last_phone_facing: str = "user"
 
     android_usb = AndroidUsbCamManager()
+    managed_usb_index: int | None = None
 
     def _busy_v4l2_indices() -> set[int]:
         busy: set[int] = set()
         if state["local_index"] is not None:
             busy.add(int(state["local_index"]))
-        if android_usb.is_running():
-            u_idx = android_usb.status().get("active_index")
-            if u_idx is not None:
-                busy.add(int(u_idx))
+        u_idx = android_usb.active_index
+        if u_idx is not None:
+            busy.add(u_idx)
         return busy
 
     virtual_cam = VirtualCameraManager(
@@ -1091,38 +1091,22 @@ def main() -> int:
                         state["last_url"] = url_v
                         state["pending_source"] = f"url:{url_v}"
                         set_toast(tr("Connecting to IP camera: {}...", url_v), 3.5)
-                elif value.startswith("android_usb_install"):
-                    facing = value.split(":", 1)[1] if ":" in value else None
+                elif value.startswith(("android_usb_install", "android_usb:")):
+                    _, _, selection = value.partition(":")
+                    facing, _, device_id = selection.partition(":")
                     rw, rh = state["local_res"]
+
                     def _on_usb_ready(sink_idx: int):
                         state["local_cameras"] = list_local_cameras(active_index=state["local_index"])
                         state["pending_source"] = f"local:{sink_idx}"
+
                     _, msg_i = android_usb.install_dependencies(
                         auto_start_facing=facing or None,
                         size=f"{rw}x{rh}",
+                        device_id=device_id,
                         on_started=_on_usb_ready,
                     )
-                    set_toast(msg_i, 5.0)
-                elif value.startswith("android_usb:"):
-                    facing = value.split(":", 1)[1] or "front"
-                    rw, rh = state["local_res"]
-                    st_u = android_usb.status()
-                    if st_u.get("supported_os") and (st_u.get("needs_install") or st_u.get("needs_modprobe")):
-                        def _on_usb_ready_auto(sink_idx: int):
-                            state["local_cameras"] = list_local_cameras(active_index=state["local_index"])
-                            state["pending_source"] = f"local:{sink_idx}"
-                        _, msg_i = android_usb.install_dependencies(
-                            auto_start_facing=facing,
-                            size=f"{rw}x{rh}",
-                            on_started=_on_usb_ready_auto,
-                        )
-                        set_toast(msg_i, 5.0)
-                    else:
-                        ok_u, msg_u, sink_idx = android_usb.start(facing=facing, size=f"{rw}x{rh}")
-                        set_toast(msg_u, 4.5)
-                        if ok_u and sink_idx is not None:
-                            state["local_cameras"] = list_local_cameras(active_index=state["local_index"])
-                            state["pending_source"] = f"local:{sink_idx}"
+                    set_toast(msg_i, 4.5)
                 elif value == "android_usb_stop":
                     android_usb.stop()
                     state["local_cameras"] = list_local_cameras(active_index=state["local_index"])
@@ -1211,6 +1195,7 @@ def main() -> int:
                     time.sleep(0.06)
 
                 if pending_src == "phone_web":
+                    managed_usb_index = None
                     state["source_id"] = "phone_web"
                     state["source_label"] = tr("Phone · Web QR")
                     state["local_index"] = None
@@ -1226,8 +1211,9 @@ def main() -> int:
                         state["source_id"] = pending_src
                         state["local_index"] = new_idx
                         cam_entry = next((c for c in state["local_cameras"] if c["id"] == pending_src), None)
+                        managed_usb_index = new_idx if android_usb.active_index == new_idx else None
                         is_usb_cam = bool(
-                            (android_usb.is_running() and android_usb.status().get("active_index") == new_idx)
+                            managed_usb_index is not None
                             or (cam_entry is not None and "android usb" in cam_entry.get("name", "").lower())
                         )
                         short_nm = "Android USB" if is_usb_cam else f"Cam {new_idx}"
@@ -1247,6 +1233,7 @@ def main() -> int:
                     url_v = pending_src[4:]
                     try:
                         cap = open_url_camera(url_v)
+                        managed_usb_index = None
                         state["source_id"] = pending_src
                         state["source_label"] = "IP Camera"
                         state["local_index"] = None
@@ -1285,6 +1272,33 @@ def main() -> int:
                         set_toast(tr("Camera resolution set to {}×{}", actual_w, actual_h), 3.0)
                     else:
                         set_toast(tr("Using the closest resolution: {}×{} (requested {}×{})", actual_w, actual_h, req_w, req_h), 4.0)
+
+            # A managed USB stream may disappear while its loopback device still exists.
+            if managed_usb_index is not None and android_usb.disconnected(managed_usb_index):
+                managed_usb_index = None
+                if cap is not None:
+                    cap.release()
+                    cap = None
+                state["local_index"] = None
+                state["source_id"] = "usb_disconnected"
+                state["is_android_usb"] = False
+                state["countdown"] = None
+                state["photo_saved"] = None
+                auto_capture.reset()
+                cv_worker.reset()
+                set_toast(tr("Android USB disconnected. Choose a camera in URL & USB."), 5.0)
+
+            if state["source_id"] == "usb_disconnected":
+                if web_server is not None:
+                    placeholder = _make_waiting_frame("Android USB", "URL & USB")
+                    web_server.update_cam_frame(placeholder)
+                    web_server.update_state(build_web_state(
+                        cam_w=placeholder.shape[1], cam_h=placeholder.shape[0], manual_id=None, mirror_active=False,
+                        toast=state["toast"] if time.monotonic() < state["toast_until"] else "",
+                        reason_override=tr("Android USB disconnected. Choose a camera in URL & USB."),
+                    ))
+                time.sleep(0.15)
+                continue
 
             # 3. Acquire next frame from active source (Phone Web Server OR Local/URL VideoCapture)
             if state["source_id"] == "phone_web":
@@ -1325,7 +1339,19 @@ def main() -> int:
                 if cap is None:
                     time.sleep(0.05)
                     continue
-                ok, frame = cap.read()
+                if managed_usb_index is not None and cap.getBackendName() == "V4L2":
+                    # Avoid blocking on a loopback reader after its producer exits.
+                    try:
+                        ready, _ = cv2.VideoCapture.waitAny([cap], 100_000_000)
+                        if not ready:
+                            continue
+                        ok, frame = cap.retrieve()
+                    except cv2.error:
+                        if android_usb.disconnected(managed_usb_index):
+                            continue
+                        ok, frame = cap.read()
+                else:
+                    ok, frame = cap.read()
                 if not ok or frame is None:
                     time.sleep(0.02)
                     continue

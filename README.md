@@ -192,7 +192,9 @@ sudo ufw allow in from "<PHONE_IP>" to any port 8766 proto tcp
 
 Check that the phone is opening the address displayed by your own booth. For its self-signed certificate, use **Advanced → Proceed** if prompted. Then tap **Stream camera to PC**.
 
-**Option C (Android USB)** — Enable USB debugging on Android 12+, connect the cable and approve the connection on the phone. In **Camera source → URL & USB**, click **Install packages** if needed, then **Start USB camera**. You can also run the script directly.
+**Option C (Android USB)** — Enable USB debugging on Android 12+, connect the cable and approve the connection on the phone. In **Camera source → URL & USB**, click **Install packages** if needed, then **Start USB camera**. With one phone, Meme Booth selects it automatically. With several, choose a model from the list before starting. The numbers distinguish phones with the same model name. Connecting another phone keeps the current feed. To switch, select a phone and click **Restart USB camera**. If the active phone disconnects, select another camera and start it.
+
+The script also prompts you to choose a phone by number when several are connected.
 
 ```bash
 ./scripts/android_usb_cam.sh --install           # Install scrcpy >= 2.5, adb and v4l2loopback
