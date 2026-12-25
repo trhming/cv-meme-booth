@@ -23,10 +23,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n>Meme Booth — Automatic pose detection</title>
-  <link rel="stylesheet" href="/styles.css?v=22" />
+  <link rel="stylesheet" href="/styles.css?v=23" />
   <script defer src="/i18n.js"></script>
-  <script defer src="/sfx.js?v=22"></script>
-  <script defer src="/app.js?v=22"></script>
+  <script defer src="/sfx.js?v=23"></script>
+  <script defer src="/app.js?v=23"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -224,17 +224,98 @@
           </div>
         </div>
 
-        <!-- Action Stamps -->
+        <!-- Action Stamps (Compact Option B: Options ▾ · SFX · Take photo | ▾) -->
         <div class="bar-group action-group">
           <button class="zine-btn zine-btn-rec hidden" id="btnTopExitPreview" title="Exit preview (Esc)" data-i18n>Exit preview</button>
-          <button class="zine-btn active" id="btnFaceExpr" aria-pressed="true" title="Toggle facial expressions (EmotiEffLib + LibreFace AU)" data-i18n>Expressions</button>
-          <button class="zine-btn" id="btnTwoPeople" aria-pressed="false" title="Detect up to 2 people simultaneously (2 faces &amp; 4 hands)" data-i18n>2 people</button>
+
+          <!-- Options Popover (Expressions · 2 people · Skeleton · Calibrate 2s) -->
+          <div class="menu-control" id="optionsControl">
+            <button type="button" class="zine-btn zine-btn-menu" id="btnOptions" aria-expanded="false" aria-haspopup="dialog" title="Detection &amp; booth options">
+              <span class="opt-dot hidden" id="optAlertDot" aria-hidden="true"></span>
+              <span data-i18n>Options</span>
+              <span class="caret" aria-hidden="true">▾</span>
+            </button>
+
+            <div class="menu-popover hidden" id="optionsPopover" role="dialog" aria-label="Detection &amp; booth options">
+              <div class="cam-pop-head">
+                <span class="res-pop-title" data-i18n>Options</span>
+                <span class="phone-badge" id="optCalibBadge" data-i18n>Uncalibrated</span>
+              </div>
+
+              <div class="menu-list">
+                <button type="button" class="menu-toggle-item active" id="btnFaceExpr" aria-pressed="true">
+                  <span class="menu-item-copy">
+                    <strong data-i18n>Expressions</strong>
+                    <small data-i18n>EmotiEffLib + LibreFace AU face memes</small>
+                  </span>
+                  <span class="menu-pill" id="pillFaceExpr" data-i18n>ON</span>
+                </button>
+
+                <button type="button" class="menu-toggle-item" id="btnTwoPeople" aria-pressed="false">
+                  <span class="menu-item-copy">
+                    <strong id="lblTwoPeople" data-i18n>2 people</strong>
+                    <small data-i18n>Detect 2 faces &amp; 4 hands simultaneously</small>
+                  </span>
+                  <span class="menu-pill" id="pillTwoPeople" data-i18n>OFF</span>
+                </button>
+
+                <button type="button" class="menu-toggle-item" id="btnDebug" aria-pressed="false">
+                  <span class="menu-item-copy">
+                    <strong data-i18n>Skeleton</strong>
+                    <small data-i18n>Landmarks, gestures &amp; AI telemetry</small>
+                  </span>
+                  <span class="menu-pill" id="pillDebug" data-i18n>OFF</span>
+                </button>
+              </div>
+
+              <div class="menu-foot">
+                <button type="button" class="zine-btn zine-btn-full" id="btnCalib" data-i18n>Calibrate 2s</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Soundboard Toggle -->
           <button class="zine-btn" id="btnSfx" aria-pressed="false" title="Toggle meme soundboard effects" data-i18n>SFX</button>
-          <button class="zine-btn" id="btnDebug" aria-pressed="false" data-i18n>Skeleton</button>
-          <button class="zine-btn" id="btnCalib" data-i18n>Calibrate 2s</button>
-          <button class="zine-btn" id="btnAutoCapture" aria-pressed="false" title="Hold a pose for 3 seconds to take a photo." data-i18n>Auto capture 3s</button>
-          <button class="zine-btn" id="btnStrip" title="Shoot a 4-cut vertical photobooth strip (4 poses)" data-i18n>4-cut strip</button>
-          <button class="zine-btn" id="btnSnap" data-i18n>Take photo</button>
+
+          <!-- Capture Split Button (Take photo | ▾ -> 4-cut strip & Auto capture 3s) -->
+          <div class="menu-control" id="captureControl">
+            <div class="capture-split" id="captureSplit">
+              <button type="button" class="split-main" id="btnSnap" data-i18n>Take photo</button>
+              <button type="button" class="split-caret" id="btnCaptureMenu" aria-expanded="false" aria-haspopup="dialog" aria-label="More capture options" title="More capture options">
+                <span class="caret" aria-hidden="true">▾</span>
+              </button>
+            </div>
+
+            <div class="menu-popover menu-popover-capture hidden" id="capturePopover" role="dialog" aria-label="Capture modes">
+              <div class="cam-pop-head">
+                <span class="res-pop-title" data-i18n>Capture modes</span>
+              </div>
+
+              <div class="menu-list">
+                <button type="button" class="menu-action-item" id="btnSnapMenu">
+                  <span class="menu-item-copy">
+                    <strong data-i18n>Single snapshot</strong>
+                    <small data-i18n>Save current frame right away</small>
+                  </span>
+                </button>
+
+                <button type="button" class="menu-action-item" id="btnStrip">
+                  <span class="menu-item-copy">
+                    <strong id="lblStripAction" data-i18n>4-cut strip (5s × 4)</strong>
+                    <small data-i18n>Vertical Indie Zine strip with 4 poses</small>
+                  </span>
+                </button>
+
+                <button type="button" class="menu-toggle-item" id="btnAutoCapture" aria-pressed="false">
+                  <span class="menu-item-copy">
+                    <strong data-i18n>Auto capture 3s</strong>
+                    <small data-i18n>Hold a pose for 3s for hands-free shot</small>
+                  </span>
+                  <span class="menu-pill" id="pillAutoCapture" data-i18n>OFF</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </header>

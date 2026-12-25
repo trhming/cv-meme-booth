@@ -430,5 +430,17 @@
   "4-Cut Photo Strip Ready": "Dải ảnh 4 tấm đã sẵn sàng",
   "Download PNG": "Tải ảnh PNG",
   "Shoot again": "Chụp lại",
-  "Person 2": "Người 2"
+  "Person 2": "Người 2",
+  "Options": "Tùy chọn",
+  "Detection & booth options": "Tùy chọn nhận diện & giao diện",
+  "Capture modes": "Chế độ chụp",
+  "More capture options": "Thêm kiểu chụp ảnh",
+  "Single snapshot": "Chụp 1 tấm",
+  "Save current frame right away": "Lưu ngay khung hình hiện tại",
+  "4-cut strip (5s × 4)": "Chụp 4 tấm (5s × 4)",
+  "Vertical Indie Zine strip with 4 poses": "Ghép dải ảnh dọc 4 dáng phong cách Zine",
+  "Hold a pose for 3s for hands-free shot": "Giữ yên 3 giây để chụp rảnh tay",
+  "EmotiEffLib + LibreFace AU face memes": "Biểu cảm mặt (EmotiEffLib + LibreFace AU)",
+  "Detect 2 faces & 4 hands simultaneously": "Nhận diện 2 khuôn mặt & 4 bàn tay cùng lúc",
+  "Landmarks, gestures & AI telemetry": "Khung xương, cử chỉ & thông số AI"
 }
