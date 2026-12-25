@@ -829,33 +829,16 @@
     }
   }
 
-  if (camOrientBadge) {
-    camOrientBadge.addEventListener("click", async () => {
-      const response = await sendControl("rotate", "0");
-      if (response) syncOrientationControls(response.rotation, response.mirror, response.flip_v);
-    });
-  }
-  if (btnRotCcw) {
-    btnRotCcw.addEventListener("click", async () => {
-      const response = await sendControl("rotate", "ccw");
-      if (response) syncOrientationControls(response.rotation, response.mirror, response.flip_v);
-    });
-  }
-  if (btnRotCw) {
-    btnRotCw.addEventListener("click", async () => {
-      const response = await sendControl("rotate", "cw");
-      if (response) syncOrientationControls(response.rotation, response.mirror, response.flip_v);
-    });
-  }
-  if (btnQuickFlipH) {
-    btnQuickFlipH.addEventListener("click", async () => {
-      const response = await sendControl("toggle", "mirror");
-      if (response) syncOrientationControls(response.rotation, response.mirror, response.flip_v);
-    });
-  }
-  if (btnQuickFlipV) {
-    btnQuickFlipV.addEventListener("click", async () => {
-      const response = await sendControl("toggle", "flip_v");
+  for (const [el, key, value] of [
+    [camOrientBadge, "rotate", "0"],
+    [btnRotCcw, "rotate", "ccw"],
+    [btnRotCw, "rotate", "cw"],
+    [btnQuickFlipH, "toggle", "mirror"],
+    [btnQuickFlipV, "toggle", "flip_v"],
+  ]) {
+    if (!el) continue;
+    el.addEventListener("click", async () => {
+      const response = await sendControl(key, value);
       if (response) syncOrientationControls(response.rotation, response.mirror, response.flip_v);
     });
   }

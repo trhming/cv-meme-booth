@@ -574,58 +574,6 @@ def main() -> int:
         ok_vc, msg_vc = virtual_cam.start()
         print(f"[VirtualCam] {msg_vc}")
 
-    def on_phone_control(key: str, value: str) -> dict:
-        if key == "rotate":
-            if value in ("cw", "90_cw", ""):
-                rotate_camera(90)
-            elif value in ("ccw", "90_ccw"):
-                rotate_camera(-90)
-            elif value in {"0", "90", "180", "270"}:
-                set_rotation(int(value))
-            else:
-                return {"error": "Invalid rotation value"}
-        elif key == "flip_h":
-            toggle_mirror()
-        elif key == "flip_v":
-            toggle_flip_v()
-        elif key == "reset_orientation":
-            reset_orientation()
-        else:
-            return {"error": "Unsupported phone control"}
-        return {
-            "ok": True,
-            "rotation": state["rotation"],
-            "mirror": is_mirror_enabled(),
-            "flip_v": state["flip_v"],
-            "toast": state["toast"],
-        }
-
-    phone_server = PhoneCameraServer(
-        port=args.phone_port,
-        base_dir=BASE_DIR,
-        status_provider=lambda: {
-            "active_meme_id": state["last_active_meme_id"],
-            "active_meme_name": state["last_active_meme_name"],
-            "countdown": state["countdown"] if state["source_id"] == "phone_web" else None,
-            "photo_saved": state["photo_saved"] if state["source_id"] == "phone_web" else None,
-            "reason": state["last_reason"],
-            "rotation": state["rotation"],
-            "mirror": is_mirror_enabled(),
-            "flip_v": state["flip_v"],
-        },
-        control_handler=on_phone_control,
-    )
-
-    def get_cameras_info() -> dict:
-        return {
-            "active_source": state["source_id"],
-            "active_label": state["source_label"],
-            "local": state["local_cameras"],
-            "last_url": state["last_url"],
-            "phone": phone_server.info(),
-            "android_usb": android_usb.status(),
-        }
-
     def set_toast(msg: str, duration: float = 3.0):
         state["toast"] = msg
         state["toast_until"] = time.monotonic() + duration
@@ -642,6 +590,13 @@ def main() -> int:
             state["is_android_usb"],
             is_rear_camera=is_rear_phone,
         )
+
+    def orientation_state(mirror_active: bool | None = None) -> dict:
+        return {
+            "mirror": is_mirror_enabled() if mirror_active is None else mirror_active,
+            "rotation": state["rotation"],
+            "flip_v": state["flip_v"],
+        }
 
     def toggle_mirror():
         nxt = not is_mirror_enabled()
@@ -660,19 +615,70 @@ def main() -> int:
     def rotate_camera(delta: int = 90):
         set_rotation((state["rotation"] + delta) % 360)
 
+    def apply_rotation_value(value: str) -> str | None:
+        if value in ("cw", "90_cw", ""):
+            rotate_camera(90)
+        elif value in ("ccw", "90_ccw"):
+            rotate_camera(-90)
+        elif value in {"0", "90", "180", "270"}:
+            set_rotation(int(value))
+        else:
+            return "Invalid rotation value"
+        return None
+
     def toggle_flip_v():
         state["flip_v"] = not state["flip_v"]
         cv_worker.reset()
         auto_capture.reset()
         set_toast(tr("Flip camera vertically: {}", on_off(state["flip_v"])))
 
-    def reset_orientation():
+    def reset_orientation(*, notify: bool = True):
         state["rotation"] = 0
         state["flip_v"] = False
         state["mirror_override"] = None
         cv_worker.reset()
         auto_capture.reset()
-        set_toast(tr("Camera orientation reset"))
+        if notify:
+            set_toast(tr("Camera orientation reset"))
+
+    def on_phone_control(key: str, value: str) -> dict:
+        if key == "rotate":
+            err = apply_rotation_value(value)
+            if err is not None:
+                return {"error": err}
+        elif key == "flip_h":
+            toggle_mirror()
+        elif key == "flip_v":
+            toggle_flip_v()
+        elif key == "reset_orientation":
+            reset_orientation()
+        else:
+            return {"error": "Unsupported phone control"}
+        return {"ok": True, **orientation_state(), "toast": state["toast"]}
+
+    phone_server = PhoneCameraServer(
+        port=args.phone_port,
+        base_dir=BASE_DIR,
+        status_provider=lambda: {
+            "active_meme_id": state["last_active_meme_id"],
+            "active_meme_name": state["last_active_meme_name"],
+            "countdown": state["countdown"] if state["source_id"] == "phone_web" else None,
+            "photo_saved": state["photo_saved"] if state["source_id"] == "phone_web" else None,
+            "reason": state["last_reason"],
+            **orientation_state(),
+        },
+        control_handler=on_phone_control,
+    )
+
+    def get_cameras_info() -> dict:
+        return {
+            "active_source": state["source_id"],
+            "active_label": state["source_label"],
+            "local": state["local_cameras"],
+            "last_url": state["last_url"],
+            "phone": phone_server.info(),
+            "android_usb": android_usb.status(),
+        }
 
     def build_web_state(
         *,
@@ -733,9 +739,7 @@ def main() -> int:
             "mode": MODES[state["mode_idx"]],
             "engine": detector.detection_mode,
             "debug": state["debug"],
-            "mirror": mirror_active,
-            "rotation": state["rotation"],
-            "flip_v": state["flip_v"],
+            **orientation_state(mirror_active),
             "calibrated": detector.personal.baseline.calibrated,
             "trained_counts": (
                 trained_counts
@@ -978,14 +982,9 @@ def main() -> int:
                 elif value == "guide":
                     state["guide"] = not state["guide"]
             elif key == "rotate":
-                if value in ("cw", "90_cw", ""):
-                    rotate_camera(90)
-                elif value in ("ccw", "90_ccw"):
-                    rotate_camera(-90)
-                elif value in {"0", "90", "180", "270"}:
-                    set_rotation(int(value))
-                else:
-                    return {"error": "Invalid rotation value"}
+                err = apply_rotation_value(value)
+                if err is not None:
+                    return {"error": err}
             elif key == "reset_orientation":
                 reset_orientation()
             elif key == "strip":
@@ -1118,9 +1117,7 @@ def main() -> int:
                 "calibrated": detector.personal.baseline.calibrated,
                 "trained_count": len(detector.personal.trained_meme_ids()),
                 "debug": state["debug"],
-                "mirror": is_mirror_enabled(),
-                "rotation": state["rotation"],
-                "flip_v": state["flip_v"],
+                **orientation_state(),
                 "face_expressions": detector.face_expressions_enabled,
                 "camera_source": state["source_id"],
                 "camera_label": state["source_label"],
@@ -1191,10 +1188,7 @@ def main() -> int:
                     state["source_label"] = tr("Phone · Web QR")
                     state["local_index"] = None
                     state["is_android_usb"] = False
-                    state["mirror_override"] = None
-                    state["rotation"] = 0
-                    state["flip_v"] = False
-                    cv_worker.reset()
+                    reset_orientation(notify=False)
                     cam_fps_times.clear()
                     set_toast(tr("Switched to phone camera. Scan the QR code and start streaming on your phone."), 4.0)
                 elif pending_src.startswith("local:"):
@@ -1212,10 +1206,7 @@ def main() -> int:
                         short_nm = "Android USB" if is_usb_cam else f"Cam {new_idx}"
                         state["source_label"] = short_nm
                         state["is_android_usb"] = is_usb_cam
-                        state["mirror_override"] = None
-                        state["rotation"] = 0
-                        state["flip_v"] = False
-                        cv_worker.reset()
+                        reset_orientation(notify=False)
                         cam_fps_times.clear()
                         set_toast(tr("Switched to {}", cam_entry['name'] if cam_entry else short_nm), 3.0)
                     except RuntimeError as e:
@@ -1233,10 +1224,7 @@ def main() -> int:
                         state["source_label"] = "IP Camera"
                         state["local_index"] = None
                         state["is_android_usb"] = False
-                        state["mirror_override"] = None
-                        state["rotation"] = 0
-                        state["flip_v"] = False
-                        cv_worker.reset()
+                        reset_orientation(notify=False)
                         cam_fps_times.clear()
                         set_toast(tr("Connected to IP camera: {}", url_v), 3.5)
                     except RuntimeError as e:
