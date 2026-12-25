@@ -9,6 +9,8 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+from meme_filter.onnx_utils import make_onnx_session_options
+
 # Standard COCO 80-class indices
 COCO_WINE_GLASS = 40
 COCO_CUP = 41
@@ -87,15 +89,7 @@ class YoloCupDetector:
         self.phone_threshold = phone_threshold
         self.iou_threshold = iou_threshold
 
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = num_threads
-        opts.inter_op_num_threads = 1
-        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        for k in ("session.intra_op.allow_spinning", "session.inter_op.allow_spinning"):
-            try:
-                opts.add_session_config_entry(k, "0")
-            except Exception:
-                pass
+        opts = make_onnx_session_options(num_threads)
 
         self.session = ort.InferenceSession(
             str(self.model_path),
