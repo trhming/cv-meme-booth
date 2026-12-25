@@ -61,6 +61,8 @@ LM_MOUTH_TOP = 13
 LM_MOUTH_BOTTOM = 14
 LM_MOUTH_LEFT = 61
 LM_MOUTH_RIGHT = 291
+LM_INNER_LIP_LEFT = 78
+LM_INNER_LIP_RIGHT = 308
 LM_LEFT_EYE_OUTER = 33
 LM_LEFT_EYE_INNER = 133
 LM_RIGHT_EYE_INNER = 362
@@ -172,6 +174,7 @@ class FrameSignals:
     extra_hands: list[HandFeatures] = field(default_factory=list)
     extra_poses: list[PoseFeatures] = field(default_factory=list)
     people_count: int = 0
+    jaw_held_open: bool = False
 
 
 @dataclass
@@ -656,6 +659,25 @@ class SpeechMotionTracker:
     def __init__(self, window_sec: float = 0.42):
         self.window_sec = window_sec
         self.samples: deque[tuple[float, float]] = deque(maxlen=30)
+
+    def held_after_opening(self) -> bool:
+        """Detect a single opening followed by a steady hold within the speech window."""
+        if len(self.samples) < 5:
+            return False
+        now, jaw = self.samples[-1]
+        if jaw - self.samples[0][1] < 0.10:
+            return False
+        peak = 0.0
+        steady_since = now
+        for t, value in self.samples:
+            peak = max(peak, value)
+            if peak - value > 0.04:
+                return False  # A closing motion could be part of speech.
+            if abs(value - jaw) > 0.025:
+                steady_since = now
+            else:
+                steady_since = min(steady_since, t)
+        return now - steady_since >= 0.12
 
     def update(self, now: float, face: FaceFeatures | None) -> tuple[bool, float]:
         while self.samples and (now - self.samples[0][0]) > self.window_sec:
@@ -1357,6 +1379,7 @@ class MemeDetector:
                 eyes_closed_duration=eyes_closed_dur2,
                 face_expr=self._last_face_expr_p2,
                 is_talking=talking_2,
+                jaw_held_open=talking_2 and self.p2_speech_tracker.held_after_opening(),
                 jaw_motion_std=jaw_std_2,
                 aspect_ratio=aspect_ratio,
                 people_count=2,
@@ -1378,6 +1401,7 @@ class MemeDetector:
             eyes_closed_duration=eyes_closed_dur,
             face_expr=self._last_face_expr,
             is_talking=is_talking,
+            jaw_held_open=is_talking and self.speech_tracker.held_after_opening(),
             jaw_motion_std=jaw_std,
             aspect_ratio=aspect_ratio,
             extra_faces=extra_faces,

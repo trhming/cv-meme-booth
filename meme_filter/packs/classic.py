@@ -97,6 +97,10 @@ def classify_classic(
 ) -> tuple[str | None, float, str, list[tuple[str, float, str]]]:
     """V3 Strict Priority-Ordered Classic 21-Meme Classifier."""
     from meme_filter.detector import (
+        LM_INNER_LIP_LEFT,
+        LM_INNER_LIP_RIGHT,
+        LM_MOUTH_BOTTOM,
+        LM_MOUTH_TOP,
         POSE_LEFT_EAR,
         POSE_LEFT_ELBOW,
         POSE_LEFT_HIP,
@@ -445,7 +449,27 @@ def classify_classic(
     # TIER 6: DUAL-MODEL FACIAL EXPRESSIONS (6 Classic face memes)
     # =========================================================================
     if face_expressions_enabled and face is not None and len(hands) == 0:
-        if signals.is_talking:
+        # Measure the opening inside the lips in face-width units, correcting
+        # for the frame aspect ratio so portrait and landscape agree.
+        lip_ratio = 0.0
+        round_mouth = False
+        lm = face.landmarks
+        if len(lm) > LM_INNER_LIP_RIGHT and jaw_open >= 0.14 and jaw_delta >= 0.10:
+            gap = d_fw(lm[LM_MOUTH_TOP][:2], lm[LM_MOUTH_BOTTOM][:2])
+            width = d_fw(lm[LM_INNER_LIP_LEFT][:2], lm[LM_INNER_LIP_RIGHT][:2])
+            lip_ratio = gap / max(width, 1e-4)
+            rounded_lips = mouth_funnel >= 0.23 or (mouth_pucker >= 0.35 and pucker_delta >= 0.14)
+            round_mouth = (
+                0.10 <= width <= 0.34
+                and gap >= 0.065
+                and 0.42 <= lip_ratio <= 1.45
+                and (rounded_lips or (width <= 0.24 and 0.65 <= lip_ratio <= 1.20))
+                and smile_delta < 0.28
+                and abs(face.yaw_deg - base.yaw_deg) <= 35.0
+                and signals.eyes_closed_duration < 0.24
+            )
+
+        if signals.is_talking and not (round_mouth and signals.jaw_held_open):
             return None, 0.0, tr("Speaking (facial expressions paused)..."), []
 
         fx = signals.face_expr
@@ -533,7 +557,11 @@ def classify_classic(
         )
         pika_emo_ok = (not has_emo) or ((emo_surp + emo_fear) >= 0.40 and emo_hap < 0.40 and arousal >= 0.18)
         pika_au_ok = (not has_au) or (au1_p >= 0.45 or au2_p >= 0.45 or au5_i >= 0.70 or au25_i >= 0.65 or au26_i >= 0.55)
-        if jaw_delta >= 0.24 and jaw_open >= 0.26 and pika_brow and pika_emo_ok and pika_au_ok:
+        if round_mouth:
+            conf = min(0.96, 0.86 + 0.05 * pika_brow + 0.08 * (emo_surp + emo_fear))
+            tag = f"O={lip_ratio:.2f}, jaw={jaw_open:.2f}"
+            add("surprised_pikachu", conf, tr("Surprised O-shaped mouth ({})", tag))
+        elif jaw_delta >= 0.24 and jaw_open >= 0.26 and pika_brow and pika_emo_ok and pika_au_ok:
             conf = min(0.96, 0.76 + (emo_surp + emo_fear) * 0.16 + min(jaw_open, 0.6) * 0.12)
             tag = f"{fx.top_emotion} {fx.top_emotion_score:.0%}, AU5={au5_i:.1f}" if (has_emo and has_au) else f"jaw={jaw_open:.2f}"
             add("surprised_pikachu", conf, tr("Surprised O-shaped mouth ({})", tag))

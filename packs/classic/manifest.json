@@ -252,9 +252,12 @@
       "name": "Surprised Pikachu",
       "category": "Facial expression",
       "rank": "#31 Imgflip Top 100",
-      "pose_vi": "Há miệng chữ O giữ yên + trợn mắt & nhướn mày (Surprise + AU5/AU26)",
-      "pose_en": "Hold your mouth in an O, widen your eyes and raise your eyebrows (AU5/AU26).",
+      "pose_vi": "Mở miệng tròn thành chữ O và giữ yên khoảng 1 giây. Có thể nhướn mày thêm.",
+      "pose_en": "Round your open mouth into an O and hold for about a second. Raising your eyebrows is optional.",
       "cv_signals": [
+        "inner_lip_ratio",
+        "mouth_funnel",
+        "mouth_pucker",
         "emotion_surprise",
         "libreface_au5_au26"
       ],

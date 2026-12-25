@@ -667,6 +667,56 @@ def run_unit_tests():
     print(f"[PASS] Camera sources verified (QR decoded, non-blocking HTTPS /phone={pinfo['https']}, {len(cams)} local cams, Android USB status OK)!")
 
 
+def test_classic_pikachu():
+    base = PersonalBaseline(calibrated=True, jaw_open=0.01, mouth_pucker=0.44)
+    pika = "surprised_pikachu"
+
+    def mouth(aspect=1.0, gap=0.14, width=0.26, jaw=0.20, funnel=0.50, pucker=0.44, smile=0.05):
+        # Gap and width are fractions of face width in pixel space.
+        face = make_face(width=0.20 / aspect, blendshapes={
+            "jawOpen": jaw, "mouthFunnel": funnel, "mouthPucker": pucker,
+            "mouthSmileLeft": smile, "mouthSmileRight": smile,
+        })
+        face.landmarks[13] = (0.5, 0.52 - gap * 0.10, 0.0)
+        face.landmarks[14] = (0.5, 0.52 + gap * 0.10, 0.0)
+        face.landmarks[78] = (0.5 - width * 0.10 / aspect, 0.52, 0.0)
+        face.landmarks[308] = (0.5 + width * 0.10 / aspect, 0.52, 0.0)
+        return FrameSignals(face=face, aspect_ratio=aspect, face_expr=make_fx())
+
+    classify = load_pack("classic").classify_fn
+    for aspect in (16 / 9, 1.0, 9 / 16):
+        assert classify(mouth(aspect), base)[0] == pika
+        assert classify(mouth(aspect, gap=0.08), base)[0] is None
+    assert classify(mouth(funnel=0, pucker=0.70), base)[0] == pika
+    assert classify(mouth(funnel=0, width=0.18), base)[0] == pika
+    assert classify(mouth(funnel=0), base)[0] is None  # Resting pucker is already high.
+    assert classify(mouth(gap=0, pucker=0.90), base)[0] is None
+    assert classify(mouth(smile=0.85), base)[0] is None
+    assert classify(mouth(width=0.38, gap=0.30, jaw=0.60), base)[0] is None
+    assert classify(mouth(), base, face_expressions_enabled=False)[0] is None
+    speaking = mouth()
+    speaking.is_talking = True
+    assert classify(speaking, base)[0] is None
+
+    def first_match(jaws):
+        tracker, smoother = SpeechMotionTracker(), MemeSmoother()
+        for i, jaw in enumerate([0.01] * 15 + jaws):
+            now = i / 30
+            sig = mouth(jaw=jaw)
+            sig.is_talking, _ = tracker.update(now, sig.face)
+            sig.jaw_held_open = sig.is_talking and tracker.held_after_opening()
+            raw, conf, why, _ = classify(sig, base)
+            if smoother.update(now, raw, conf, why)[0] == pika:
+                return (i - 15) / 30
+        return None
+
+    delay = first_match([0.20, 0.21, 0.19] * 10)
+    assert delay is not None and 0.28 <= delay < 0.50
+    assert first_match([0.20] * 6 + [0.01] * 15) is None
+    assert first_match([0.20, 0.32, 0.17, 0.28] * 15) is None
+    print(f"[PASS] Classic Pikachu mouth shape and speech filtering verified (hold delay {delay:.2f}s).")
+
+
 def test_auto_capture():
     from app import AutoCapture
 
@@ -1228,6 +1278,7 @@ if __name__ == "__main__":
     cli = ap.parse_args()
 
     run_unit_tests()
+    test_classic_pikachu()
     test_auto_capture()
     test_languages()
     test_virtual_camera()
