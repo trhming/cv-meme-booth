@@ -599,7 +599,8 @@ _MODPROBE_LOOPBACK_CMD = (
 )
 
 # Official Genymobile/scrcpy static Linux x86_64 installer (needed on Ubuntu 22.04/24.04, Debian 12 & RHEL
-# where repo scrcpy is missing or <2.2 and lacks `--video-source=camera`).
+# where repo scrcpy is missing or <2.5 and lacks `--video-source=camera` or `--no-window`).
+MIN_SCRCPY_VERSION: tuple[int, int] = (2, 5)
 _SCRCPY_PREBUILT_INSTALL_CMD = (
     "python3 -c \""
     "import json,os,shutil,tarfile,tempfile,urllib.request;"
@@ -652,7 +653,7 @@ def detect_linux_distro_plan(
     arch: str | None = None,
 ) -> dict[str, Any]:
     """Detect the active Linux distribution & package manager and build the exact Mode C install plan
-    for `scrcpy >= 2.2`, `adb`, and `v4l2loopback` (handling Arch/Manjaro/CachyOS, Ubuntu/Debian
+    for `scrcpy >= 2.5`, `adb`, and `v4l2loopback` (handling Arch/Manjaro/CachyOS, Ubuntu/Debian
     outdated apt scrcpy, Fedora RPM Fusion + COPR, RHEL/Rocky/Alma EPEL + RPM Fusion, openSUSE, Void, Alpine).
     """
     which = which_fn or shutil.which
@@ -735,8 +736,8 @@ def detect_linux_distro_plan(
     elif (tokens & {"ubuntu", "debian", "linuxmint", "pop", "elementary", "kali", "raspbian", "zorin"}) or which("apt-get"):
         family = "debian"
         pkg_mgr = "apt-get"
-        # Ubuntu 22.04/24.04 & Debian 12 ship outdated scrcpy (<2.2) in apt without `--video-source=camera`!
-        # Install adb + v4l2loopback via apt, and fetch official prebuilt scrcpy (>=2.2) on x86_64.
+        # Ubuntu 22.04/24.04 & Debian 12 ship outdated scrcpy (<2.5) in apt without `--video-source=camera` / `--no-window`!
+        # Install adb + v4l2loopback via apt, and fetch official prebuilt scrcpy (>=2.5) on x86_64.
         pkgs = ["adb", "v4l2loopback-dkms", "v4l2loopback-utils"]
         if not headers_exist and kver:
             pkgs.append(f"linux-headers-{kver}")
@@ -925,7 +926,7 @@ class AndroidUsbCamManager:
         )
 
     def _find_scrcpy(self) -> tuple[str | None, tuple[int, int] | None]:
-        """Prefer /usr/local/bin/scrcpy (prebuilt >=2.2) over potentially outdated system apt scrcpy."""
+        """Prefer /usr/local/bin/scrcpy (prebuilt >=2.5) over potentially outdated system apt scrcpy."""
         candidates = ["/usr/local/bin/scrcpy"]
         sys_bin = shutil.which("scrcpy")
         if sys_bin and sys_bin not in candidates:
@@ -940,7 +941,7 @@ class AndroidUsbCamManager:
                 ver = _parse_scrcpy_version((res.stdout or "") + "\n" + (res.stderr or ""))
             except Exception:
                 ver = None
-            if ver is not None and ver >= (2, 2):
+            if ver is not None and ver >= MIN_SCRCPY_VERSION:
                 return path, ver
             if best_path is None:
                 best_path, best_ver = path, ver
@@ -1004,7 +1005,7 @@ class AndroidUsbCamManager:
         plan = self._distro_plan
         has_adb = bool(shutil.which("adb")) if is_linux else False
         scrcpy_bin, scrcpy_ver = self._find_scrcpy() if is_linux else (None, None)
-        scrcpy_too_old = bool(scrcpy_bin and scrcpy_ver is not None and scrcpy_ver < (2, 2))
+        scrcpy_too_old = bool(scrcpy_bin and scrcpy_ver is not None and scrcpy_ver < MIN_SCRCPY_VERSION)
         has_scrcpy = bool(scrcpy_bin) and not scrcpy_too_old
         sinks = self._find_loopback_sinks() if is_linux else []
         has_loopback_mod = bool(sinks) or (self._has_loopback_module() if is_linux else False)
@@ -1020,13 +1021,13 @@ class AndroidUsbCamManager:
         else:
             if scrcpy_too_old and scrcpy_ver is not None:
                 missing_hints.append(
-                    tr("scrcpy v{}.{} is too old for camera support (requires 2.2+). Click Install packages to upgrade.", scrcpy_ver[0], scrcpy_ver[1])
+                    tr("scrcpy v{}.{} is too old for camera support (requires 2.5+). Click Install packages to upgrade.", scrcpy_ver[0], scrcpy_ver[1])
                 )
             if needs_install:
                 if plan.get("display_install_cmd"):
                     missing_hints.append(tr("Install packages ({}): {}", plan['name'], plan['display_install_cmd']))
                 else:
-                    missing_hints.append(tr("Install manually: scrcpy (>=2.2), android-tools/adb, v4l2loopback-dkms"))
+                    missing_hints.append(tr("Install manually: scrcpy (>=2.5), android-tools/adb, v4l2loopback-dkms"))
             if needs_modprobe:
                 missing_hints.append(tr("Load virtual camera: sudo {}", _MODPROBE_LOOPBACK_CMD))
             if has_adb and not adb_devs:
@@ -1226,6 +1227,7 @@ class AndroidUsbCamManager:
             f"--camera-size={size}",
             "--no-audio",
             "--no-playback",
+            "--no-window",
             f"--v4l2-sink={sink_path}",
         ]
         try:

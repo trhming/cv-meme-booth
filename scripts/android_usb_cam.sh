@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Option C: Android 12+ as a Linux USB webcam via scrcpy >= 2.2 and v4l2loopback
+# Option C: Android 12+ as a Linux USB webcam via scrcpy >= 2.5 and v4l2loopback
 # Automatically detects these Linux distributions:
 #   - Arch / CachyOS / Manjaro / EndeavourOS (pacman and matching kernel headers)
 #   - Ubuntu / Debian / Mint / Pop!_OS (apt-get for adb/v4l2loopback and the latest scrcpy binary)
@@ -35,7 +35,7 @@ find_modern_scrcpy() {
         local maj min
         maj="${ver%%.*}"
         min="$(echo "$ver" | cut -d. -f2)"
-        if [ -n "$maj" ] && [ -n "$min" ] && { [ "$maj" -gt 2 ] || { [ "$maj" -eq 2 ] && [ "$min" -ge 2 ]; }; }; then
+        if [ -n "$maj" ] && [ -n "$min" ] && { [ "$maj" -gt 2 ] || { [ "$maj" -eq 2 ] && [ "$min" -ge 5 ]; }; }; then
             echo "$cand"
             return 0
         fi
@@ -45,7 +45,7 @@ find_modern_scrcpy() {
 
 install_prebuilt_scrcpy() {
     if [ "$(uname -m)" != "x86_64" ]; then
-        echo "[!] On $(uname -m), install scrcpy >= 2.2 from https://github.com/Genymobile/scrcpy"
+        echo "[!] On $(uname -m), install scrcpy >= 2.5 from https://github.com/Genymobile/scrcpy"
         return 1
     fi
     echo "[*] Downloading the latest Linux x86_64 build of scrcpy from GitHub Releases (Genymobile/scrcpy)..."
@@ -147,7 +147,7 @@ install_missing_packages() {
         sudo apk add scrcpy android-tools v4l2loopback
     else
         echo "[!] Could not detect the package manager for ${pretty}."
-        echo "    Install scrcpy (>=2.2), android-tools (or adb) and v4l2loopback-dkms manually."
+        echo "    Install scrcpy (>=2.5), android-tools (or adb) and v4l2loopback-dkms manually."
         exit 1
     fi
 }
@@ -169,7 +169,7 @@ if [ ! -e "$SINK" ]; then
 fi
 
 if [ "$INSTALL_ONLY" -eq 1 ]; then
-    echo "[OK] Installed scrcpy (>=2.2) and adb. Virtual camera ready at $SINK!"
+    echo "[OK] Installed scrcpy (>=2.5) and adb. Virtual camera ready at $SINK!"
     exit 0
 fi
 
@@ -189,4 +189,5 @@ exec "$SCRCPY_BIN" \
     --camera-size="$SIZE" \
     --no-audio \
     --no-playback \
+    --no-window \
     --v4l2-sink="$SINK"

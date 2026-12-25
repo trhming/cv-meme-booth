@@ -124,7 +124,7 @@ python3 run.py --setup-only                         # Cài thư viện, tải mo
   Kiểm tra địa chỉ trên điện thoại có khớp với địa chỉ Web Booth hiển thị trước khi tiếp tục qua cảnh báo chứng chỉ cục bộ. Sau đó bấm **Bật & phát camera về PC**.
 - **Cách C (USB Android 12+ → Linux):** Bật **USB Debugging** trên điện thoại, cắm cáp USB, sau đó bấm nút **`Cài gói (...)`** / **`Bật USB Cam`** ngay trong menu **Nguồn Camera → URL & USB**, hoặc chạy độc lập:
   ```bash
-  ./scripts/android_usb_cam.sh --install   # Tự nhận distro & cài scrcpy (>=2.2), adb, v4l2loopback
+  ./scripts/android_usb_cam.sh --install   # Tự nhận distro & cài scrcpy (>=2.5), adb, v4l2loopback
   ./scripts/android_usb_cam.sh             # Dùng camera trước với thiết lập mặc định
   ```
 

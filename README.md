@@ -136,7 +136,7 @@ Check that the phone is opening the address displayed by your own booth. For its
 **Option C (Android USB)** — Enable USB debugging on Android 12+, connect the cable and approve the connection on the phone. In **Camera source → URL & USB**, click **Install packages** if needed, then **Start USB camera**. You can also run the script directly.
 
 ```bash
-./scripts/android_usb_cam.sh --install           # Install scrcpy >= 2.2, adb and v4l2loopback
+./scripts/android_usb_cam.sh --install           # Install scrcpy >= 2.5, adb and v4l2loopback
 ./scripts/android_usb_cam.sh                     # Use the front camera with default settings
 ```
 

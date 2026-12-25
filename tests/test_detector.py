@@ -588,12 +588,15 @@ def run_unit_tests():
     assert decoded_qr == qr_url, f"QR decode mismatch: {decoded_qr!r} != {qr_url!r}"
 
     # 6b. Local cameras, Multi-Distro Linux Detector (Arch/CachyOS/Manjaro, Ubuntu/Debian, Fedora, RHEL/Rocky, openSUSE, Void, Alpine)
-    from meme_filter.camera_sources import _parse_scrcpy_version, detect_linux_distro_plan
+    from meme_filter.camera_sources import MIN_SCRCPY_VERSION, _parse_scrcpy_version, detect_linux_distro_plan
     cams = list_local_cameras()
     assert isinstance(cams, list)
     usb_st = AndroidUsbCamManager().status()
     assert "supported_os" in usb_st and "hints" in usb_st and "distro" in usb_st
+    assert MIN_SCRCPY_VERSION == (2, 5)
     assert _parse_scrcpy_version("scrcpy 1.25 <https://github.com/Genymobile/scrcpy>") == (1, 25)
+    assert _parse_scrcpy_version("scrcpy 2.4 <https://github.com/Genymobile/scrcpy>") < MIN_SCRCPY_VERSION
+    assert _parse_scrcpy_version("scrcpy 2.5 <https://github.com/Genymobile/scrcpy>") >= MIN_SCRCPY_VERSION
     assert _parse_scrcpy_version("scrcpy 3.1 <https://github.com/Genymobile/scrcpy>") == (3, 1)
 
     no_which = lambda _name: None
