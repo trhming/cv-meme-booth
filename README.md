@@ -2,7 +2,7 @@
 
 **English** · [Tiếng Việt](README.vi.md)
 
-Meme Booth matches your gestures, poses and facial expressions to memes in real time. Use a webcam or a phone camera and switch between **Classic** (27 memes) and **Thinking Monkey** (17 variations and a default Staring Monkey) while the camera is running. The app processes frames locally on the CPU. Actual FPS depends on the camera, resolution and hardware.
+Meme Booth matches your gestures, poses and facial expressions to memes in real time. Use a webcam or phone camera and switch between **Classic** (27 memes), **Thinking Monkey** (17 memes) and **Cat** (29 memes) while streaming. Frames are processed locally on the CPU. Actual FPS depends on the camera, resolution and hardware.
 
 ## Quick start
 
@@ -56,8 +56,8 @@ Pick a pack in Web Booth or press **K** on the OpenCV desktop. Each pack has its
 
 - **Classic** (`classic`) includes 21 gestures, poses and object interactions — Absolute Cinema, Shocked Black Guy, Trade Offer, Shaq Timeout, Gareth Bale Heart, Wakanda Forever, Khaby Lame, 6-7 Kid, Disappointed Cricket Fan, Thinking Monkey, Shushing, Roll Safe, Thumbs Up Cat, Thumbs Down Cat, Peace Out, Success Kid, Leo Pointing, Erm Actually, I'm Gonna Stop You Right There, One Does Not Simply and Hide the Pain Harold. The six expression memes are The Rock Eyebrow, Monkey Puppet, Surprised Pikachu, IShowSpeed Trying Not to Laugh, Megamind and Chill Guy.
 - **Thinking Monkey** (`thinking_monkey`) features the Barbary macaque from Gibraltar. Hold up a cup or a phone, or try Absolute Cinema, Shy/Polite, Thinking, Shushing, Idea, Thumbs Up, Peace Out or Middle Finger. The seven expressions are Angry (also triggered by crossed arms), Shocked, Winking, Demonic, Tongue Out, Side-Eye and Trying Not to Laugh. Staring Monkey appears when no pose is active.
-- **Cat** (`cat`) is a pure-JSON Pack Spec v2 pack with 29 viral cat memes (cup/phone, animated OIIA OIIA Spinning Cat GIF with custom SFX, two-hand/body poses, single-hand gestures including Rock On and Call Me, and 6 easy facial expressions) plus Zazu when idle. Includes custom MP3 SFX clips for OIIA Spinning Cat, Huh? Cat, Evil Larry, Pointing & Laughing Cat and Rigby Tongue Out.
-- **First use** — Sit naturally with your hands down and select **Calibrate 2s** or press **B** on the desktop. The booth highlights the calibration control until you have a baseline.
+- **Cat** (`cat`) includes 29 memes. Hold up a cup or phone, try Rock On or Call Me, or wink at the camera. Zazu appears when no pose is active. The pack includes animated Spinning Cat and custom sound effects.
+- **First use** — Sit naturally with your hands down and select **Options → Calibrate 2s** or press **B** on the desktop. The booth highlights the calibration control until you have a baseline.
 - **Custom meme packs** — Drop a self-contained folder into `packs/<pack_id>/` following [Pack Spec v2](packs/PACK_SPEC.md). Packs can be pure JSON (using the built-in trigger library and optional YOLO COCO objects) or add an optional `rules.py` plugin — no edits to external files required.
 
 ### Detection and personal training
@@ -82,8 +82,8 @@ Pick a pack in Web Booth or press **K** on the OpenCV desktop. Each pack has its
 
 - **4-cut vertical photo strip (`4-cut strip` in Web Booth / `4` on Desktop)** — Runs a 4-shot 5-second countdown with shutter flash, composites a crisp `640×1920` Indie Zine vertical strip into `snapshots/strip_*.png`, and opens a one-click PNG download preview.
 - **Animated memes (`.gif`, `.webp`, `.mp4`, `.webm`)** — Native `AnimatedMedia` decoding animates GIFs and looping videos cleanly across Web Booth, Desktop OpenCV, and Virtual Camera without breaking static-card caching.
-- **Soundboard (`SFX`)** — Zero-dependency Web Audio API synthesizer (off by default so video calls stay quiet) with per-meme sound profiles, countdown ticks, and optional custom audio overrides at `packs/<pack>/sfx/<meme_id>.(mp3|wav|ogg)`. Enable **SFX** in the Cat pack to hear a short clip of [Cat pondering hmm](https://tuna.voicemod.net/sound/a28ac101-7092-42fe-a32f-344072e97ed2) when Thinking Cat appears.
-- **2-person mode (`2 people` in Web Booth / `2` on Desktop / `--two-people`)** — The default is one person. When enabled, switches MediaPipe to 2 faces, 4 hands and 2 poses, assigns left/right people (`P1` / `P2`) independently, and renders simultaneous dual meme cards in Web Booth, Desktop, and Virtual Camera.
+- **Sound effects** — Click **SFX** in Web Booth to enable meme sounds, countdown ticks and the shutter sound. Sound is off by default. To replace a synthesized effect, add an MP3, WAV or OGG file at `packs/<pack>/sfx/<meme_id>.<ext>`. Use the pack folder name, the meme ID from its manifest and a lowercase extension.
+- **2-person mode (`Options → 2 people` in Web Booth / `2` on Desktop / `--two-people`)** — The default is one person. When enabled, switches MediaPipe to 2 faces, 4 hands and 2 poses, assigns left/right people (`P1` / `P2`) independently, and renders simultaneous dual meme cards in Web Booth, Desktop, and Virtual Camera.
 
 ## Detailed instructions
 
@@ -209,7 +209,7 @@ The script also prompts you to choose a phone by number when several are connect
 
 ## Tests & CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs two jobs on every push and pull request: `fast-tests` (`--fast`, verifying all unit rules, i18n, bundled HaGRIDv2 ONNX, Virtual Camera, 4-cut strip, animated media, 2-person mode and HTTP routes without external model downloads) and `integration-tests` (caching `models/` and running the full real-photo suite).
+[GitHub Actions](.github/workflows/ci.yml) runs on pull requests and pushes to `main` or `feat/**` branches. The `fast-tests` job runs without downloading external models. Once it passes, `integration-tests` runs the full suite, including tests with real photos.
 
 ```bash
 python3 run.py --setup-only
@@ -218,6 +218,9 @@ python3 run.py --setup-only
 .venv\Scripts\python.exe tests/test_detector.py  # Windows
 ```
 
-## License
+## License & Credits
 
-The source code is available under the [MIT License](LICENSE). Meme images in `packs/` belong to their respective owners and are included for personal, educational and demonstration purposes. Tongue detection uses `student.onnx` from [face-lens by snakajima](https://huggingface.co/snakajima/face-lens), distributed under CC BY 4.0 and downloaded during setup.
+- **Source code** — Released under the [MIT License](LICENSE).
+- **Meme images** — Images in `packs/` belong to their respective owners and are included for personal, educational and demonstration purposes.
+- **Sound effects** — See [Sound credits](docs/audio-credits.md) for recordings and uploader names.
+- **Tongue detection** — Setup downloads `student.onnx` from [face-lens by snakajima](https://huggingface.co/snakajima/face-lens), distributed under CC BY 4.0.

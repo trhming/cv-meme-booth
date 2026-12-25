@@ -1,8 +1,8 @@
-# Meme Booth — Real-Time Computer Vision Automatic Meme Filter (Multi-Pack)
+# Meme Booth — Bộ lọc meme theo thời gian thực
 
 [English](README.md) · **Tiếng Việt**
 
-Meme Booth nhận diện cử chỉ, tư thế và biểu cảm qua webcam hoặc camera điện thoại. Bạn có thể đổi giữa **Bộ Cổ Điển** (27 meme) và **Thinking Monkey** (17 biến thể và Staring Monkey khi chờ) ngay khi camera đang chạy. Ứng dụng xử lý trên CPU. FPS thực tế phụ thuộc vào camera, độ phân giải và cấu hình máy.
+Meme Booth nhận diện cử chỉ, tư thế và biểu cảm qua webcam hoặc camera điện thoại. Bạn có thể chuyển giữa **Bộ Cổ Điển** (27 meme), **Thinking Monkey** (17 meme) và **Bộ Mèo** (29 meme) ngay khi camera đang chạy. Ứng dụng xử lý hình ảnh trên CPU của máy. FPS thực tế phụ thuộc vào camera, độ phân giải và cấu hình máy.
 
 ## Hướng dẫn nhanh cho lần đầu sử dụng
 
@@ -22,7 +22,7 @@ Lần đầu chạy cần có Internet để cài thư viện và tải mô hìn
 
 1. **Chọn ngôn ngữ và camera.** Đổi **English** thành **Tiếng Việt** ở thanh trên cùng. Nếu hình hiển thị chưa đúng, bấm vào tên camera để chọn webcam khác.
 2. **Hiệu chuẩn khi có lời nhắc.** Ngồi tự nhiên, hạ tay, bấm **Hiệu chuẩn ngay (2s)** và giữ yên trong 2 giây.
-3. **Thử meme Peace Out.** Giữ nguyên bộ **Classic** mặc định. Giơ ngón trỏ và ngón giữa thành chữ V trong khung hình cho đến khi meme xuất hiện.
+3. **Thử meme Peace Out.** Giữ nguyên **Bộ Cổ Điển** mặc định. Giơ ngón trỏ và ngón giữa thành chữ V trong khung hình cho đến khi meme xuất hiện.
 4. **Bấm Chụp ảnh.** Ảnh được lưu dưới dạng JPG trong thư mục `snapshots/` của dự án. Muốn rảnh tay khi tạo dáng, bấm **▾** cạnh **Chụp ảnh**, chọn thời gian rồi bật **Tự chụp**.
 
 Muốn thử tư thế khác? Bấm **Hướng dẫn** bên trái **Tùy chọn** để xem các dáng của bộ meme đang chọn. Nhấn **Esc** để đóng bảng rồi làm theo hình mẫu.
@@ -53,8 +53,8 @@ Chọn ảnh để xem kích thước đầy đủ. Tên camera và chỉ số F
 - **Kiến trúc Multi-Pack đổi bộ nóng không cần tắt camera (`packs/` + menu chọn bộ trên Web / phím `K` trên Desktop):**
   - **Bộ Cổ Điển (`classic` — 27 meme):** 21 tư thế tay/cơ thể/cầm ly (*Absolute Cinema*, *Shocked Black Guy*, *Trade Offer*, *Shaq Timeout*, *Gareth Bale Heart*, *Wakanda Forever*, *Khaby Lame*, *6-7 Kid*, *Disappointed Cricket Fan*, *Thinking Monkey*, *Shushing*, *Roll Safe*, *Thumbs Up Cat*, *Thumbs Down Cat*, *Peace Out*, *Success Kid*, *Leo Pointing*, *Erm Actually*, *I'm Gonna Stop You Right There*, *One Does Not Simply*, *Hide the Pain Harold*) + 6 biểu cảm mặt (*The Rock Eyebrow*, *Monkey Puppet*, *Surprised Pikachu*, *IShowSpeed Nhịn Cười*, *Megamind*, *Chill Guy*).
   - **Bộ Thinking Monkey (`thinking_monkey` — 17 biến thể + 1 Staring Monkey mặc định):** cùng chú khỉ Barbary macaque trước cảng Gibraltar gồm **cầm Ly & cầm Điện Thoại** (YOLO11n 1 lượt), *Absolute Cinema*, *Shy/Polite*, *Thinking*, *Shushing*, *Idea*, *Thumbs Up*, *Peace Out*, *Middle Finger*, và 7 biểu cảm mặt (*Angry/khoanh tay*, *Shocked*, *Winking*, *Demonic*, *Freaky Tongue Out*, *Side-Eye*, *Trying Not to Laugh*).
-  - **Bộ Mèo (`cat` — 29 meme + 1 Zazu mặc định, thuần JSON Pack Spec v2):** gồm cầm Ly/Điện thoại, *OIIA OIIA Spinning Cat* (`.gif` động nền trong suốt), các dáng 2 tay/toàn thân (*Absolute Cinemeow*, *Stress*, *Heart*, *Praying*, *Crossed-Arms*, *Shrug*, *Buff*), cử chỉ 1 tay (thêm *Rock On* 🤘, *Call Me* 🤙) và 6 biểu cảm mặt dễ tạo (*Rigby Tongue*, *Evil Larry*, *Huh?*, *Side-Eye*, *Trying Not to Laugh*, *Winking*), kèm SFX MP3 riêng cho 5 meme nổi bật.
-  - **Nhắc hiệu chuẩn lần đầu (First-Run Calibration Prompt):** Tự tô vàng nút `Hiệu chuẩn 2s` và hiện banner nhắc nhẹ ở đáy khung camera (cùng stamp `[B]` trên Desktop) khi chưa hiệu chuẩn, lưu profile riêng cho từng bộ trong `profiles/<pack>_profile.json`.
+  - **Bộ Mèo** (`cat`) có 29 meme. Thử cầm ly hoặc điện thoại, làm dấu Rock On, giả vờ gọi điện hoặc nháy mắt. Khi bạn không tạo dáng, Zazu sẽ xuất hiện. Bộ này có ảnh động mèo xoay OIIA và hiệu ứng âm thanh riêng cho một số meme.
+  - **Nhắc hiệu chuẩn lần đầu (First-Run Calibration Prompt):** Tô vàng nút **Tùy chọn → Hiệu chuẩn 2s** và hiện banner nhắc nhẹ ở đáy khung camera (cùng stamp `[B]` trên Desktop) khi chưa hiệu chuẩn, lưu profile riêng cho từng bộ trong `profiles/<pack>_profile.json`.
   - **Tự tạo bộ meme mới (Pack Spec v2):** Chỉ cần thêm thư mục `packs/<pack_id>/` theo đúng [quy chuẩn Pack Spec v2](packs/PACK_SPEC.md) (thuần JSON với thư viện trigger sẵn có và tùy chọn đồ vật YOLO COCO, hoặc thêm file `rules.py` tùy chọn) — không cần chỉnh sửa các file code bên ngoài.
 - **Nhận diện trên CPU**
   - 10 model gọn nhẹ chạy thuần ONNXRuntime / MediaPipe: `FaceLandmarker`, `HandLandmarker` (21 khớp 3D) + **`HaGRIDv2` 34-class Landmark ResMLP ONNX** (khoảng 338 KB, nhận diện 33 cử chỉ tay và `no_gesture`), `PoseLandmarker Full`, `YOLO11n`, `EmotiEffLib` (`enet_b0_8_va_mtl.onnx`), 3 nhánh `LibreFace AU` (`encoder` / `intensity` / `presence`), và **`face-lens` ONNX** (`face_lens_student.onnx`, chỉ chạy khi mở miệng để nhận diện cử chỉ lè lưỡi).
@@ -72,8 +72,8 @@ Chọn ảnh để xem kích thước đầy đủ. Tên camera và chỉ số F
   - **Web Booth** mặc định mở tại `http://127.0.0.1:8765` trên máy đang chạy ứng dụng. Web Booth, cửa sổ App không viền (`--app`) và OpenCV Desktop (`--desktop`) đều hỗ trợ **Chia đôi**, **Góc màn hình (PiP)** và **Toàn màn hình**.
   - **Chụp dải ảnh 4 tấm dọc (`Chụp 4 tấm` trên Web / phím `4` trên Desktop):** chuỗi đếm ngược `5s` × 4 lần tạo dáng kèm hiệu ứng chớp màn trập, tự ghép thành dải ảnh dọc phong cách Indie Zine (`640×1920` lưu trong `snapshots/strip_*.png`) và mở ngay khung xem trước + nút **Tải ảnh PNG**.
   - **Hỗ trợ Meme động (`.gif` / `.webp` / `.mp4` / `.webm`):** bộ giải mã `AnimatedMedia` phát mượt meme động đồng bộ trên cả Web Booth (`<img>` / `<video autoplay loop muted>`), cửa sổ Desktop OpenCV và Camera Ảo.
-  - **Bảng hiệu ứng âm thanh (Soundboard `SFX`):** tổng hợp âm thanh trực tiếp bằng Web Audio API không cần phụ thuộc ngoài (mặc định tắt để tránh giật mình khi gọi video, hỗ trợ gắn âm thanh tùy chỉnh tại `packs/<pack>/sfx/<meme_id>.(mp3|wav|ogg)`). Bật **SFX** trong gói mèo để nghe một đoạn [Cat pondering hmm](https://tuna.voicemod.net/sound/a28ac101-7092-42fe-a32f-344072e97ed2) khi Mèo Suy Tư xuất hiện.
-  - **Chế độ 2 người cùng lúc (`2 người` trên Web / phím `2` trên Desktop / `--two-people`):** mặc định chỉ nhận diện một người. Khi bật, ứng dụng dùng `num_faces=2`, `num_hands=4`, `num_poses=2`, tách độc lập Người 1 (trái) & Người 2 (phải) và hiển thị đồng thời 2 thẻ meme trên Web Booth, Desktop và Camera Ảo (góc trên trái + trên phải).
+  - **Hiệu ứng âm thanh** — Bấm **Âm thanh** trong Web Booth để bật tiếng meme, tiếng đếm ngược và tiếng màn trập. Mặc định, âm thanh tắt. Để thay âm thanh tổng hợp, đặt tệp MP3, WAV hoặc OGG tại `packs/<pack>/sfx/<meme_id>.<ext>`. Thay các phần trong ngoặc nhọn bằng tên thư mục bộ meme, mã meme trong manifest và phần mở rộng viết thường.
+  - **Chế độ 2 người cùng lúc (`Tùy chọn → 2 người` trên Web / phím `2` trên Desktop / `--two-people`):** mặc định chỉ nhận diện một người. Khi bật, ứng dụng dùng `num_faces=2`, `num_hands=4`, `num_poses=2`, tách độc lập Người 1 (trái) & Người 2 (phải) và hiển thị đồng thời 2 thẻ meme trên Web Booth, Desktop và Camera Ảo (góc trên trái + trên phải).
 
 ## Hướng dẫn chi tiết
 
@@ -97,7 +97,7 @@ Trên Windows và macOS, trình khởi chạy tự cài [pyvirtualcam](https://g
 1. Mở Meme Booth và kiểm tra xem bạn đã thấy hình từ camera chưa. Bấm **Cam ảo** trên thanh công cụ.
 2. Trong **Bố cục phát**, chọn **Chia đôi** để đặt bạn và meme cạnh nhau hoặc **Góc màn hình** để hiện meme nhỏ trên hình camera.
 3. Bấm **Bật camera ảo** nếu chưa thấy **Cam ảo · BẬT**. Giữ Meme Booth chạy trong suốt cuộc gọi.
-4. Trong ứng dụng gọi video, mở phần cài đặt video và chọn camera theo bảng trên. Giơ tay hình chữ V với bộ Classic để kiểm tra meme trong khung xem trước.
+4. Trong ứng dụng gọi video, mở phần cài đặt video và chọn camera theo bảng trên. Giơ tay hình chữ V với Bộ Cổ Điển để kiểm tra meme trong khung xem trước.
 5. Khi dùng xong, mở **Cam ảo** và bấm **Tắt camera ảo**.
 
 **Nền mờ hai bên** được bật mặc định. Khi quay dọc, cam ảo dùng chính hình ảnh đang phát để tạo nền mờ, tối nhẹ ở hai bên. Hình ở giữa vẫn rõ nét. Bạn có thể bỏ chọn **Cam ảo → Nền mờ hai bên** ngay trong cuộc gọi để trở lại viền đen. Tùy chọn này giữ nguyên hình quay ngang và ô meme.
@@ -196,7 +196,7 @@ Nếu máy thứ nhất mất mạng, sau 2,5 giây không nhận được hình
 
 ## Kiểm thử & CI
 
-GitHub Actions (`.github/workflows/ci.yml`) tự động chạy 2 luồng trên mỗi push/PR: `fast-tests` (`--fast`, không cần tải model nặng) và `integration-tests` (cache thư mục `models/` và kiểm thử nhận diện trên ảnh thật).
+[GitHub Actions](.github/workflows/ci.yml) chạy khi có pull request hoặc khi đẩy mã lên nhánh `main` hay các nhánh khớp với `feat/**`. Bước `fast-tests` không cần tải thêm mô hình. Khi bước này thành công, `integration-tests` chạy toàn bộ kiểm thử, bao gồm nhận diện trên ảnh thật.
 
 ```bash
 python3 run.py --setup-only
@@ -205,6 +205,9 @@ python3 run.py --setup-only
 .venv\Scripts\python.exe tests/test_detector.py  # Windows
 ```
 
-## License
+## Giấy phép và ghi công
 
-Mã nguồn được phát hành theo giấy phép [MIT License](LICENSE). Các hình ảnh meme minh họa trong thư mục `packs/` thuộc bản quyền của các chủ sở hữu tương ứng và chỉ được đính kèm phục vụ mục đích cá nhân, học tập và minh họa. Model nhận diện lè lưỡi sử dụng `student.onnx` từ [face-lens (snakajima)](https://huggingface.co/snakajima/face-lens) theo giấy phép CC BY 4.0 (tự động tải khi cài đặt).
+- **Mã nguồn** — Phát hành theo [giấy phép MIT](LICENSE).
+- **Hình ảnh meme** — Hình ảnh trong `packs/` thuộc về các chủ sở hữu tương ứng và được đính kèm để sử dụng cá nhân, học tập và minh họa.
+- **Hiệu ứng âm thanh** — Xem [Nguồn âm thanh](docs/audio-credits.md) để biết từng bản ghi và tên người đăng.
+- **Nhận diện lè lưỡi** — Khi cài đặt, ứng dụng tải mô hình `student.onnx` từ [face-lens của snakajima](https://huggingface.co/snakajima/face-lens) theo giấy phép CC BY 4.0.
