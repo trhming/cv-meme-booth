@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast-tests:
+    name: Fast Unit, i18n, ONNX & Web Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OpenCV Linux runtime libs
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync Python 3.12 environment
+        run: uv sync --python 3.12
+
+      - name: Syntax check all Python modules
+        run: .venv/bin/python -m compileall -q app.py run.py download_models.py meme_filter tests
+
+      - name: Verify bundled pack assets & HaGRIDv2 ONNX + fast unit suite
+        run: .venv/bin/python tests/test_detector.py --fast
+
+  integration-tests:
+    name: Full AI Model & Real-Photo Integration Tests
+    runs-on: ubuntu-latest
+    needs: fast-tests
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OpenCV Linux runtime libs
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync Python 3.12 environment
+        run: uv sync --python 3.12
+
+      - name: Cache downloaded AI models (~107 MB)
+        uses: actions/cache@v4
+        with:
+          path: |
+            models/*.task
+            models/*.onnx
+            !models/hagridv2_landmarks.onnx
+          key: models-${{ hashFiles('download_models.py') }}
+
+      - name: Download & verify AI models
+        run: .venv/bin/python download_models.py
+
+      - name: Run full real-photo integration test suite
+        run: .venv/bin/python tests/test_detector.py

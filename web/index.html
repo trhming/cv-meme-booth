@@ -23,9 +23,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n>Meme Booth — Automatic pose detection</title>
-  <link rel="stylesheet" href="/styles.css?v=20" />
+  <link rel="stylesheet" href="/styles.css?v=21" />
   <script defer src="/i18n.js"></script>
-  <script defer src="/app.js?v=20"></script>
+  <script defer src="/sfx.js?v=21"></script>
+  <script defer src="/app.js?v=21"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -227,9 +228,12 @@
         <div class="bar-group action-group">
           <button class="zine-btn zine-btn-rec hidden" id="btnTopExitPreview" title="Exit preview (Esc)" data-i18n>Exit preview</button>
           <button class="zine-btn active" id="btnFaceExpr" aria-pressed="true" title="Toggle facial expressions (EmotiEffLib + LibreFace AU)" data-i18n>Expressions</button>
+          <button class="zine-btn" id="btnTwoPeople" aria-pressed="false" title="Detect up to 2 people simultaneously (2 faces &amp; 4 hands)" data-i18n>2 people</button>
+          <button class="zine-btn" id="btnSfx" aria-pressed="false" title="Toggle meme soundboard effects" data-i18n>SFX</button>
           <button class="zine-btn" id="btnDebug" aria-pressed="false" data-i18n>Skeleton</button>
           <button class="zine-btn" id="btnCalib" data-i18n>Calibrate 2s</button>
           <button class="zine-btn" id="btnAutoCapture" aria-pressed="false" title="Hold a pose for 3 seconds to take a photo." data-i18n>Auto capture 3s</button>
+          <button class="zine-btn" id="btnStrip" title="Shoot a 4-cut vertical photobooth strip (4 poses)" data-i18n>4-cut strip</button>
           <button class="zine-btn" id="btnSnap" data-i18n>Take photo</button>
         </div>
       </div>
@@ -249,7 +253,20 @@
 
         <div class="booth-frame">
           <img id="camStream" src="/cam.mjpg" alt="Live webcam feed" />
+          <div class="strip-flash hidden" id="stripFlash" aria-hidden="true"></div>
           <span class="capture-notice hidden" id="captureNotice" role="status" aria-live="polite"></span>
+
+          <!-- 4-Cut Photo Strip Countdown Overlay -->
+          <div class="strip-overlay hidden" id="stripOverlay" role="status" aria-live="polite">
+            <div class="strip-ov-left">
+              <span class="strip-shot-tag" id="stripShotTag">4-CUT · 1/4</span>
+              <span class="strip-ov-hint" data-i18n>Strike your next pose!</span>
+            </div>
+            <div class="strip-ov-right">
+              <span class="strip-countdown-num" id="stripCountdownNum">3</span>
+              <button type="button" class="zine-btn zine-btn-sm" id="btnCancelStrip" data-i18n>Cancel</button>
+            </div>
+          </div>
 
           <!-- Debug Telemetry Strip (visible only when debug mode is on) -->
           <div class="booth-telemetry hidden" id="debugChips">
@@ -310,6 +327,7 @@
 
         <div class="print-well">
           <img id="memeImg" class="print-img hidden" alt="Printed meme" />
+          <video id="memeVideo" class="print-img hidden" autoplay loop muted playsinline></video>
 
           <div class="print-idle" id="memeIdle">
             <div class="idle-stamp" data-i18n>Instant print</div>
@@ -334,6 +352,18 @@
             Try 15 hand, body and cup poses or 6 facial expressions. Facial detection pauses while you speak.
           </p>
         </div>
+
+        <!-- Person 2 Dual-Print Mini Strip (visible only in 2-person mode when P2 triggers a meme) -->
+        <div class="p2-mini-card hidden" id="memeCardP2">
+          <img id="memeImgP2" class="p2-thumb" alt="Person 2" />
+          <div class="p2-meta">
+            <div class="p2-head-row">
+              <span class="p2-badge">P2</span>
+              <span class="p2-conf" id="memeConfP2"></span>
+            </div>
+            <div class="p2-name" id="memeTitleP2"></div>
+          </div>
+        </div>
       </aside>
     </main>
 
@@ -350,6 +380,23 @@
 
       <div class="pose-grid" id="memeGrid"></div>
     </section>
+  </div>
+
+  <!-- 4-Cut Photo Strip Result Modal -->
+  <div class="strip-modal-backdrop hidden" id="stripModal" role="dialog" aria-modal="true" aria-label="4-Cut Photo Strip Ready">
+    <div class="strip-modal-card">
+      <div class="strip-modal-head">
+        <span class="res-pop-title" data-i18n>4-Cut Photo Strip Ready</span>
+        <button type="button" class="zine-btn zine-btn-sm" id="btnCloseStripModal" data-i18n>Close</button>
+      </div>
+      <div class="strip-modal-body">
+        <img id="stripPreviewImg" class="strip-preview-img" alt="4-Cut Photo Strip Ready" />
+      </div>
+      <div class="strip-modal-actions">
+        <a class="zine-btn zine-btn-lemon" id="stripDownloadLink" href="#" download="meme_strip.png" data-i18n>Download PNG</a>
+        <button type="button" class="zine-btn" id="btnShootStripAgain" data-i18n>Shoot again</button>
+      </div>
+    </div>
   </div>
 
   <!-- Toast notification -->

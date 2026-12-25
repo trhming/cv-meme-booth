@@ -13,9 +13,16 @@
   let lastTrainedSig = "";
   let lastCamRes = "";
   let lastState = null;
+  let lastStripUrl = "";
+  let lastStripCountdown = null;
+  let lastStripCaptured = 0;
   let calibDismissed = false;
   let packSyncInFlight = false;
   let toastTimer = null;
+
+  function isVideoFile(filePath) {
+    return /\.(mp4|webm|mov|m4v)(\?|$)/i.test(filePath || "");
+  }
 
   const PRESET_LABELS = {
     "640x360": "640×360 (360p)",
@@ -42,7 +49,12 @@
   const camResLabel = document.getElementById("camResLabel");
   const memeCard = document.getElementById("memeCard");
   const memeImg = document.getElementById("memeImg");
+  const memeVideo = document.getElementById("memeVideo");
   const memeIdle = document.getElementById("memeIdle");
+  const memeCardP2 = document.getElementById("memeCardP2");
+  const memeImgP2 = document.getElementById("memeImgP2");
+  const memeTitleP2 = document.getElementById("memeTitleP2");
+  const memeConfP2 = document.getElementById("memeConfP2");
   const memeTitle = document.getElementById("memeTitle");
   const memeCategory = document.getElementById("memeCategory");
   const memePoseDesc = document.getElementById("memePoseDesc");
@@ -118,11 +130,24 @@
   const jobFill = document.getElementById("jobFill");
 
   const btnFaceExpr = document.getElementById("btnFaceExpr");
+  const btnTwoPeople = document.getElementById("btnTwoPeople");
+  const btnSfx = document.getElementById("btnSfx");
   const btnDebug = document.getElementById("btnDebug");
   const btnCalib = document.getElementById("btnCalib");
+  const btnStrip = document.getElementById("btnStrip");
   const btnSnap = document.getElementById("btnSnap");
   const btnAutoCapture = document.getElementById("btnAutoCapture");
   const captureNotice = document.getElementById("captureNotice");
+  const stripOverlay = document.getElementById("stripOverlay");
+  const stripFlash = document.getElementById("stripFlash");
+  const stripShotTag = document.getElementById("stripShotTag");
+  const stripCountdownNum = document.getElementById("stripCountdownNum");
+  const btnCancelStrip = document.getElementById("btnCancelStrip");
+  const stripModal = document.getElementById("stripModal");
+  const stripPreviewImg = document.getElementById("stripPreviewImg");
+  const stripDownloadLink = document.getElementById("stripDownloadLink");
+  const btnCloseStripModal = document.getElementById("btnCloseStripModal");
+  const btnShootStripAgain = document.getElementById("btnShootStripAgain");
   const indexSection = document.getElementById("indexSection");
   const indexTitle = document.getElementById("indexTitle");
   const filterChips = document.getElementById("filterChips");
@@ -759,16 +784,57 @@
   });
 
   btnFaceExpr.addEventListener("click", () => sendControl("toggle", "face_expr"));
+  if (btnTwoPeople) btnTwoPeople.addEventListener("click", () => sendControl("toggle", "two_people"));
+  if (btnSfx) {
+    btnSfx.addEventListener("click", () => {
+      if (!window.MemeSfx) return;
+      const on = window.MemeSfx.toggle();
+      btnSfx.classList.toggle("active", on);
+      btnSfx.setAttribute("aria-pressed", String(on));
+      btnSfx.textContent = on ? t("SFX · ON") : t("SFX");
+      showToast(on ? t("Soundboard: ON") : t("Soundboard: OFF"));
+    });
+  }
   btnDebug.addEventListener("click", () => sendControl("toggle", "debug"));
   btnCalib.addEventListener("click", () => sendControl("calibrate", "1"));
-  btnSnap.addEventListener("click", () => sendControl("snapshot", "1"));
+  if (btnStrip) {
+    btnStrip.addEventListener("click", () => {
+      const running = Boolean(lastState && lastState.strip && lastState.strip.active);
+      sendControl("strip", running ? "cancel" : "start");
+    });
+  }
+  if (btnCancelStrip) {
+    btnCancelStrip.addEventListener("click", () => sendControl("strip", "cancel"));
+  }
+  if (btnCloseStripModal && stripModal) {
+    btnCloseStripModal.addEventListener("click", () => stripModal.classList.add("hidden"));
+  }
+  if (btnShootStripAgain && stripModal) {
+    btnShootStripAgain.addEventListener("click", () => {
+      stripModal.classList.add("hidden");
+      sendControl("strip", "start");
+    });
+  }
+  if (stripModal) {
+    stripModal.addEventListener("click", (e) => {
+      if (e.target === stripModal) stripModal.classList.add("hidden");
+    });
+  }
+  btnSnap.addEventListener("click", () => {
+    if (window.MemeSfx) window.MemeSfx.playShutter();
+    sendControl("snapshot", "1");
+  });
   btnAutoCapture.addEventListener("click", () => sendControl("toggle", "auto_capture"));
   btnExitPreview.addEventListener("click", () => sendControl("preview", ""));
   btnTopExitPreview.addEventListener("click", () => sendControl("preview", ""));
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      if (vcamPopover && !vcamPopover.classList.contains("hidden")) {
+      if (stripModal && !stripModal.classList.contains("hidden")) {
+        stripModal.classList.add("hidden");
+      } else if (lastState && lastState.strip && lastState.strip.active) {
+        sendControl("strip", "cancel");
+      } else if (vcamPopover && !vcamPopover.classList.contains("hidden")) {
         closeVcamPopover();
       } else if (!camPopover.classList.contains("hidden")) {
         closeCamPopover();
@@ -836,6 +902,7 @@
 
   // ==================== Live SSE State Sync ====================
   function updateShowcase(state) {
+    const prevStripActive = Boolean(lastState && lastState.strip && lastState.strip.active);
     lastState = state;
 
     if ((state.pack_id && state.pack_id !== activePackId) ||
@@ -878,6 +945,62 @@
     if (typeof state.face_expressions === "boolean") {
       btnFaceExpr.classList.toggle("active", state.face_expressions);
       btnFaceExpr.setAttribute("aria-pressed", String(state.face_expressions));
+    }
+
+    if (btnTwoPeople && typeof state.two_people === "boolean") {
+      btnTwoPeople.classList.toggle("active", state.two_people);
+      btnTwoPeople.setAttribute("aria-pressed", String(state.two_people));
+      const pCnt = state.people_count || 0;
+      btnTwoPeople.textContent = state.two_people && pCnt >= 2 ? t("2 people · {}", pCnt) : t("2 people");
+    }
+
+    if (btnSfx && window.MemeSfx) {
+      btnSfx.classList.toggle("active", window.MemeSfx.enabled);
+      btnSfx.setAttribute("aria-pressed", String(window.MemeSfx.enabled));
+      btnSfx.textContent = window.MemeSfx.enabled ? t("SFX · ON") : t("SFX");
+    }
+
+    // 4-Cut Photo Strip live overlay, SFX ticks & completion modal
+    const strip = state.strip || null;
+    const stripActive = Boolean(strip && strip.active);
+    if (btnStrip) {
+      btnStrip.classList.toggle("zine-btn-lemon", stripActive);
+      btnStrip.textContent = stripActive ? t("Cancel 4-cut") : t("4-cut strip");
+    }
+    if (stripOverlay) {
+      stripOverlay.classList.toggle("hidden", !stripActive);
+      if (stripActive) {
+        if (stripShotTag) stripShotTag.textContent = t("4-CUT · Shot {}/{}", strip.shot_index || 1, strip.total_shots || 4);
+        if (stripCountdownNum) stripCountdownNum.textContent = strip.flash ? "★" : String(Math.max(1, strip.countdown || 1));
+        if (window.MemeSfx) {
+          if ((strip.captured_count || 0) > lastStripCaptured) {
+            window.MemeSfx.playShutter();
+          } else if (!strip.flash && strip.countdown && strip.countdown !== lastStripCountdown) {
+            window.MemeSfx.playTick();
+          }
+        }
+        lastStripCountdown = strip.countdown;
+        lastStripCaptured = strip.captured_count || 0;
+      } else {
+        lastStripCountdown = null;
+        lastStripCaptured = 0;
+      }
+    }
+    if (stripFlash) {
+      stripFlash.classList.toggle("hidden", !(stripActive && strip.flash));
+    }
+    if (state.latest_strip_url && state.latest_strip_url !== lastStripUrl) {
+      const hadPrev = lastStripUrl !== "";
+      lastStripUrl = state.latest_strip_url;
+      if (hadPrev || prevStripActive) {
+        if (window.MemeSfx) window.MemeSfx.playComplete();
+        if (stripPreviewImg) stripPreviewImg.src = state.latest_strip_url;
+        if (stripDownloadLink) {
+          stripDownloadLink.href = state.latest_strip_url;
+          stripDownloadLink.download = state.latest_strip_name || "meme_strip.png";
+        }
+        if (stripModal) stripModal.classList.remove("hidden");
+      }
     }
 
     fpsPill.textContent = `${Math.round(state.fps || 0)} fps`;
@@ -935,13 +1058,33 @@
       memeCard.classList.remove("is-idle");
       memeCard.classList.add("active-lock");
       memeIdle.classList.add("hidden");
-      memeImg.classList.remove("hidden");
 
-      if (shownId !== lastShownMemeId) {
-        memeImg.style.animation = "none";
-        memeImg.src = `/${info.file}`;
-        void memeImg.offsetWidth;
-        memeImg.style.animation = "";
+      const fileUrl = `/${info.file}`;
+      const isVid = isVideoFile(info.file);
+      if (isVid && memeVideo) {
+        memeImg.classList.add("hidden");
+        memeVideo.classList.remove("hidden");
+        if (shownId !== lastShownMemeId) {
+          memeVideo.src = fileUrl;
+          memeVideo.play().catch(() => {});
+        }
+      } else {
+        if (memeVideo) {
+          memeVideo.classList.add("hidden");
+          memeVideo.pause();
+        }
+        memeImg.classList.remove("hidden");
+        memeImg.classList.add("is-animated-fx");
+        if (shownId !== lastShownMemeId) {
+          memeImg.style.animation = "none";
+          memeImg.src = fileUrl;
+          void memeImg.offsetWidth;
+          memeImg.style.animation = "";
+        }
+      }
+
+      if (shownId !== lastShownMemeId && !isPreview && window.MemeSfx) {
+        window.MemeSfx.playMeme(activePackId, shownId);
       }
 
       memeTitle.textContent = info.name;
@@ -966,7 +1109,11 @@
       memeCard.classList.add("is-idle");
       memeCard.classList.remove("active-lock");
       memeIdle.classList.add("hidden");
-      memeImg.classList.remove("hidden");
+      if (memeVideo) {
+        memeVideo.classList.add("hidden");
+        memeVideo.pause();
+      }
+      memeImg.classList.remove("hidden", "is-animated-fx");
       const idleSrc = `/${idleMeta.file}`;
       if (lastShownMemeId !== "__idle__" || !memeImg.src.endsWith(idleSrc)) {
         memeImg.src = idleSrc;
@@ -981,7 +1128,12 @@
     } else {
       memeCard.classList.add("is-idle");
       memeCard.classList.remove("active-lock");
+      if (memeVideo) {
+        memeVideo.classList.add("hidden");
+        memeVideo.pause();
+      }
       memeImg.classList.add("hidden");
+      memeImg.classList.remove("is-animated-fx");
       memeIdle.classList.remove("hidden");
       memeTitle.textContent = t("Strike a pose");
       memeCategory.classList.add("hidden");
@@ -990,6 +1142,22 @@
       memeSourceBadge.textContent = t("Ready");
       memeSourceBadge.className = "print-source";
       memeConfTag.textContent = "";
+    }
+
+    // Person 2 mini-card inside Print Deck when 2-person mode detects P2's meme
+    if (memeCardP2) {
+      const p2Id = state.two_people && !isPreview ? state.secondary_meme_id : null;
+      const p2Info = p2Id ? catalogById[p2Id] : null;
+      if (p2Info) {
+        memeCardP2.classList.remove("hidden");
+        if (memeImgP2 && !memeImgP2.src.endsWith(`/${p2Info.file}`)) {
+          memeImgP2.src = `/${p2Info.file}`;
+        }
+        if (memeTitleP2) memeTitleP2.textContent = p2Info.name;
+        if (memeConfP2) memeConfP2.textContent = `${Math.round((state.secondary_confidence || 0) * 100)}%`;
+      } else {
+        memeCardP2.classList.add("hidden");
+      }
     }
 
     const trainedCounts = state.trained_counts || {};
@@ -1031,7 +1199,10 @@
     const initMeta = packs.find((p) => p.id === initPackId) || null;
     applyPackData(initPackId, initCat, initMeta);
 
-    if (initState) updateShowcase(initState);
+    if (initState) {
+      if (initState.latest_strip_url) lastStripUrl = initState.latest_strip_url;
+      updateShowcase(initState);
+    }
 
     const es = new EventSource("/events");
     es.onmessage = (ev) => {

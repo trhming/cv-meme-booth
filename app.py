@@ -43,6 +43,7 @@ from meme_filter.camera_sources import (
 from meme_filter.detector import DetectionResult, FrameSignals, MemeDetector, summarize_debug_gestures
 from meme_filter.packs import DEFAULT_PACK_ID, PACK_ORDER, list_packs, normalize_pack_id
 from meme_filter.personal_model import NEUTRAL_CLASS
+from meme_filter.photobooth_strip import PhotoStripSession, StripShot, compose_four_cut_strip
 from meme_filter.renderer import ENGINE_LABELS, MODE_LABELS, MemeRenderer, draw_debug_on_cam
 from meme_filter.virtual_cam import VCAM_MODES, VirtualCameraManager
 from meme_filter.web_server import WebStreamServer
@@ -104,6 +105,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--virtual-cam-device", default="", help="Optional Virtual Camera device path (e.g. /dev/video11)")
     p.add_argument("--virtual-cam-mode", choices=VCAM_MODES, default="auto", help="Virtual Camera layout mode (default: auto)")
     p.add_argument("--virtual-cam-flip", action="store_true", help="Flip Virtual Camera output horizontally")
+    p.add_argument("--two-people", action="store_true", help="Enable simultaneous 2-person detection (up to 2 faces & 4 hands)")
     return p.parse_args(argv)
 
 
@@ -332,6 +334,7 @@ def main() -> int:
         base_dir=BASE_DIR,
         detection_mode=args.engine,
         face_expressions_enabled=not args.no_face_memes,
+        max_people=2 if args.two_people else 1,
     )
     renderer = MemeRenderer(base_dir=BASE_DIR, pack_id=init_pack_id)
     print(
@@ -404,10 +407,14 @@ def main() -> int:
         "last_active_meme_id": None,
         "last_active_meme_name": "",
         "last_reason": "",
+        "two_people": bool(args.two_people),
+        "latest_strip_url": "",
+        "latest_strip_name": "",
     }
 
     cv_worker = AsyncCVWorker(detector)
     auto_capture = AutoCapture()
+    strip_session = PhotoStripSession(total_shots=4, countdown_sec=3.0, flash_sec=0.22)
     cam_fps_times: deque[float] = deque(maxlen=25)
     last_phone_ts: float = 0.0
 
@@ -492,6 +499,46 @@ def main() -> int:
     def toggle_auto_capture():
         state["auto_capture"] = not state["auto_capture"]
         set_toast(tr("Hold a pose for 3 seconds to take a photo.") if state["auto_capture"] else tr("Auto capture off"))
+
+    def toggle_two_people():
+        target = 1 if state["two_people"] else 2
+        with cv_worker.det_lock:
+            actual = detector.set_max_people(target)
+        state["two_people"] = actual >= 2
+        set_toast(tr("2-person mode: {}", on_off(state["two_people"])))
+
+    def toggle_photo_strip(action: str = "toggle"):
+        if action == "cancel" or (action == "toggle" and strip_session.active):
+            strip_session.cancel()
+            set_toast(tr("4-cut photo strip canceled"))
+            return
+        state["manual_idx"] = -1
+        state["guide"] = False
+        state["job"] = None
+        strip_session.start()
+        set_toast(tr("4-cut photo strip started — strike 4 poses!"), 3.5)
+
+    def save_photo_strip(shots: list[StripShot]) -> str:
+        strip_bgr = compose_four_cut_strip(
+            shots=shots,
+            pack_name=renderer.pack.name,
+            brand_name=renderer.pack.brand_name,
+            font_mgr=renderer.fonts,
+        )
+        fname = snapshots_dir / f"strip_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
+        try:
+            snapshots_dir.mkdir(parents=True, exist_ok=True)
+            saved = cv2.imwrite(str(fname), strip_bgr)
+        except (OSError, cv2.error):
+            saved = False
+        if saved:
+            url = f"/snapshots/{fname.name}"
+            state["latest_strip_url"] = url
+            state["latest_strip_name"] = fname.name
+            set_toast(tr("4-cut photo strip saved: snapshots/{}", fname.name), 4.5)
+            return url
+        set_toast(tr("Could not save the 4-cut strip to snapshots/"), 4.0)
+        return ""
 
     def save_snapshot(image: np.ndarray):
         fname = snapshots_dir / f"meme_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.jpg"
@@ -607,6 +654,8 @@ def main() -> int:
             elif key == "toggle":
                 if value == "auto_capture":
                     toggle_auto_capture()
+                elif value == "two_people":
+                    toggle_two_people()
                 elif value == "debug":
                     state["debug"] = not state["debug"]
                     set_toast(tr("Skeleton and telemetry: {}", on_off(state["debug"])))
@@ -618,6 +667,13 @@ def main() -> int:
                     )
                 elif value == "guide":
                     state["guide"] = not state["guide"]
+            elif key == "strip":
+                if value == "start":
+                    toggle_photo_strip("start")
+                elif value == "cancel":
+                    toggle_photo_strip("cancel")
+                else:
+                    toggle_photo_strip("toggle")
             elif key == "snapshot":
                 state["save_requested"] = True
                 set_toast(tr("Saving snapshot to snapshots/..."))
@@ -729,6 +785,10 @@ def main() -> int:
             return {
                 "language": get_language(),
                 "auto_capture": state["auto_capture"],
+                "two_people": state["two_people"],
+                "strip": strip_session.update(),
+                "latest_strip_url": state["latest_strip_url"],
+                "latest_strip_name": state["latest_strip_name"],
                 "pack_id": detector.pack_id,
                 "pack": renderer.pack.summary_dict(),
                 "catalog": renderer.catalog,
@@ -776,7 +836,8 @@ def main() -> int:
             "  [L] Switch language  |  [K] Switch meme packs  |  [G] Show pose guide\n"
             "  [M] Change layout (split / PiP / full screen)  |  [F] Toggle facial expressions\n"
             "  [R] Change resolution  |  [B] Calibrate for 2s  |  [C] Switch cameras\n"
-            "  [A] Toggle auto capture (hold a pose for 3s)  |  [V] Virtual cam  |  [S] Capture  |  [Q] Quit\n"
+            "  [A] Toggle auto capture (hold a pose for 3s)  |  [4] 4-cut strip  |  [2] 2-person mode\n"
+            "  [V] Virtual cam  |  [S] Capture  |  [Q] Quit\n"
             "  [T] Teach a pose ([ / ], SPACE, X)  |  [P] Engine  |  [D] Debug\n"
         )
 
@@ -933,6 +994,14 @@ def main() -> int:
                                 "vcam_fps": round(virtual_cam.output_fps(), 1) if virtual_cam.is_running else 0.0,
                                 "vcam_mode": virtual_cam.mode,
                                 "vcam_debug": virtual_cam.show_debug,
+                                "two_people": state["two_people"],
+                                "people_count": 0,
+                                "secondary_meme_id": None,
+                                "secondary_confidence": 0.0,
+                                "secondary_reason": "",
+                                "strip": strip_session.update(),
+                                "latest_strip_url": state["latest_strip_url"],
+                                "latest_strip_name": state["latest_strip_name"],
                                 "toast": state["toast"] if time.monotonic() < state["toast_until"] else "",
                             }
                         )
@@ -1026,9 +1095,35 @@ def main() -> int:
             state["last_reason"] = result.reason
             display_fps = phone_server.phone_fps() if state["source_id"] == "phone_web" else cam_fps
 
+            # 4-Cut Photo Strip state machine (takes precedence over AutoCapture while active)
+            strip_state = strip_session.update(now)
+            if strip_state is not None and strip_state.get("capture_now"):
+                shot_cam = draw_debug_on_cam(frame, result, show_phone=renderer.pack.uses_phone) if state["debug"] else frame.copy()
+                p1_id = shown_now
+                p1_meta = renderer.by_id.get(p1_id) if p1_id else None
+                p1_rgb = renderer.get_meme_rgb(p1_id, now=now) if p1_id else None
+                p2_id = None if manual_id else getattr(result, "secondary_meme_id", None)
+                p2_meta = renderer.by_id.get(p2_id) if p2_id else None
+                p2_rgb = renderer.get_meme_rgb(p2_id, now=now) if p2_id else None
+                shot = StripShot(
+                    cam_bgr=shot_cam,
+                    meme_id=p1_id,
+                    meme_name=p1_meta["name"] if p1_meta else "",
+                    meme_rgb=p1_rgb.copy() if p1_rgb is not None else None,
+                    secondary_meme_name=p2_meta["name"] if p2_meta else "",
+                    secondary_meme_rgb=p2_rgb.copy() if p2_rgb is not None else None,
+                )
+                done_strip = strip_session.record_shot(shot, now=now)
+                if done_strip:
+                    save_photo_strip(list(strip_session.shots))
+                    strip_state = None
+                else:
+                    strip_state = strip_session.update(now)
+
             countdown = None
             if (
                 state["auto_capture"]
+                and strip_state is None
                 and matched_frame is not None
                 and result.pack_id == detector.pack_id
                 and not (manual_id or job or train_overlay or state["guide"])
@@ -1140,6 +1235,14 @@ def main() -> int:
                         "vcam_fps": round(virtual_cam.output_fps(), 1) if virtual_cam.is_running else 0.0,
                         "vcam_mode": virtual_cam.mode,
                         "vcam_debug": virtual_cam.show_debug,
+                        "two_people": state["two_people"],
+                        "people_count": int(getattr(result, "people_count", 0)),
+                        "secondary_meme_id": None if manual_id else getattr(result, "secondary_meme_id", None),
+                        "secondary_confidence": round(float(getattr(result, "secondary_confidence", 0.0)), 3),
+                        "secondary_reason": getattr(result, "secondary_reason", ""),
+                        "strip": strip_state,
+                        "latest_strip_url": state["latest_strip_url"],
+                        "latest_strip_name": state["latest_strip_name"],
                         "toast": toast,
                     }
                 )
@@ -1161,6 +1264,9 @@ def main() -> int:
                     banner_overlay=banner_overlay,
                     auto_capture=state["auto_capture"] and not state["save_requested"],
                     countdown=countdown if not state["save_requested"] else None,
+                    strip_overlay=strip_state,
+                    two_people=state["two_people"],
+                    now=now,
                 )
 
                 if state["save_requested"]:
@@ -1198,6 +1304,10 @@ def main() -> int:
                     break
                 elif key in (ord("a"), ord("A")):
                     toggle_auto_capture()
+                elif key == ord("4"):
+                    toggle_photo_strip("toggle")
+                elif key == ord("2"):
+                    toggle_two_people()
                 elif key in (ord("l"), ord("L")):
                     switch_language("en" if get_language() == "vi" else "vi")
                 elif key in (ord("k"), ord("K")):

@@ -8,8 +8,6 @@ Meme Booth matches your gestures, poses and facial expressions to memes in real 
 
 ## Screenshots
 
-The screenshots below show the Vietnamese interface. [Switch to English](#change-the-language) from the top bar or at launch.
-
 ### Classic guide with 15 hand, body and cup poses and 6 facial expressions
 
 ![Classic pose and expression guide](docs/screenshots/pose-guide-21.jpg)
@@ -51,6 +49,13 @@ Pick a pack in Web Booth or press **K** on the OpenCV desktop. Each pack has its
   - Includes a **Flip output horizontally (`--virtual-cam-flip`)** option inside the **Virtual cam** popover (off by default so other call participants see readable meme text and your webcam mirrors naturally in self-preview).
 - Web Booth opens at [http://127.0.0.1:8765](http://127.0.0.1:8765) by default. The browser, frameless app window and OpenCV desktop support **Split**, **Picture-in-picture** and **Full screen** layouts.
 
+### Photo Booth Studio features
+
+- **4-cut vertical photo strip (`4-cut strip` in Web Booth / `4` on Desktop)** — Runs a 4-shot `3 → 2 → 1` countdown with shutter flash, composites a crisp `640×1920` Indie Zine vertical strip into `snapshots/strip_*.png`, and opens a one-click PNG download preview.
+- **Animated memes (`.gif`, `.webp`, `.mp4`, `.webm`)** — Native `AnimatedMedia` decoding animates GIFs and looping videos cleanly across Web Booth, Desktop OpenCV, and Virtual Camera without breaking static-card caching.
+- **Soundboard (`SFX`)** — Zero-dependency Web Audio API synthesizer (off by default so video calls stay quiet) with per-meme sound profiles, countdown ticks, and optional custom audio overrides at `packs/<pack>/sfx/<meme_id>.(mp3|wav|ogg)`.
+- **2-person mode (`2 people` in Web Booth / `2` on Desktop / `--two-people`)** — Zero overhead when off (1 person default). When enabled, switches MediaPipe to 2 faces, 4 hands and 2 poses, assigns left/right people (`P1` / `P2`) independently, and renders simultaneous dual meme cards in Web Booth, Desktop, and Virtual Camera.
+
 ## Quick start
 
 Meme images are bundled in `packs/`. On first launch, the scripts set up a Python virtual environment in `.venv`, install dependencies, download missing models and verify the images. The launcher prefers Python 3.12 via uv.
@@ -91,6 +96,8 @@ python3 run.py --phone-port 8766                    # Set the phone camera HTTPS
 python3 run.py --virtual-cam                        # Start Virtual Camera output immediately
 python3 run.py --virtual-cam-mode overlay           # Virtual Camera layout (auto/overlay/takeover/split)
 python3 run.py --virtual-cam-device /dev/video11    # Target Linux v4l2loopback device path
+python3 run.py --virtual-cam-flip                   # Flip Virtual Camera output horizontally
+python3 run.py --two-people                         # Start in simultaneous 2-person detection mode
 python3 run.py --no-face-memes                      # Disable facial expression memes
 python3 run.py --debug                              # Show landmarks, gestures, emotions, AUs and YOLO boxes
 python3 run.py --setup-only                         # Install dependencies, download models and check images
@@ -113,11 +120,14 @@ Check that the phone is opening the address displayed by your own booth. For its
 ./scripts/android_usb_cam.sh front 1280x720 10   # Use the front camera on /dev/video10
 ```
 
-## Tests
+## Tests & CI
+
+GitHub Actions (`.github/workflows/ci.yml`) runs two jobs on every push and pull request: `fast-tests` (`--fast`, verifying all unit rules, i18n, bundled HaGRIDv2 ONNX, Virtual Camera, 4-cut strip, animated media, 2-person mode and HTTP routes without external model downloads) and `integration-tests` (caching `models/` and running the full real-photo suite).
 
 ```bash
 python3 run.py --setup-only
-.venv/bin/python tests/test_detector.py          # Linux/macOS
+.venv/bin/python tests/test_detector.py --fast   # Fast unit/ONNX/HTTP suite
+.venv/bin/python tests/test_detector.py          # Full suite including real photos (Linux/macOS)
 .venv\Scripts\python.exe tests/test_detector.py  # Windows
 ```
 

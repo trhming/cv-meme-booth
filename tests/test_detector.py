@@ -872,69 +872,270 @@ def test_virtual_camera():
     print(f"[PASS] Virtual Camera backend, YUYV/YU12 ABI, multi-distro plans & fast compositor ({vc_ms:.2f} ms/frame) verified!")
 
 
-def run_web_studio_and_gui_tests():
-    # 1. Test Multi-Pack Web Studio HTTP server routes + Pack API + Virtual Cam API + Calibration Prompt DOM + MJPEG framing
+def test_photobooth_strip():
+    from meme_filter.photobooth_strip import PhotoStripSession, StripShot, compose_four_cut_strip
+    from meme_filter.renderer import FontManager
+
+    sess = PhotoStripSession(total_shots=4, countdown_sec=3.0, flash_sec=0.2)
+    assert sess.update(0.0) is None
+    sess.start(now=10.0)
+    st1 = sess.update(10.1)
+    assert st1 is not None and st1["active"] is True and st1["shot_index"] == 1 and st1["countdown"] == 3 and not st1["capture_now"]
+    st2 = sess.update(11.5)
+    assert st2 is not None and st2["countdown"] == 2
+    st_cap = sess.update(13.05)
+    assert st_cap is not None and st_cap["capture_now"] is True
+
+    cam_sample = np.full((360, 640, 3), (45, 70, 120), dtype=np.uint8)
+    meme_rgb_1 = np.full((180, 180, 3), (250, 204, 21), dtype=np.uint8)
+    meme_rgb_2 = np.full((180, 180, 3), (29, 78, 216), dtype=np.uint8)
+    done = sess.record_shot(
+        StripShot(cam_bgr=cam_sample, meme_id="thumbs_up_cat", meme_name="Thumbs Up Cat", meme_rgb=meme_rgb_1),
+        now=13.05,
+    )
+    assert done is False and sess.active is True
+    st_flash = sess.update(13.10)
+    assert st_flash is not None and st_flash["flash"] is True
+
+    # Complete shots 2..4 (including one 2-person shot and one camera-only shot)
+    assert sess.record_shot(
+        StripShot(
+            cam_bgr=cam_sample,
+            meme_id="thumbs_up_cat",
+            meme_name="Thumbs Up Cat",
+            meme_rgb=meme_rgb_1,
+            secondary_meme_name="Peace Out",
+            secondary_meme_rgb=meme_rgb_2,
+        ),
+        now=16.3,
+    ) is False
+    assert sess.record_shot(StripShot(cam_bgr=cam_sample), now=19.5) is False
+    assert sess.record_shot(
+        StripShot(cam_bgr=cam_sample, meme_id="peace_out", meme_name="Peace Out", meme_rgb=meme_rgb_2),
+        now=22.7,
+    ) is True
+    assert sess.active is False and len(sess.shots) == 4
+
+    strip_img = compose_four_cut_strip(
+        shots=sess.shots,
+        pack_name="Classic Pack",
+        brand_name="Meme Booth",
+        font_mgr=FontManager(),
+    )
+    assert strip_img.shape == (1920, 640, 3) and strip_img.dtype == np.uint8
+    assert float(np.std(strip_img)) > 20.0
+
+    # Cancel path cleanly resets session
+    sess.start(now=30.0)
+    sess.cancel()
+    assert sess.active is False and sess.update(30.1) is None
+    print("[PASS] 4-cut photobooth strip state machine (countdown/flash/cancel) & 640x1920 compositor verified!")
+
+
+def test_animated_media():
+    from PIL import Image
+    from meme_filter.renderer import AnimatedMedia
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        # 1. Animated 3-frame GIF (red -> green -> blue)
+        gif_path = tmp_dir / "anim_test.gif"
+        f_red = Image.new("RGB", (120, 120), (230, 30, 30))
+        f_grn = Image.new("RGB", (120, 120), (30, 210, 40))
+        f_blu = Image.new("RGB", (120, 120), (30, 60, 235))
+        f_red.save(gif_path, save_all=True, append_images=[f_grn, f_blu], duration=100, loop=0)
+
+        med_gif = AnimatedMedia.load(gif_path)
+        assert med_gif is not None and med_gif.is_animated and len(med_gif.frames) == 3
+        rgb_t0 = med_gif.frame_at(0.02)
+        rgb_t1 = med_gif.frame_at(0.14)
+        rgb_t2 = med_gif.frame_at(0.24)
+        assert rgb_t0[60, 60, 0] > 180 and rgb_t1[60, 60, 1] > 160 and rgb_t2[60, 60, 2] > 180
+
+        # 2. Animated 4-frame MP4 video
+        mp4_path = tmp_dir / "anim_test.mp4"
+        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+        vw = cv2.VideoWriter(str(mp4_path), fourcc, 10.0, (128, 128))
+        for col_bgr in [(20, 20, 230), (20, 220, 30), (235, 50, 20), (20, 210, 235)]:
+            vw.write(np.full((128, 128, 3), col_bgr, dtype=np.uint8))
+        vw.release()
+        med_mp4 = AnimatedMedia.load(mp4_path)
+        assert med_mp4 is not None and med_mp4.is_animated and len(med_mp4.frames) >= 3
+        assert not np.array_equal(med_mp4.frame_at(0.02), med_mp4.frame_at(0.22))
+
+        # 3. Verify MemeRenderer plays animated media across both Desktop render() and Virtual Cam render_virtual_cam()
+        renderer = MemeRenderer(base_dir=BASE_DIR, pack_id="classic")
+        renderer.media["thumbs_up_cat"] = med_gif
+        renderer.images["thumbs_up_cat"] = med_gif.first_frame
+        assert renderer.is_animated("thumbs_up_cat") is True
+
+        cam = np.full((720, 1280, 3), (30, 30, 30), dtype=np.uint8)
+        hit = DetectionResult("thumbs_up_cat", "thumbs_up_cat", 0.95, "Thumbs up", FrameSignals())
+        v1 = renderer.render_virtual_cam(cam, hit, mode="overlay", now=0.02)
+        v2 = renderer.render_virtual_cam(cam, hit, mode="overlay", now=0.14)
+        assert float(np.mean(np.abs(v1[:340, 880:].astype(np.float32) - v2[:340, 880:].astype(np.float32)))) > 25.0
+        d1 = renderer.render(cam, hit, mode="split", now=0.02)
+        d2 = renderer.render(cam, hit, mode="split", now=0.14)
+        assert float(np.mean(np.abs(d1[120:580, 960:1470].astype(np.float32) - d2[120:580, 960:1470].astype(np.float32)))) > 25.0
+    print("[PASS] Animated GIF & MP4 media loader + Desktop/VirtualCam dynamic playback verified!")
+
+
+def test_multi_person():
+    from app import parse_args
+    from meme_filter.detector import split_signals_by_person
+    from meme_filter.renderer import draw_debug_on_cam
+
+    assert parse_args([]).two_people is False
+    assert parse_args(["--two-people"]).two_people is True
+
+    # Two faces standing side-by-side (P1 left at x=0.28, P2 right at x=0.74), submitted out of order
+    f_right = make_face(center=(0.74, 0.45), width=0.18, height=0.25)
+    f_left = make_face(center=(0.28, 0.45), width=0.18, height=0.25)
+    h_p1 = make_hand(palm=(0.20, 0.62), is_thumbs_up=True, ml_gesture="like", ml_gesture_score=0.95)
+    h_p2 = make_hand(palm=(0.82, 0.58), is_peace_sign=True, ml_gesture="peace", ml_gesture_score=0.94)
+    p_p1 = make_pose({0: (0.28, 0.42, 0.95), 11: (0.20, 0.58, 0.9), 12: (0.36, 0.58, 0.9)})
+    p_p2 = make_pose({0: (0.74, 0.42, 0.95), 11: (0.66, 0.58, 0.9), 12: (0.82, 0.58, 0.9)})
+
+    bundles = split_signals_by_person([f_right, f_left], [h_p2, h_p1], [p_p2, p_p1], [], [], max_people=2)
+    assert len(bundles) == 2
+    # Left-to-right ordering: bundle 0 = P1 (left), bundle 1 = P2 (right)
+    assert bundles[0][0] is f_left and bundles[1][0] is f_right
+    assert bundles[0][1] == [h_p1] and bundles[1][1] == [h_p2]
+    assert bundles[0][2] is p_p1 and bundles[1][2] is p_p2
+
+    base = PersonalBaseline(calibrated=True, face_height=0.25)
+    sig1 = FrameSignals(face=bundles[0][0], hands=bundles[0][1], pose=bundles[0][2], extra_faces=[f_right], extra_hands=[h_p2], extra_poses=[p_p2], people_count=2)
+    sig2 = FrameSignals(face=bundles[1][0], hands=bundles[1][1], pose=bundles[1][2], people_count=2)
+    m1, _, _, _ = classify_meme(sig1, baseline=base)
+    m2, _, _, _ = classify_meme(sig2, baseline=base)
+    assert m1 == "thumbs_up_cat" and m2 == "peace_out", f"Expected simultaneous thumbs_up_cat + peace_out, got {m1}, {m2}"
+
+    # Verify Virtual Camera overlay draws BOTH P1 top-left and P2 top-right cards cleanly!
+    renderer = MemeRenderer(base_dir=BASE_DIR, pack_id="classic")
+    cam_in = np.full((720, 1280, 3), (40, 40, 40), dtype=np.uint8)
+    dual_res = DetectionResult(
+        active_meme_id="thumbs_up_cat",
+        raw_meme_id="thumbs_up_cat",
+        confidence=0.95,
+        reason="P1 Thumbs Up",
+        signals=sig1,
+        secondary_meme_id="peace_out",
+        secondary_raw_meme_id="peace_out",
+        secondary_confidence=0.94,
+        secondary_reason="P2 Peace Out",
+        people_count=2,
+    )
+    vc_dual = renderer.render_virtual_cam(cam_in, dual_res, mode="overlay")
+    # Top-left (P1 card) AND top-right (P2 card) must both be rendered, leaving bottom center clear
+    assert float(np.mean(np.abs(vc_dual[:340, :340].astype(np.float32) - cam_in[:340, :340].astype(np.float32)))) > 20.0
+    assert float(np.mean(np.abs(vc_dual[:340, 940:].astype(np.float32) - cam_in[:340, 940:].astype(np.float32)))) > 20.0
+    assert np.array_equal(vc_dual[450:, 400:880], cam_in[450:, 400:880])
+
+    # Debug drawing & Desktop 2-person split render
+    dbg_img = draw_debug_on_cam(cam_in, dual_res)
+    assert float(np.mean(np.abs(dbg_img.astype(np.float32) - cam_in.astype(np.float32)))) > 0.5
+    desk_2p = renderer.render(cam_in, dual_res, mode="split", two_people=True, calibrated=True)
+    assert desk_2p.shape[0] > 0
+    print("[PASS] 2-person multi-face/hand association, dual simultaneous classification & dual Polaroid Virtual Cam verified!")
+
+
+def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
+    # 1. Test Multi-Pack Web Studio HTTP server routes + Pack API + Virtual Cam API + SFX + 4-cut Strip + Snapshots + MJPEG
     renderer = MemeRenderer(base_dir=BASE_DIR, pack_id="classic")
     ctrl_log = []
-    srv = WebStreamServer(
-        "127.0.0.1",
-        0,
-        lambda k, v: (ctrl_log.append((k, v)) or {"ok": True, "toast": "ok"}),
-        base_dir=BASE_DIR,
-        catalog=renderer.catalog,
-        virtual_cam_provider=lambda: {"running": False, "ready": True, "mode": "auto", "device_name": "Meme Booth Cam"},
-    )
-    srv.start()
-    port = srv._server.server_address[1]
-    srv.update_state({"pack_id": "classic", "active_meme_id": "the_rock_eyebrow", "fps": 25.0, "face_expressions": True, "calibrated": False})
-    try:
-        for route, must_contain in [
-            ("/", b"calibPrompt"),
-            ("/", b"packSelect"),
-            ("/", b"langSelect"),
-            ("/", b"btnVcam"),
-            ("/", b"vcamPopover"),
-            ("/i18n.js", b"boothLocale"),
-            ("/", b"btnFaceExpr"),
-            ("/", b"btnAutoCapture"),
-            ("/styles.css", b".calib-prompt"),
-            ("/styles.css", b".vcam-popover"),
-            ("/app.js", b"calibDismissed"),
-            ("/app.js", b"fetchVirtualCamInfo"),
-            ("/api/virtual_cam", b"Meme Booth Cam"),
-            ("/api/packs", b"thinking_monkey"),
-            ("/api/catalog", b"the_rock_eyebrow"),
-            ("/api/catalog?pack=thinking_monkey", b"monkey_holding_phone"),
-            ("/api/state", b"the_rock_eyebrow"),
-            ("/packs/classic/assets/the_rock_eyebrow.png", b"\x89PNG"),
-            ("/packs/thinking_monkey/assets/monkey_staring.jpg", b"\xff\xd8"),
-            ("/memes/the_rock_eyebrow.png", b"\x89PNG"),
-        ]:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}{route}", timeout=5) as r:
-                body = r.read()
-                assert r.status == 200 and must_contain in body, f"Route {route} failed"
-        srv.update_cam_frame(np.zeros((240, 320, 3), dtype=np.uint8))
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/cam.mjpg", timeout=5) as r:
-            chunk = r.read(64)
-            assert chunk.startswith(b"--FRAME\r\nContent-Type: image/jpeg\r\n")
-        for k, v in [("pack", "thinking_monkey"), ("mode", "overlay"), ("resolution", "1920x1080"), ("toggle", "face_expr")]:
-            req = urllib.request.Request(
-                f"http://127.0.0.1:{port}/control",
-                data=json.dumps({"key": k, "value": v}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=5) as r:
-                assert r.status == 200
-        assert ctrl_log == [("pack", "thinking_monkey"), ("mode", "overlay"), ("resolution", "1920x1080"), ("toggle", "face_expr")]
-        from app import parse_resolution_str
+    with tempfile.TemporaryDirectory() as snap_tmp:
+        snap_dir = Path(snap_tmp)
+        sample_strip = snap_dir / "strip_test.png"
+        cv2.imwrite(str(sample_strip), np.full((64, 32, 3), (20, 204, 250), dtype=np.uint8))
 
-        assert parse_resolution_str("1920x1080") == (1920, 1080)
-        assert parse_resolution_str("1280×720") == (1280, 720)
-        assert parse_resolution_str("99999x10") is None
-        print(f"[PASS] Multi-Pack Web Studio HTTP server (/api/packs, /packs/*, calibPrompt, /cam.mjpg) verified (port {port})!")
-    finally:
-        srv.stop()
+        srv = WebStreamServer(
+            "127.0.0.1",
+            0,
+            lambda k, v: (ctrl_log.append((k, v)) or {"ok": True, "toast": "ok"}),
+            base_dir=BASE_DIR,
+            catalog=renderer.catalog,
+            virtual_cam_provider=lambda: {"running": False, "ready": True, "mode": "auto", "device_name": "Meme Booth Cam"},
+        )
+        srv.snapshots_dir = snap_dir.resolve()
+        srv.start()
+        port = srv._server.server_address[1]
+        srv.update_state({"pack_id": "classic", "active_meme_id": "the_rock_eyebrow", "fps": 25.0, "face_expressions": True, "calibrated": False})
+        try:
+            for route, must_contain in [
+                ("/", b"calibPrompt"),
+                ("/", b"packSelect"),
+                ("/", b"langSelect"),
+                ("/", b"btnVcam"),
+                ("/", b"vcamPopover"),
+                ("/", b"btnStrip"),
+                ("/", b"btnSfx"),
+                ("/", b"btnTwoPeople"),
+                ("/", b"memeVideo"),
+                ("/", b"memeCardP2"),
+                ("/", b"stripModal"),
+                ("/i18n.js", b"boothLocale"),
+                ("/sfx.js", b"MemeSoundboard"),
+                ("/", b"btnFaceExpr"),
+                ("/", b"btnAutoCapture"),
+                ("/styles.css", b".calib-prompt"),
+                ("/styles.css", b".vcam-popover"),
+                ("/styles.css", b".strip-modal-card"),
+                ("/app.js", b"calibDismissed"),
+                ("/app.js", b"fetchVirtualCamInfo"),
+                ("/app.js", b"MemeSfx"),
+                ("/api/virtual_cam", b"Meme Booth Cam"),
+                ("/api/packs", b"thinking_monkey"),
+                ("/api/catalog", b"the_rock_eyebrow"),
+                ("/api/catalog?pack=thinking_monkey", b"monkey_holding_phone"),
+                ("/api/state", b"the_rock_eyebrow"),
+                ("/packs/classic/assets/the_rock_eyebrow.png", b"\x89PNG"),
+                ("/packs/thinking_monkey/assets/monkey_staring.jpg", b"\xff\xd8"),
+                ("/memes/the_rock_eyebrow.png", b"\x89PNG"),
+                ("/snapshots/strip_test.png", b"\x89PNG"),
+            ]:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}{route}", timeout=5) as r:
+                    body = r.read()
+                    assert r.status == 200 and must_contain in body, f"Route {route} failed"
+            srv.update_cam_frame(np.zeros((240, 320, 3), dtype=np.uint8))
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/cam.mjpg", timeout=5) as r:
+                chunk = r.read(64)
+                assert chunk.startswith(b"--FRAME\r\nContent-Type: image/jpeg\r\n")
+            for k, v in [
+                ("pack", "thinking_monkey"),
+                ("mode", "overlay"),
+                ("resolution", "1920x1080"),
+                ("toggle", "face_expr"),
+                ("toggle", "two_people"),
+                ("strip", "start"),
+            ]:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/control",
+                    data=json.dumps({"key": k, "value": v}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    assert r.status == 200
+            assert ctrl_log == [
+                ("pack", "thinking_monkey"),
+                ("mode", "overlay"),
+                ("resolution", "1920x1080"),
+                ("toggle", "face_expr"),
+                ("toggle", "two_people"),
+                ("strip", "start"),
+            ]
+            from app import parse_resolution_str
+
+            assert parse_resolution_str("1920x1080") == (1920, 1080)
+            assert parse_resolution_str("1280×720") == (1280, 720)
+            assert parse_resolution_str("99999x10") is None
+            print(f"[PASS] Multi-Pack Web Studio HTTP server (/sfx.js, /snapshots/*, /api/packs, calibPrompt, /cam.mjpg) verified (port {port})!")
+        finally:
+            srv.stop()
+
+    if not run_heavy_integration:
+        print("[SKIP] Heavy real-photo AI model integration tests skipped (--fast mode).")
+        return
 
     # 2. Real-photo self-recognition + hot-switch Pack + Desktop First-Run Calibration Stamp tests!
     with tempfile.TemporaryDirectory() as tmp:
@@ -1002,8 +1203,17 @@ def run_web_studio_and_gui_tests():
 
 
 if __name__ == "__main__":
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Meme Booth automated test suite")
+    ap.add_argument("--fast", "--unit-only", dest="fast", action="store_true", help="Skip heavy real-photo AI model downloads (CI fast job)")
+    cli = ap.parse_args()
+
     run_unit_tests()
     test_auto_capture()
     test_languages()
     test_virtual_camera()
-    run_web_studio_and_gui_tests()
+    test_photobooth_strip()
+    test_animated_media()
+    test_multi_person()
+    run_web_studio_and_gui_tests(run_heavy_integration=not cli.fast)

@@ -37,8 +37,12 @@
   - **Linux:** ghi trực tiếp YUYV/YU12 vào `v4l2loopback` (`/dev/video11` — *Meme Booth Cam*, tách riêng khỏi `/dev/video10` của Android USB) không cần thư viện Python bổ sung, có nút cài & nạp 1 chạm đa distro ngay trên thanh trên cùng (**Cam ảo**) hoặc phím **`V`** trên Desktop.
   - **Windows / macOS:** tự động cài `pyvirtualcam` khi setup — chỉ cần cài thêm OBS Studio (có sẵn OBS Virtual Camera) rồi chọn *OBS Virtual Camera* trong Discord / Zoom / Meet.
   - Có sẵn tùy chọn **Lật ngang đầu ra (`--virtual-cam-flip`)** trong menu **Cam ảo** (mặc định tối ưu chuẩn chữ xuôi cho người xem bên kia cuộc gọi và đúng chiều gương tự nhiên cho webcam).
-- **Giao diện Zine Photo Booth đồng bộ Web & Desktop:**
+- **Giao diện Zine Photo Booth đồng bộ Web & Desktop + Studio giải trí V4:**
   - Ưu tiên mở **Web Booth** (`http://127.0.0.1:8765`), hỗ trợ cửa sổ App không viền (`--app`) và cửa sổ OpenCV Desktop (`--desktop`), với 3 bố cục: **Chia đôi**, **Góc màn hình (PiP)**, **Toàn màn hình**.
+  - **Chụp dải ảnh 4 tấm dọc (`Chụp 4 tấm` trên Web / phím `4` trên Desktop):** chuỗi đếm ngược `3 → 2 → 1` × 4 lần tạo dáng kèm hiệu ứng chớp màn trập, tự ghép thành dải ảnh dọc phong cách Indie Zine (`640×1920` lưu trong `snapshots/strip_*.png`) và mở ngay khung xem trước + nút **Tải ảnh PNG**.
+  - **Hỗ trợ Meme động (`.gif` / `.webp` / `.mp4` / `.webm`):** bộ giải mã `AnimatedMedia` phát mượt meme động đồng bộ trên cả Web Booth (`<img>` / `<video autoplay loop muted>`), cửa sổ Desktop OpenCV và Camera Ảo.
+  - **Bảng hiệu ứng âm thanh (Soundboard `SFX`):** tổng hợp âm thanh trực tiếp bằng Web Audio API không cần phụ thuộc ngoài (mặc định tắt để tránh giật mình khi gọi video, hỗ trợ gắn âm thanh tùy chỉnh tại `packs/<pack>/sfx/<meme_id>.(mp3|wav|ogg)`).
+  - **Chế độ 2 người cùng lúc (`2 người` trên Web / phím `2` trên Desktop / `--two-people`):** mặc định chạy 1 người (0 chi phí thừa); khi bật sẽ mở `num_faces=2`, `num_hands=4`, `num_poses=2`, tách độc lập Người 1 (trái) & Người 2 (phải) và hiển thị đồng thời 2 thẻ meme trên Web Booth, Desktop và Camera Ảo (góc trên trái + trên phải).
 
 ## Khởi chạy nhanh (Windows / Linux / macOS)
 
@@ -79,6 +83,8 @@ python3 run.py --phone-port 8766                    # Đổi cổng HTTPS cho Ca
 python3 run.py --virtual-cam                        # Bật sẵn Camera ảo (Discord/Zoom/Meet/OBS)
 python3 run.py --virtual-cam-mode overlay           # Bố cục Camera ảo (auto/overlay/takeover/split)
 python3 run.py --virtual-cam-device /dev/video11    # Chỉ định thiết bị v4l2loopback đích (Linux)
+python3 run.py --virtual-cam-flip                   # Lật ngang đầu ra Camera ảo
+python3 run.py --two-people                         # Bật sẵn chế độ nhận diện 2 người cùng lúc
 python3 run.py --no-face-memes                      # Chỉ dùng 15 meme tay/cơ thể/cầm ly
 python3 run.py --debug                              # Hiện khung xương, cử chỉ, cảm xúc, AU & khung YOLO
 python3 run.py --setup-only                         # Cài thư viện, tải model AI và kiểm tra ảnh có sẵn
@@ -97,11 +103,14 @@ python3 run.py --setup-only                         # Cài thư viện, tải mo
   ./scripts/android_usb_cam.sh front 1280x720 10
   ```
 
-## Kiểm thử
+## Kiểm thử & CI
+
+GitHub Actions (`.github/workflows/ci.yml`) tự động chạy 2 luồng trên mỗi push/PR: `fast-tests` (`--fast`, không cần tải model nặng) và `integration-tests` (cache thư mục `models/` và kiểm thử nhận diện trên ảnh thật).
 
 ```bash
 python3 run.py --setup-only
-.venv/bin/python tests/test_detector.py          # Linux/macOS
+.venv/bin/python tests/test_detector.py --fast   # Kiểm thử nhanh (unit, i18n, ONNX, HTTP, strip, 2P)
+.venv/bin/python tests/test_detector.py          # Đầy đủ cả ảnh thật (Linux/macOS)
 .venv\Scripts\python.exe tests/test_detector.py  # Windows
 ```
 

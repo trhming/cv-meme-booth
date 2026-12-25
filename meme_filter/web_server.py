@@ -19,6 +19,14 @@ from meme_filter.i18n import browser_script
 from meme_filter.packs import list_packs, load_pack
 
 
+mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("video/mp4", ".mp4")
+mimetypes.add_type("video/webm", ".webm")
+mimetypes.add_type("audio/mpeg", ".mp3")
+mimetypes.add_type("audio/wav", ".wav")
+mimetypes.add_type("audio/ogg", ".ogg")
+
+
 class WebStreamServer:
     """Serves Multi-Pack Meme Booth Web Studio UI + clean HD MJPEG camera + 20Hz SSE state stream."""
 
@@ -43,6 +51,7 @@ class WebStreamServer:
         self.web_dir = self.base_dir / "web"
         self.packs_dir = (self.base_dir / "packs").resolve()
         self.memes_dir = (self.base_dir / "memes").resolve()
+        self.snapshots_dir = (self.base_dir / "snapshots").resolve()
         self.catalog = catalog or []
 
         self._lock = threading.Lock()
@@ -114,6 +123,13 @@ class WebStreamServer:
                 if path == "/i18n.js":
                     self._send_bytes(browser_script(parent.web_dir), "application/javascript; charset=utf-8")
                     return
+                if path == "/sfx.js":
+                    sfx_path = parent.web_dir / "sfx.js"
+                    if sfx_path.is_file():
+                        self._send_bytes(sfx_path.read_bytes(), "application/javascript; charset=utf-8")
+                        return
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
                 if path == "/app.js":
                     self._send_bytes((parent.web_dir / "app.js").read_bytes(), "application/javascript; charset=utf-8")
                     return
@@ -151,11 +167,27 @@ class WebStreamServer:
                     self._send_bytes(data, "application/json; charset=utf-8")
                     return
 
-                # Pack assets: /packs/<pack_id>/assets/<filename>
+                # Pack assets & optional custom soundboard clips: /packs/<pack_id>/(assets|sfx)/<filename>
                 if path.startswith("/packs/"):
                     rel = path[len("/packs/") :]
-                    if "/assets/" in rel and self._serve_file_under(parent.packs_dir, rel):
+                    if ("/assets/" in rel or "/sfx/" in rel) and self._serve_file_under(parent.packs_dir, rel):
                         return
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+
+                # Generated snapshots & 4-cut photo strips: /snapshots/<filename>
+                if path.startswith("/snapshots/"):
+                    fname = path[len("/snapshots/") :]
+                    if "/" not in fname and "\\" not in fname and Path(fname).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
+                        try:
+                            target = (parent.snapshots_dir / fname).resolve()
+                            target.relative_to(parent.snapshots_dir)
+                        except (ValueError, OSError):
+                            target = None
+                        if target is not None and target.is_file():
+                            mime, _ = mimetypes.guess_type(str(target))
+                            self._send_bytes(target.read_bytes(), mime or "image/png", cache="no-cache")
+                            return
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
 

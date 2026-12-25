@@ -168,6 +168,10 @@ class FrameSignals:
     is_talking: bool = False
     jaw_motion_std: float = 0.0
     aspect_ratio: float = 1.0
+    extra_faces: list[FaceFeatures] = field(default_factory=list)
+    extra_hands: list[HandFeatures] = field(default_factory=list)
+    extra_poses: list[PoseFeatures] = field(default_factory=list)
+    people_count: int = 0
 
 
 @dataclass
@@ -184,6 +188,13 @@ class DetectionResult:
     hold_progress: float = 0.0
     source: str = "auto"  # "auto" or "personal"
     pack_id: str = DEFAULT_PACK_ID
+    secondary_meme_id: str | None = None
+    secondary_raw_meme_id: str | None = None
+    secondary_confidence: float = 0.0
+    secondary_reason: str = ""
+    secondary_hold_progress: float = 0.0
+    secondary_source: str = "auto"
+    people_count: int = 0
 
 
 def describe_hand_gesture(hand: HandFeatures) -> str:
@@ -532,6 +543,102 @@ def is_cup_held(boxes: list[CupBox], hands: list[HandFeatures], pose: PoseFeatur
     return any_held
 
 
+def _pose_anchor_xy(pose: PoseFeatures) -> tuple[float, float]:
+    lms = pose.landmarks
+    if len(lms) > POSE_RIGHT_SHOULDER:
+        ls, rs = lms[POSE_LEFT_SHOULDER], lms[POSE_RIGHT_SHOULDER]
+        if ls[2] > 0.3 and rs[2] > 0.3:
+            return ((ls[0] + rs[0]) * 0.5, (ls[1] + rs[1]) * 0.5)
+    if lms and lms[POSE_NOSE][2] > 0.2:
+        return (lms[POSE_NOSE][0], lms[POSE_NOSE][1])
+    return (0.5, 0.5)
+
+
+def split_signals_by_person(
+    faces: list[FaceFeatures],
+    hands: list[HandFeatures],
+    poses: list[PoseFeatures],
+    cups: list[CupBox],
+    phones: list[CupBox],
+    max_people: int = 2,
+) -> list[tuple[FaceFeatures | None, list[HandFeatures], PoseFeatures | None, list[CupBox], list[CupBox]]]:
+    """Associate detected faces, hands, poses and held objects into left-to-right per-person bundles."""
+    limit = 2 if max_people >= 2 else 1
+    if limit == 1 or len(faces) < 2:
+        f0 = faces[0] if faces else None
+        p0 = poses[0] if poses else None
+        return [(f0, list(hands[:2]), p0, list(cups), list(phones))]
+
+    # Keep the 2 most prominent faces by area, then order strictly left-to-right (P1=left, P2=right).
+    top_faces = sorted(faces, key=lambda f: f.width * f.height, reverse=True)[:2]
+    ordered_faces = sorted(top_faces, key=lambda f: f.center[0])
+    f1, f2 = ordered_faces[0], ordered_faces[1]
+
+    # Assign poses to closest face without duplicating one pose onto both people.
+    p_assign: list[PoseFeatures | None] = [None, None]
+    if len(poses) == 1:
+        ax, ay = _pose_anchor_xy(poses[0])
+        d1 = abs(ax - f1.center[0]) + 0.25 * abs(ay - f1.center[1])
+        d2 = abs(ax - f2.center[0]) + 0.25 * abs(ay - f2.center[1])
+        p_assign[0 if d1 <= d2 else 1] = poses[0]
+    elif len(poses) >= 2:
+        pa, pb = poses[0], poses[1]
+        a_xy, b_xy = _pose_anchor_xy(pa), _pose_anchor_xy(pb)
+        cost_direct = abs(a_xy[0] - f1.center[0]) + abs(b_xy[0] - f2.center[0])
+        cost_swap = abs(b_xy[0] - f1.center[0]) + abs(a_xy[0] - f2.center[0])
+        p_assign = [pa, pb] if cost_direct <= cost_swap else [pb, pa]
+
+    # Assign each hand to nearest person (max 2 hands per person; closest pairs win).
+    hand_bins: list[list[tuple[float, HandFeatures]]] = [[], []]
+    for h in hands:
+        d1 = abs(h.palm_center[0] - f1.center[0]) + 0.30 * abs(h.palm_center[1] - f1.center[1])
+        d2 = abs(h.palm_center[0] - f2.center[0]) + 0.30 * abs(h.palm_center[1] - f2.center[1])
+        if d1 <= d2:
+            hand_bins[0].append((d1, h))
+        else:
+            hand_bins[1].append((d2, h))
+
+    # Rebalance if 3+ hands landed on one side and the other side has space.
+    for side in (0, 1):
+        other = 1 - side
+        hand_bins[side].sort(key=lambda pair: pair[0])
+        while len(hand_bins[side]) > 2 and len(hand_bins[other]) < 2:
+            _, overflow_h = hand_bins[side].pop()
+            other_f = ordered_faces[other]
+            d_o = abs(overflow_h.palm_center[0] - other_f.center[0]) + 0.30 * abs(
+                overflow_h.palm_center[1] - other_f.center[1]
+            )
+            hand_bins[other].append((d_o, overflow_h))
+
+    h1 = [h for _, h in hand_bins[0][:2]]
+    h2 = [h for _, h in hand_bins[1][:2]]
+
+    def _split_boxes(boxes: list[CupBox]) -> tuple[list[CupBox], list[CupBox]]:
+        b1: list[CupBox] = []
+        b2: list[CupBox] = []
+        for box in boxes:
+            near1 = any(_hand_near_box(h, box) for h in h1) or _pose_wrist_near_box(p_assign[0], box)
+            near2 = any(_hand_near_box(h, box) for h in h2) or _pose_wrist_near_box(p_assign[1], box)
+            if near1 and not near2:
+                b1.append(box)
+            elif near2 and not near1:
+                b2.append(box)
+            else:
+                bx = (box.x1 + box.x2) * 0.5
+                if abs(bx - f1.center[0]) <= abs(bx - f2.center[0]):
+                    b1.append(box)
+                else:
+                    b2.append(box)
+        return b1, b2
+
+    c1, c2 = _split_boxes(cups)
+    ph1, ph2 = _split_boxes(phones)
+    return [
+        (f1, h1, p_assign[0], c1, ph1),
+        (f2, h2, p_assign[1], c2, ph2),
+    ]
+
+
 def classify_meme(
     signals: FrameSignals,
     baseline: PersonalBaseline | None = None,
@@ -816,6 +923,7 @@ class MemeDetector:
         video_mode: bool = True,
         detection_mode: str = "hybrid",  # "hybrid", "personal", "auto"
         face_expressions_enabled: bool = True,
+        max_people: int = 1,
     ):
         self.base_dir = Path(base_dir) if base_dir is not None else Path(__file__).resolve().parent.parent
         self.models_dir = Path(models_dir) if models_dir is not None else self.base_dir / "models"
@@ -829,59 +937,16 @@ class MemeDetector:
         self.video_mode = video_mode
         self.detection_mode = detection_mode
         self.face_expressions_enabled = face_expressions_enabled
+        self.max_people = 2 if int(max_people) >= 2 else 1
 
-        cpu_delegate = mp_python.BaseOptions.Delegate.CPU
-        run_mode = vision.RunningMode.VIDEO if video_mode else vision.RunningMode.IMAGE
+        self.face_landmarker = None
+        self.hand_landmarker = None
+        self.pose_landmarker = None
+        self._create_landmarkers(self.max_people)
 
-        self.face_landmarker = vision.FaceLandmarker.create_from_options(
-            vision.FaceLandmarkerOptions(
-                base_options=mp_python.BaseOptions(
-                    model_asset_path=str(self.models_dir / "face_landmarker.task"),
-                    delegate=cpu_delegate,
-                ),
-                running_mode=run_mode,
-                num_faces=1,
-                min_face_detection_confidence=0.50,
-                min_face_presence_confidence=0.50,
-                min_tracking_confidence=0.50,
-                output_face_blendshapes=True,
-                output_facial_transformation_matrixes=True,
-            )
-        )
-
-        self.hand_landmarker = vision.HandLandmarker.create_from_options(
-            vision.HandLandmarkerOptions(
-                base_options=mp_python.BaseOptions(
-                    model_asset_path=str(self.models_dir / "hand_landmarker.task"),
-                    delegate=cpu_delegate,
-                ),
-                running_mode=run_mode,
-                num_hands=2,
-                min_hand_detection_confidence=0.58,
-                min_hand_presence_confidence=0.55,
-                min_tracking_confidence=0.50,
-            )
-        )
         self.hand_gesture_clf = HaGridHandGestureClassifier(
             model_path=self.models_dir / "hagridv2_landmarks.onnx",
             num_threads=1,
-        )
-
-        pose_path = self.models_dir / "pose_landmarker_full.task"
-        if not pose_path.exists():
-            pose_path = self.models_dir / "pose_landmarker_lite.task"
-        self.pose_landmarker = vision.PoseLandmarker.create_from_options(
-            vision.PoseLandmarkerOptions(
-                base_options=mp_python.BaseOptions(
-                    model_asset_path=str(pose_path),
-                    delegate=cpu_delegate,
-                ),
-                running_mode=run_mode,
-                num_poses=1,
-                min_pose_detection_confidence=0.50,
-                min_pose_presence_confidence=0.50,
-                min_tracking_confidence=0.50,
-            )
         )
 
         # Upgraded: YOLO11n ONNX detects COCO cup, wine glass, and cell phone in 1 pass
@@ -898,12 +963,16 @@ class MemeDetector:
         self.personal = PersonalMemeClassifier(profile_path=prof_path, face_meme_ids=self.pack.face_meme_ids)
 
         self._pool = ThreadPoolExecutor(max_workers=3)
-        self._bg_pool = ThreadPoolExecutor(max_workers=2)
+        self._bg_pool = ThreadPoolExecutor(max_workers=3)
         self._bg_cup_fut = None
         self._bg_fx_fut = None
+        self._bg_fx_p2_fut = None
         self.motion_tracker = SixSevenMotionTracker()
         self.speech_tracker = SpeechMotionTracker()
         self.smoother = MemeSmoother(enter_sec=0.28, exit_grace_sec=0.36, vote_window=7, min_votes=5)
+        self.p2_motion_tracker = SixSevenMotionTracker()
+        self.p2_speech_tracker = SpeechMotionTracker()
+        self.p2_smoother = MemeSmoother(enter_sec=0.28, exit_grace_sec=0.36, vote_window=7, min_votes=5)
 
         self._frame_idx = 0
         self._last_ts_ms = 0
@@ -914,8 +983,79 @@ class MemeDetector:
         self._last_phone_time = 0.0
         self._phone_streak = 0
         self._last_face_expr: FaceExpressionSignals | None = None
+        self._last_face_expr_p2: FaceExpressionSignals | None = None
         self._eyes_closed_since: float | None = None
+        self._p2_eyes_closed_since: float | None = None
+        self._last_p2_signals: FrameSignals | None = None
         self._fps_times: deque[float] = deque(maxlen=25)
+
+    def _create_landmarkers(self, max_people: int) -> None:
+        cpu_delegate = mp_python.BaseOptions.Delegate.CPU
+        run_mode = vision.RunningMode.VIDEO if self.video_mode else vision.RunningMode.IMAGE
+        n = 2 if max_people >= 2 else 1
+
+        self.face_landmarker = vision.FaceLandmarker.create_from_options(
+            vision.FaceLandmarkerOptions(
+                base_options=mp_python.BaseOptions(
+                    model_asset_path=str(self.models_dir / "face_landmarker.task"),
+                    delegate=cpu_delegate,
+                ),
+                running_mode=run_mode,
+                num_faces=n,
+                min_face_detection_confidence=0.50,
+                min_face_presence_confidence=0.50,
+                min_tracking_confidence=0.50,
+                output_face_blendshapes=True,
+                output_facial_transformation_matrixes=True,
+            )
+        )
+
+        self.hand_landmarker = vision.HandLandmarker.create_from_options(
+            vision.HandLandmarkerOptions(
+                base_options=mp_python.BaseOptions(
+                    model_asset_path=str(self.models_dir / "hand_landmarker.task"),
+                    delegate=cpu_delegate,
+                ),
+                running_mode=run_mode,
+                num_hands=2 * n,
+                min_hand_detection_confidence=0.58,
+                min_hand_presence_confidence=0.55,
+                min_tracking_confidence=0.50,
+            )
+        )
+
+        pose_path = self.models_dir / "pose_landmarker_full.task"
+        if not pose_path.exists():
+            pose_path = self.models_dir / "pose_landmarker_lite.task"
+        self.pose_landmarker = vision.PoseLandmarker.create_from_options(
+            vision.PoseLandmarkerOptions(
+                base_options=mp_python.BaseOptions(
+                    model_asset_path=str(pose_path),
+                    delegate=cpu_delegate,
+                ),
+                running_mode=run_mode,
+                num_poses=n,
+                min_pose_detection_confidence=0.50,
+                min_pose_presence_confidence=0.50,
+                min_tracking_confidence=0.50,
+            )
+        )
+
+    def set_max_people(self, max_people: int) -> int:
+        """Hot-toggle between 1-person (zero overhead) and 2-person simultaneous detection."""
+        target = 2 if int(max_people) >= 2 else 1
+        if target == self.max_people:
+            return self.max_people
+        for lm in (self.face_landmarker, self.hand_landmarker, self.pose_landmarker):
+            if lm is not None:
+                try:
+                    lm.close()
+                except Exception:
+                    pass
+        self.max_people = target
+        self._create_landmarkers(target)
+        self.reset_temporal_state()
+        return self.max_people
 
     def set_pack(self, pack_id: str) -> PackSpec:
         """Hot-switch active Meme Pack without reloading any AI weights or restarting camera."""
@@ -931,6 +1071,9 @@ class MemeDetector:
         self.motion_tracker = SixSevenMotionTracker()
         self.speech_tracker = SpeechMotionTracker()
         self.smoother = MemeSmoother(enter_sec=0.28, exit_grace_sec=0.36, vote_window=7, min_votes=5)
+        self.p2_motion_tracker = SixSevenMotionTracker()
+        self.p2_speech_tracker = SpeechMotionTracker()
+        self.p2_smoother = MemeSmoother(enter_sec=0.28, exit_grace_sec=0.36, vote_window=7, min_votes=5)
         self._last_cups = []
         self._last_cup_time = 0.0
         self._cup_streak = 0
@@ -938,9 +1081,13 @@ class MemeDetector:
         self._last_phone_time = 0.0
         self._phone_streak = 0
         self._last_face_expr = None
+        self._last_face_expr_p2 = None
         self._eyes_closed_since = None
+        self._p2_eyes_closed_since = None
+        self._last_p2_signals = None
         self._bg_cup_fut = None
         self._bg_fx_fut = None
+        self._bg_fx_p2_fut = None
 
     def extract_signals(
         self,
@@ -1022,34 +1169,25 @@ class MemeDetector:
                 )
                 self._bg_cup_fut = self._bg_pool.submit(self.cup_detector.detect_objects, cup_bgr)
 
-        # 1. Face + 52 Blendshapes
-        face_feat: FaceFeatures | None = None
+        # 1. Face(s) + 52 Blendshapes
+        faces_all: list[FaceFeatures] = []
         face_res = fut_face.result()
         if face_res.face_landmarks:
-            raw_lms = [(lm.x, lm.y, lm.z) for lm in face_res.face_landmarks[0]]
-            bs: dict[str, float] = {}
-            if face_res.face_blendshapes:
-                bs = {cat.category_name: float(cat.score) for cat in face_res.face_blendshapes[0]}
-            mat = (
-                np.asarray(face_res.facial_transformation_matrixes[0], dtype=np.float64)
-                if face_res.facial_transformation_matrixes
-                else None
-            )
-            face_feat = extract_face_features(raw_lms, bs, mat)
-
-            if bs.get("eyeBlinkLeft", 0.0) >= 0.64 and bs.get("eyeBlinkRight", 0.0) >= 0.64:
-                if self._eyes_closed_since is None:
-                    self._eyes_closed_since = now
-            else:
-                self._eyes_closed_since = None
-        else:
-            self._eyes_closed_since = None
-
-        eyes_closed_dur = (now - self._eyes_closed_since) if self._eyes_closed_since is not None else 0.0
+            for fi, f_lms in enumerate(face_res.face_landmarks):
+                raw_lms = [(lm.x, lm.y, lm.z) for lm in f_lms]
+                bs: dict[str, float] = {}
+                if face_res.face_blendshapes and fi < len(face_res.face_blendshapes):
+                    bs = {cat.category_name: float(cat.score) for cat in face_res.face_blendshapes[fi]}
+                mat = (
+                    np.asarray(face_res.facial_transformation_matrixes[fi], dtype=np.float64)
+                    if (face_res.facial_transformation_matrixes and fi < len(face_res.facial_transformation_matrixes))
+                    else None
+                )
+                faces_all.append(extract_face_features(raw_lms, bs, mat))
 
         # 2. Hands (21 3D MediaPipe Landmarks) + HaGRIDv2 34-class ONNX Classifier (< 0.3 ms/hand CPU)
         aspect_ratio = float(w_img) / max(float(h_img), 1.0)
-        hands_feat: list[HandFeatures] = []
+        hands_all: list[HandFeatures] = []
         hand_res = fut_hand.result()
         if hand_res.hand_landmarks:
             raw_hands = [[(lm.x, lm.y, lm.z) for lm in h_lms] for h_lms in hand_res.hand_landmarks]
@@ -1059,21 +1197,23 @@ class MemeDetector:
                 if hand_res.handedness and i < len(hand_res.handedness) and hand_res.handedness[i]:
                     label = hand_res.handedness[i][0].category_name
                 pred = preds[i]
-                hands_feat.append(extract_hand_features(raw_h, label, pred.label, pred.score, pred.scores))
+                hands_all.append(extract_hand_features(raw_h, label, pred.label, pred.score, pred.scores))
 
-        # 3. Pose Full
-        pose_feat: PoseFeatures | None = None
+        # 3. Pose(s) Full
+        poses_all: list[PoseFeatures] = []
         pose_res = fut_pose.result()
         if pose_res.pose_landmarks:
-            world_lms: list[tuple[float, float, float, float]] = []
-            if getattr(pose_res, "pose_world_landmarks", None):
-                world_lms = [
-                    (lm.x, lm.y, lm.z, float(lm.visibility)) for lm in pose_res.pose_world_landmarks[0]
-                ]
-            pose_feat = PoseFeatures(
-                landmarks=[(lm.x, lm.y, float(lm.visibility)) for lm in pose_res.pose_landmarks[0]],
-                world_landmarks=world_lms,
-            )
+            w_list = getattr(pose_res, "pose_world_landmarks", None) or []
+            for pi, p_lms in enumerate(pose_res.pose_landmarks):
+                world_lms: list[tuple[float, float, float, float]] = []
+                if pi < len(w_list) and w_list[pi]:
+                    world_lms = [(lm.x, lm.y, lm.z, float(lm.visibility)) for lm in w_list[pi]]
+                poses_all.append(
+                    PoseFeatures(
+                        landmarks=[(lm.x, lm.y, float(lm.visibility)) for lm in p_lms],
+                        world_landmarks=world_lms,
+                    )
+                )
 
         # 4. YOLO11n Cup & Cell Phone detection
         if sync_cup_fut is not None:
@@ -1082,29 +1222,44 @@ class MemeDetector:
 
         active_cups = self._last_cups if (now - self._last_cup_time) <= self.cup_persist_sec else []
         active_phones = self._last_phones if (now - self._last_phone_time) <= self.cup_persist_sec else []
-        held_cup = is_cup_held(active_cups, hands_feat, pose_feat)
-        held_phone = is_cup_held(active_phones, hands_feat, pose_feat)
 
-        # 5. Dynamic 6-7 motion tracker + Speech/Jaw-Motion rejection gate
+        # Split detected signals into 1 or 2 people (left-to-right P1, P2)
+        bundles = split_signals_by_person(
+            faces_all, hands_all, poses_all, active_cups, active_phones, max_people=self.max_people
+        )
+        face_feat, hands_feat, pose_feat, p1_cups, p1_phones = bundles[0]
+        held_cup = is_cup_held(p1_cups, hands_feat, pose_feat)
+        held_phone = is_cup_held(p1_phones, hands_feat, pose_feat)
+
+        if face_feat is not None:
+            bs = face_feat.blendshapes
+            if bs.get("eyeBlinkLeft", 0.0) >= 0.64 and bs.get("eyeBlinkRight", 0.0) >= 0.64:
+                if self._eyes_closed_since is None:
+                    self._eyes_closed_since = now
+            else:
+                self._eyes_closed_since = None
+        else:
+            self._eyes_closed_since = None
+        eyes_closed_dur = (now - self._eyes_closed_since) if self._eyes_closed_since is not None else 0.0
+
+        # 5. Dynamic 6-7 motion tracker + Speech/Jaw-Motion rejection gate (Person 1)
         six_seven_score = self.motion_tracker.update(now, hands_feat, pose=pose_feat, face=face_feat)
         is_talking, jaw_std = self.speech_tracker.update(now, face_feat)
 
-        # 6. Option 1 (EmotiEffLib) + Option 2 (LibreFace FACS AU) + Option 3 (Mouth-gated face-lens tongue ONNX)
-        want_tongue = False
-        if (
-            face_feat is not None
-            and self.face_expressions_enabled
-            and self.face_expr_analyzer.has_tongue_model
-        ):
-            jaw_v = face_feat.blendshapes.get("jawOpen", 0.0)
+        def _want_tongue_for(ff: FaceFeatures | None) -> bool:
+            if ff is None or not self.face_expressions_enabled or not self.face_expr_analyzer.has_tongue_model:
+                return False
+            jaw_v = ff.blendshapes.get("jawOpen", 0.0)
             lip_gap = (
-                abs(face_feat.landmarks[LM_MOUTH_BOTTOM][1] - face_feat.landmarks[LM_MOUTH_TOP][1])
-                / max(face_feat.height, 0.04)
-                if len(face_feat.landmarks) > LM_MOUTH_BOTTOM
+                abs(ff.landmarks[LM_MOUTH_BOTTOM][1] - ff.landmarks[LM_MOUTH_TOP][1])
+                / max(ff.height, 0.04)
+                if len(ff.landmarks) > LM_MOUTH_BOTTOM
                 else 0.0
             )
-            want_tongue = (jaw_v >= 0.07) or (lip_gap >= 0.04)
+            return (jaw_v >= 0.07) or (lip_gap >= 0.04)
 
+        # 6. Option 1 (EmotiEffLib) + Option 2 (LibreFace FACS AU) + Option 3 (Tongue ONNX) for Person 1
+        want_tongue = _want_tongue_for(face_feat)
         if face_feat is None or not self.face_expressions_enabled:
             self._last_face_expr = None
         elif force_face_expr_check or not self.video_mode:
@@ -1136,35 +1291,102 @@ class MemeDetector:
                     want_tongue,
                 )
 
+        # Optional Person 2 independent signals (only when max_people == 2 and 2 faces detected)
+        extra_faces: list[FaceFeatures] = []
+        extra_hands: list[HandFeatures] = []
+        extra_poses: list[PoseFeatures] = []
+        self._last_p2_signals = None
+        if len(bundles) >= 2:
+            f2, h2, p2, c2, ph2 = bundles[1]
+            if f2 is not None:
+                extra_faces = [f2]
+            extra_hands = list(h2)
+            if p2 is not None:
+                extra_poses = [p2]
+            held_cup2 = is_cup_held(c2, h2, p2)
+            held_phone2 = is_cup_held(ph2, h2, p2)
+            if f2 is not None:
+                bs2 = f2.blendshapes
+                if bs2.get("eyeBlinkLeft", 0.0) >= 0.64 and bs2.get("eyeBlinkRight", 0.0) >= 0.64:
+                    if self._p2_eyes_closed_since is None:
+                        self._p2_eyes_closed_since = now
+                else:
+                    self._p2_eyes_closed_since = None
+            else:
+                self._p2_eyes_closed_since = None
+            eyes_closed_dur2 = (now - self._p2_eyes_closed_since) if self._p2_eyes_closed_since is not None else 0.0
+            six_seven_2 = self.p2_motion_tracker.update(now, h2, pose=p2, face=f2)
+            talking_2, jaw_std_2 = self.p2_speech_tracker.update(now, f2)
+            want_tongue_2 = _want_tongue_for(f2)
+            if f2 is None or not self.face_expressions_enabled:
+                self._last_face_expr_p2 = None
+            elif force_face_expr_check or not self.video_mode:
+                self._last_face_expr_p2 = self.face_expr_analyzer.analyze(
+                    bgr_frame, f2.landmarks, run_tongue=want_tongue_2
+                )
+            else:
+                if self._bg_fx_p2_fut is not None and self._bg_fx_p2_fut.done():
+                    try:
+                        self._last_face_expr_p2 = self._bg_fx_p2_fut.result()
+                    except Exception:
+                        pass
+                    self._bg_fx_p2_fut = None
+                if not want_tongue_2 and self._last_face_expr_p2 is not None and self._last_face_expr_p2.has_tongue:
+                    self._last_face_expr_p2.tongue_out_score = 0.0
+                    self._last_face_expr_p2.has_tongue = False
+                want_fx2 = (
+                    self._last_face_expr_p2 is None
+                    or (self._frame_idx % max(2, self.face_expr_every) == 0)
+                )
+                if want_fx2 and self._bg_fx_p2_fut is None:
+                    self._bg_fx_p2_fut = self._bg_pool.submit(
+                        self.face_expr_analyzer.analyze,
+                        mp_bgr.copy(),
+                        f2.landmarks,
+                        want_tongue_2,
+                    )
+            self._last_p2_signals = FrameSignals(
+                face=f2,
+                hands=h2,
+                pose=p2,
+                cups=c2,
+                cup_is_held=held_cup2,
+                phones=ph2,
+                phone_is_held=held_phone2,
+                six_seven_score=six_seven_2,
+                eyes_closed_duration=eyes_closed_dur2,
+                face_expr=self._last_face_expr_p2,
+                is_talking=talking_2,
+                jaw_motion_std=jaw_std_2,
+                aspect_ratio=aspect_ratio,
+                people_count=2,
+            )
+        else:
+            self._p2_eyes_closed_since = None
+            self._last_face_expr_p2 = None
+
+        people_count = len(bundles) if (len(bundles) >= 2 or face_feat or hands_feat or pose_feat) else 0
         return FrameSignals(
             face=face_feat,
             hands=hands_feat,
             pose=pose_feat,
-            cups=active_cups,
+            cups=p1_cups,
             cup_is_held=held_cup,
-            phones=active_phones,
+            phones=p1_phones,
             phone_is_held=held_phone,
             six_seven_score=six_seven_score,
             eyes_closed_duration=eyes_closed_dur,
             face_expr=self._last_face_expr,
             is_talking=is_talking,
             jaw_motion_std=jaw_std,
-            aspect_ratio=float(w_img) / max(float(h_img), 1.0),
+            aspect_ratio=aspect_ratio,
+            extra_faces=extra_faces,
+            extra_hands=extra_hands,
+            extra_poses=extra_poses,
+            people_count=people_count,
         )
 
-    def process_frame(self, bgr_frame: np.ndarray, now: float | None = None) -> DetectionResult:
-        if now is None:
-            now = time.monotonic()
-
-        self._fps_times.append(now)
-        fps = 0.0
-        if len(self._fps_times) >= 2:
-            dt = self._fps_times[-1] - self._fps_times[0]
-            if dt > 1e-3:
-                fps = (len(self._fps_times) - 1) / dt
-
-        signals = self.extract_signals(bgr_frame, now=now)
-
+    def _classify_one(self, signals: FrameSignals) -> tuple[str | None, float, str, list[tuple[str, float, str]], str]:
         raw_id: str | None = None
         raw_conf = 0.0
         raw_reason = tr("Waiting for a pose...")
@@ -1197,9 +1419,45 @@ class MemeDetector:
             raw_id, raw_conf, raw_reason, candidates = auto_id, auto_conf, auto_reason, auto_cands
             src = "auto"
 
+        return raw_id, raw_conf, raw_reason, candidates, src
+
+    def process_frame(self, bgr_frame: np.ndarray, now: float | None = None) -> DetectionResult:
+        if now is None:
+            now = time.monotonic()
+
+        self._fps_times.append(now)
+        fps = 0.0
+        if len(self._fps_times) >= 2:
+            dt = self._fps_times[-1] - self._fps_times[0]
+            if dt > 1e-3:
+                fps = (len(self._fps_times) - 1) / dt
+
+        signals = self.extract_signals(bgr_frame, now=now)
+        raw_id, raw_conf, raw_reason, candidates, src = self._classify_one(signals)
+
         active_id, active_conf, active_reason, progress, active_src = self.smoother.update(
             now, raw_id, raw_conf, raw_reason, src
         )
+
+        sec_id: str | None = None
+        sec_raw_id: str | None = None
+        sec_conf = 0.0
+        sec_reason = ""
+        sec_prog = 0.0
+        sec_src = "auto"
+        if self.max_people >= 2 and self._last_p2_signals is not None:
+            r2_id, r2_conf, r2_reason, _, r2_src = self._classify_one(self._last_p2_signals)
+            a2_id, a2_conf, a2_reason, a2_prog, a2_src = self.p2_smoother.update(
+                now, r2_id, r2_conf, r2_reason, r2_src
+            )
+            sec_id = a2_id
+            sec_raw_id = r2_id
+            sec_conf = a2_conf if a2_id else r2_conf
+            sec_reason = a2_reason if a2_id else r2_reason
+            sec_prog = a2_prog
+            sec_src = a2_src if a2_id else r2_src
+        elif self.p2_smoother.active_id is not None:
+            self.p2_smoother.update(now, None, 0.0, tr("Waiting for a pose..."), "auto")
 
         return DetectionResult(
             active_meme_id=active_id,
@@ -1212,6 +1470,13 @@ class MemeDetector:
             hold_progress=progress,
             source=active_src if active_id else src,
             pack_id=self.pack_id,
+            secondary_meme_id=sec_id,
+            secondary_raw_meme_id=sec_raw_id,
+            secondary_confidence=sec_conf,
+            secondary_reason=sec_reason,
+            secondary_hold_progress=sec_prog,
+            secondary_source=sec_src,
+            people_count=signals.people_count,
         )
 
     def close(self):

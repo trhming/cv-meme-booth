@@ -8,7 +8,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageSequence
 
 from meme_filter.i18n import tr
 from meme_filter.detector import (
@@ -191,8 +191,9 @@ def draw_debug_on_cam(frame_bgr: np.ndarray, result: DetectionResult, show_phone
     h, w = out.shape[:2]
     sig = result.signals
 
-    if sig.pose is not None:
-        lms = sig.pose.landmarks
+    all_poses = ([sig.pose] if sig.pose is not None else []) + list(getattr(sig, "extra_poses", []))
+    for pose_obj in all_poses:
+        lms = pose_obj.landmarks
         for a, b in POSE_CONNECTIONS:
             if a < len(lms) and b < len(lms) and lms[a][2] > 0.45 and lms[b][2] > 0.45:
                 p1 = (int(lms[a][0] * w), int(lms[a][1] * h))
@@ -200,15 +201,27 @@ def draw_debug_on_cam(frame_bgr: np.ndarray, result: DetectionResult, show_phone
                 cv2.line(out, p1, p2, (20, 20, 20), 4, cv2.LINE_AA)
                 cv2.line(out, p1, p2, (21, 204, 250), 2, cv2.LINE_AA)
 
-    if sig.face is not None:
-        f: FaceFeatures = sig.face
+    extra_faces = list(getattr(sig, "extra_faces", []))
+    all_faces = ([sig.face] if sig.face is not None else []) + extra_faces
+    for f_idx, f in enumerate(all_faces):
         for pt in (f.mouth_center, f.chin, f.left_temple, f.right_temple, f.nose):
             cx, cy = int(pt[0] * w), int(pt[1] * h)
             cv2.circle(out, (cx, cy), 5, (20, 20, 20), -1, cv2.LINE_AA)
             cv2.circle(out, (cx, cy), 3, (247, 253, 255), -1, cv2.LINE_AA)
+        if len(all_faces) >= 2:
+            tag = f"P{f_idx + 1}"
+            tx = max(10, min(w - 50, int(f.forehead[0] * w) - 18))
+            ty = max(28, int(f.forehead[1] * h) - 12)
+            bg = (21, 204, 250) if f_idx == 0 else (216, 78, 29)
+            fg = (20, 20, 20) if f_idx == 0 else (255, 255, 255)
+            cv2.rectangle(out, (tx - 5, ty - 18), (tx + 34, ty + 4), (20, 20, 20), -1)
+            cv2.rectangle(out, (tx - 7, ty - 20), (tx + 32, ty + 2), bg, -1)
+            cv2.rectangle(out, (tx - 7, ty - 20), (tx + 32, ty + 2), (20, 20, 20), 2)
+            cv2.putText(out, tag, (tx, ty - 3), cv2.FONT_HERSHEY_SIMPLEX, 0.54, fg, 2, cv2.LINE_AA)
 
+    all_hands = list(sig.hands) + list(getattr(sig, "extra_hands", []))
     hand_cols = [(216, 78, 29), (72, 29, 225)]
-    for idx, hand in enumerate(sig.hands):
+    for idx, hand in enumerate(all_hands):
         col = hand_cols[idx % 2]
         pts = [(int(p[0] * w), int(p[1] * h)) for p in hand.landmarks]
         for a, b in HAND_CONNECTIONS:
@@ -263,6 +276,103 @@ def draw_debug_on_cam(frame_bgr: np.ndarray, result: DetectionResult, show_phone
     return out
 
 
+ANIMATED_VIDEO_EXTS = frozenset({".mp4", ".webm", ".mov", ".m4v"})
+ANIMATED_IMAGE_EXTS = frozenset({".gif", ".webp"})
+
+
+class AnimatedMedia:
+    """Unified static/animated media holder for .jpg/.png/.gif/.webp/.mp4/.webm meme assets."""
+
+    def __init__(self, frames_rgb: list[np.ndarray], durations_sec: list[float]):
+        self.frames = frames_rgb
+        self.durations = durations_sec
+        self.is_animated = len(frames_rgb) > 1
+        self._cum_times: list[float] = []
+        acc = 0.0
+        for d in durations_sec:
+            acc += max(0.02, float(d))
+            self._cum_times.append(acc)
+        self.total_duration = max(acc, 0.04)
+
+    @property
+    def first_frame(self) -> np.ndarray:
+        return self.frames[0]
+
+    def frame_at(self, now: float | None = None) -> np.ndarray:
+        if not self.is_animated:
+            return self.frames[0]
+        t = (time.monotonic() if now is None else now) % self.total_duration
+        for idx, end_t in enumerate(self._cum_times):
+            if t < end_t:
+                return self.frames[idx]
+        return self.frames[-1]
+
+    @classmethod
+    def load(cls, path: Path, max_frames: int = 90, max_side: int = 540) -> AnimatedMedia | None:
+        if not path.exists():
+            return None
+        ext = path.suffix.lower()
+
+        if ext in ANIMATED_VIDEO_EXTS:
+            cap = cv2.VideoCapture(str(path))
+            if not cap.isOpened():
+                return None
+            try:
+                fps = float(cap.get(cv2.CAP_PROP_FPS) or 24.0)
+                if not (4.0 <= fps <= 120.0):
+                    fps = 24.0
+                frame_dur = 1.0 / fps
+                frames: list[np.ndarray] = []
+                durs: list[float] = []
+                while len(frames) < max_frames:
+                    ok, bgr = cap.read()
+                    if not ok or bgr is None:
+                        break
+                    h, w = bgr.shape[:2]
+                    if max(h, w) > max_side:
+                        sc = max_side / float(max(h, w))
+                        bgr = cv2.resize(bgr, (max(1, int(w * sc)), max(1, int(h * sc))), interpolation=cv2.INTER_AREA)
+                    frames.append(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+                    durs.append(frame_dur)
+                if frames:
+                    return cls(frames, durs)
+            finally:
+                cap.release()
+            return None
+
+        if ext in ANIMATED_IMAGE_EXTS:
+            try:
+                with Image.open(path) as im:
+                    n_frames = int(getattr(im, "n_frames", 1) or 1)
+                    if n_frames > 1:
+                        frames = []
+                        durs = []
+                        for idx, fr in enumerate(ImageSequence.Iterator(im)):
+                            if idx >= max_frames:
+                                break
+                            dur_ms = float(fr.info.get("duration", im.info.get("duration", 80)) or 80)
+                            rgb_pil = fr.convert("RGB")
+                            w, h = rgb_pil.size
+                            if max(w, h) > max_side:
+                                sc = max_side / float(max(w, h))
+                                rgb_pil = rgb_pil.resize((max(1, int(w * sc)), max(1, int(h * sc))), Image.Resampling.LANCZOS)
+                            frames.append(np.asarray(rgb_pil, dtype=np.uint8))
+                            durs.append(max(0.025, dur_ms / 1000.0))
+                        if frames:
+                            return cls(frames, durs)
+            except Exception:
+                pass
+
+        im_bgr = cv2.imread(str(path))
+        if im_bgr is not None:
+            return cls([cv2.cvtColor(im_bgr, cv2.COLOR_BGR2RGB)], [1.0])
+        try:
+            with Image.open(path) as pil_im:
+                return cls([np.asarray(pil_im.convert("RGB"), dtype=np.uint8)], [1.0])
+        except Exception:
+            return None
+
+
 def load_active_catalog(base_dir: Path, pack_id: str = DEFAULT_PACK_ID) -> list[dict]:
     """Load the meme catalog for the requested pack from packs/<pack_id>/manifest.json."""
     return list(load_pack(pack_id, base_dir=base_dir).memes)
@@ -291,7 +401,9 @@ class MemeRenderer:
         self.catalog: list[dict] = []
         self.by_id: dict[str, dict] = {}
         self.images: dict[str, np.ndarray] = {}
+        self.media: dict[str, AnimatedMedia] = {}
         self.idle_image: np.ndarray | None = None
+        self.idle_media: AnimatedMedia | None = None
         self.idle_meta: dict | None = None
         self.set_pack(pack_id)
 
@@ -300,7 +412,9 @@ class MemeRenderer:
         with self._vcam_lock:
             self._set_metadata(pack_id)
             self.images = {}
+            self.media = {}
             self.idle_image = None
+            self.idle_media = None
             self._last_meme_id = None
             self._vcam_last_id = None
             self._load_images()
@@ -324,16 +438,35 @@ class MemeRenderer:
     def _load_images(self):
         for m in self.catalog:
             p = self.base_dir / m["file"]
-            if p.exists():
-                im = cv2.imread(str(p))
-                if im is not None:
-                    self.images[m["id"]] = cv2.cvtColor(im, cv2.COLOR_BGR2RGB)
+            med = AnimatedMedia.load(p)
+            if med is not None:
+                self.media[m["id"]] = med
+                self.images[m["id"]] = med.first_frame
         if self.idle_meta and self.idle_meta.get("file"):
             idle_p = self.base_dir / self.idle_meta["file"]
-            if idle_p.exists():
-                im = cv2.imread(str(idle_p))
-                if im is not None:
-                    self.idle_image = cv2.cvtColor(im, cv2.COLOR_BGR2RGB)
+            med = AnimatedMedia.load(idle_p)
+            if med is not None:
+                self.idle_media = med
+                self.idle_image = med.first_frame
+
+    def is_animated(self, meme_id: str | None) -> bool:
+        if meme_id is None:
+            return bool(self.idle_media and self.idle_media.is_animated)
+        med = self.media.get(meme_id)
+        return bool(med and med.is_animated)
+
+    def get_meme_rgb(self, meme_id: str | None, now: float | None = None) -> np.ndarray | None:
+        if not meme_id:
+            return None
+        med = self.media.get(meme_id)
+        if med is not None:
+            return med.frame_at(now)
+        return self.images.get(meme_id)
+
+    def get_idle_rgb(self, now: float | None = None) -> np.ndarray | None:
+        if self.idle_media is not None:
+            return self.idle_media.frame_at(now)
+        return self.idle_image
 
     def _get_halftone_paper(self, w: int, h: int) -> Image.Image:
         key = (w, h)
@@ -503,6 +636,9 @@ class MemeRenderer:
         banner_overlay: dict | None = None,
         auto_capture: bool = False,
         countdown: int | None = None,
+        strip_overlay: dict | None = None,
+        two_people: bool = False,
+        now: float | None = None,
     ) -> np.ndarray:
         trained_counts = trained_counts or {}
         cam_work = draw_debug_on_cam(cam_bgr, result, show_phone=self.pack.uses_phone) if debug else cam_bgr
@@ -513,15 +649,19 @@ class MemeRenderer:
         if train_overlay is not None:
             shown_id = train_overlay.get("target_id") if train_overlay.get("target_id") in self.images else None
 
-        now = time.monotonic()
+        now = time.monotonic() if now is None else now
         if shown_id != self._last_meme_id:
             self._last_meme_id = shown_id
             self._meme_change_time = now
         pop_t = min(1.0, (now - self._meme_change_time) / 0.16)
         pop_scale = 0.94 + 0.06 * (1.0 - (1.0 - pop_t) ** 3)
 
-        meme_rgb = self.images.get(shown_id) if shown_id else None
+        meme_rgb = self.get_meme_rgb(shown_id, now=now) if shown_id else None
         meme_info = self.by_id.get(shown_id) if shown_id else None
+        idle_rgb = self.get_idle_rgb(now=now)
+        sec_id = None if (manual_meme_id or train_overlay) else getattr(result, "secondary_meme_id", None)
+        sec_rgb = self.get_meme_rgb(sec_id, now=now) if sec_id else None
+        sec_info = self.by_id.get(sec_id) if sec_id else None
         brand = self.pack.brand_name
 
         if mode == "split":
@@ -678,12 +818,12 @@ class MemeRenderer:
                 d.text((rx1 + 20, ry1 + 126), tr("Sit normally, talk or look at the screen"), font=self.fonts.get(14, False), fill=(*COL_MUTED, 255))
                 d.text((rx1 + 20, ry1 + 150), tr("so the model learns when to stay idle."), font=self.fonts.get(14, False), fill=(*COL_MUTED, 255))
                 d.text((rx1 + 20, ry2 - 46), tr("SPACE record 2s  |  [ / ] select  |  X clear  |  T exit"), font=self.fonts.get(13, True), fill=(*COL_INK, 255))
-            elif self.idle_image is not None and self.idle_meta is not None:
+            elif idle_rgb is not None and self.idle_meta is not None:
                 self._draw_stamp(d, rx1 + 16, ry1 + 14, tr("Default · Ready"), fg_rgb=COL_INK, bg_rgb=COL_PAPER, size=12, bold=True)
                 fx1, fy1, fx2, fy2 = rx1 + 16, ry1 + 52, rx2 - 16, ry2 - 102
                 fw, fh = fx2 - fx1, fy2 - fy1
                 d.rectangle((fx1, fy1, fx2, fy2), fill=(*COL_INK, 255), outline=(*COL_INK, 255), width=2)
-                i_fit = _fit_contain_rgb(self.idle_image, fw - 12, fh - 12, bg_rgb=COL_INK)
+                i_fit = _fit_contain_rgb(idle_rgb, fw - 12, fh - 12, bg_rgb=COL_INK)
                 canvas.paste(Image.fromarray(i_fit, mode="RGB").convert("RGBA"), (fx1 + 6, fy1 + 6))
 
                 d.line([(rx1 + 16, ry2 - 88), (rx2 - 16, ry2 - 88)], fill=(*COL_INK, 255), width=2)
@@ -723,6 +863,19 @@ class MemeRenderer:
                 d.text((rx1 + 16, ry2 - 74), tr("G view {} memes · K switch packs", len(self.catalog)), font=self.fonts.get(14, True), fill=(*COL_INK, 255))
                 d.text((rx1 + 16, ry2 - 48), tr("F toggle expressions · Web: python3 run.py"), font=self.fonts.get(13, False), fill=(*COL_MUTED, 255))
 
+            # Person 2 mini-print badge when 2-person mode detects a second simultaneous meme
+            if two_people and sec_rgb is not None and sec_info is not None:
+                p2_w, p2_h = 186, 178
+                px2 = vx2 - 12
+                px1 = px2 - p2_w
+                py2 = vy2 - 12
+                py1 = py2 - p2_h
+                _draw_zine_box(d, (px1, py1, px2, py2), fill_rgb=COL_SHEET, shadow_rgb=COL_LEMON, shadow_offset=4, radius=3)
+                p2_fit = _fit_contain_rgb(sec_rgb, p2_w - 16, p2_h - 42, bg_rgb=COL_INK)
+                canvas.paste(Image.fromarray(p2_fit, mode="RGB").convert("RGBA"), (px1 + 8, py1 + 8))
+                d.rectangle((px1 + 8, py1 + 8, px2 - 8, py2 - 34), outline=(*COL_INK, 255), width=2)
+                d.text((px1 + 10, py2 - 26), f"P2: {sec_info['name'][:18]}", font=self.fonts.get(11, True), fill=(*COL_INK, 255))
+
             # --- Bottom Zine Hotkey Strip ---
             d.line([(24, 722), (self._split_w - 24, 722)], fill=(*COL_INK, 255), width=2)
             kx = 24
@@ -730,19 +883,23 @@ class MemeRenderer:
                 ("K", tr("Pack")),
                 ("M", tr("Layout")),
                 ("F", tr("Face")),
-                ("C", "Camera"),
-                ("R", tr("Resolution")),
-                ("G", tr("{} memes", len(self.catalog))),
-                ("T", tr("Teach 2s")),
-                ("B", tr("Calibrate")),
+                ("C", "Cam"),
+                ("R", tr("Res")),
+                ("G", f"{len(self.catalog)}"),
+                ("T", tr("Teach")),
+                ("B", tr("Calib")),
                 ("P", tr("Engine")),
                 ("L", "EN/VI"),
                 ("D", "Debug"),
-                ("V", tr("Virtual cam")),
-                ("A", tr("Auto capture 3s")),
-                ("S", tr("Capture")),
+                ("V", tr("VCam")),
+                ("4", tr("4-cut")),
+                ("2", "2P"),
+                ("A", tr("Auto 3s")),
+                ("S", tr("Snap")),
                 ("Q", tr("Quit")),
             ]:
+                if kx > self._split_w - 72:
+                    break
                 kx = self._draw_hotkey_stamp(d, kx, 736, k_str, desc)
 
             if debug:
@@ -758,7 +915,7 @@ class MemeRenderer:
                 fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=3, size=13, mono=True,
             )
 
-            card_rgb = meme_rgb if meme_rgb is not None else self.idle_image
+            card_rgb = meme_rgb if meme_rgb is not None else idle_rgb
             card_title = meme_info["name"] if meme_info is not None else (self.idle_meta["name"] if self.idle_meta else "")
             if card_rgb is not None:
                 sc_c = pop_scale if meme_rgb is not None else 1.0
@@ -813,7 +970,23 @@ class MemeRenderer:
             if debug:
                 self._draw_debug_strip(d, result, 26, 66, calibrated, det_mode)
 
-        if auto_capture:
+        if strip_overlay and strip_overlay.get("active"):
+            d = ImageDraw.Draw(canvas)
+            s_idx = strip_overlay.get("shot_index", 1)
+            s_tot = strip_overlay.get("total_shots", 4)
+            s_cd = strip_overlay.get("countdown", 0)
+            s_flash = bool(strip_overlay.get("flash", False))
+            if s_flash:
+                cw_f, ch_f = canvas.size
+                d.rectangle((6, 6, cw_f - 7, ch_f - 7), outline=(*COL_LEMON, 255), width=12)
+                s_lbl = tr("4-CUT · Shot {}/{} · SNAP!", s_idx, s_tot)
+            else:
+                s_lbl = tr("4-CUT · Shot {}/{} · {}s", s_idx, s_tot, max(1, int(s_cd)))
+            self._draw_stamp(
+                d, 42, 260, s_lbl, fg_rgb=COL_INK, bg_rgb=COL_LEMON,
+                shadow_offset=4, size=22, bold=True, pad_x=14, pad_y=8,
+            )
+        elif auto_capture:
             # Keep the timer away from the face, telemetry and training prompts.
             label = tr("Photo in {}s", countdown) if countdown else tr("Auto capture 3s")
             self._draw_stamp(
@@ -852,23 +1025,32 @@ class MemeRenderer:
             self._vcam_paper_bgr_cache[key] = arr
         return self._vcam_paper_bgr_cache[key].copy()
 
-    def _get_vcam_card_bgr(self, meme_id: str | None, card_w: int, card_h: int) -> np.ndarray | None:
+    def _get_vcam_card_bgr(
+        self,
+        meme_id: str | None,
+        card_w: int,
+        card_h: int,
+        now: float | None = None,
+        badge_prefix: str = "",
+    ) -> np.ndarray | None:
         """Build & cache a crisp Zine Polaroid BGR card (full UTF-8 typography, < 0.1 ms on cache hit)."""
-        cache_id = meme_id or "__idle__"
+        animated = self.is_animated(meme_id)
+        cache_id = f"{badge_prefix}{meme_id or '__idle__'}"
         key = (self.pack_id, cache_id, card_w, card_h)
-        cached = self._vcam_card_cache.get(key)
-        if cached is not None:
-            return cached
+        if not animated:
+            cached = self._vcam_card_cache.get(key)
+            if cached is not None:
+                return cached
 
         if meme_id is not None:
-            img_rgb = self.images.get(meme_id)
+            img_rgb = self.get_meme_rgb(meme_id, now=now)
             meta = self.by_id.get(meme_id)
             if img_rgb is None or meta is None:
                 return None
-            title = meta.get("name", meme_id)
+            title = f"{badge_prefix}{meta.get('name', meme_id)}"
             cat = meta.get("category", "")
         elif self.idle_image is not None and self.idle_meta is not None:
-            img_rgb = self.idle_image
+            img_rgb = self.get_idle_rgb(now=now)
             title = self.idle_meta.get("name", tr("Default"))
             cat = self.idle_meta.get("category", tr("Default"))
         else:
@@ -900,17 +1082,20 @@ class MemeRenderer:
         d.rectangle((0, 0, card_w - 1, card_h - 1), outline=(*COL_INK, 255), width=2)
 
         bgr = cv2.cvtColor(np.asarray(card.convert("RGB")), cv2.COLOR_RGB2BGR)
-        self._vcam_card_cache[key] = bgr
+        if not animated:
+            self._vcam_card_cache[key] = bgr
         return bgr
 
-    def _get_vcam_takeover_bgr(self, meme_id: str, w: int, h: int) -> np.ndarray | None:
+    def _get_vcam_takeover_bgr(self, meme_id: str, w: int, h: int, now: float | None = None) -> np.ndarray | None:
         """Build & cache the static 16:9 full-screen takeover frame for a meme (< 0.5 ms compositing)."""
+        animated = self.is_animated(meme_id)
         key = (self.pack_id, meme_id, w, h)
-        cached = self._vcam_takeover_cache.get(key)
-        if cached is not None:
-            return cached
+        if not animated:
+            cached = self._vcam_takeover_cache.get(key)
+            if cached is not None:
+                return cached
 
-        img_rgb = self.images.get(meme_id)
+        img_rgb = self.get_meme_rgb(meme_id, now=now)
         meta = self.by_id.get(meme_id)
         if img_rgb is None or meta is None:
             return None
@@ -925,7 +1110,8 @@ class MemeRenderer:
         m_fit = _fit_contain_rgb(img_rgb, fx2 - fx1 - 4, fy2 - fy1 - 4, bg_rgb=COL_INK)
         canvas.paste(Image.fromarray(m_fit, mode="RGB").convert("RGBA"), (fx1 + 2, fy1 + 2))
         bgr = cv2.cvtColor(np.asarray(canvas.convert("RGB")), cv2.COLOR_RGB2BGR)
-        self._vcam_takeover_cache[key] = bgr
+        if not animated:
+            self._vcam_takeover_cache[key] = bgr
         return bgr
 
     def render_virtual_cam(
@@ -939,17 +1125,20 @@ class MemeRenderer:
         out_h: int = 720,
         unmirror_cam: bool = False,
         flip_output: bool = False,
+        now: float | None = None,
     ) -> np.ndarray:
         """Fast (< 1.5 ms CPU) clean 16:9 Virtual Camera broadcast renderer (ZERO app chrome / hotkey bars).
 
         Modes:
           - 'overlay'  : Full-frame clean webcam + Zine Polaroid meme card popping in top-right when triggered
+                         (or dual P1 top-left + P2 top-right cards when 2 people both trigger memes!)
           - 'takeover' : Clean webcam when idle -> full-screen meme takeover + bottom-left webcam PiP when triggered
           - 'split'    : Clean 50/50 Zine studio split (webcam left, Instant Print Polaroid right)
         """
         with self._vcam_lock:
             shown_id = manual_meme_id or result.active_meme_id
-            now = time.monotonic()
+            sec_id = None if manual_meme_id else getattr(result, "secondary_meme_id", None)
+            now = time.monotonic() if now is None else now
             if shown_id != self._vcam_last_id:
                 self._vcam_last_id = shown_id
                 self._vcam_change_ts = now
@@ -970,7 +1159,7 @@ class MemeRenderer:
 
             if mode == "takeover":
                 if shown_id and shown_id in self.images:
-                    base_bg = self._get_vcam_takeover_bgr(shown_id, out_w, out_h)
+                    base_bg = self._get_vcam_takeover_bgr(shown_id, out_w, out_h, now=now)
                     if base_bg is not None:
                         out = base_bg.copy()
                         pw, ph = int(out_w * 0.21), int(out_h * 0.21)
@@ -1012,7 +1201,7 @@ class MemeRenderer:
                 )
 
                 # Right cached Polaroid card (active meme or idle/ready card)
-                card = self._get_vcam_card_bgr(shown_id if (shown_id and shown_id in self.images) else None, right_w, panel_h)
+                card = self._get_vcam_card_bgr(shown_id if (shown_id and shown_id in self.images) else None, right_w, panel_h, now=now)
                 if card is not None:
                     sh_col = cobalt_bgr if (shown_id and shown_id in self.images) else ink_bgr
                     cv2.rectangle(out, (rx1 + 6, ry1 + 6), (rx1 + right_w + 6, ry1 + panel_h + 6), sh_col, -1)
@@ -1021,9 +1210,26 @@ class MemeRenderer:
 
             # Default: 'overlay' (Picture-in-Picture — 100% clean webcam when idle, crisp Polaroid pop-in on trigger)
             out = _fit_cover_rgb(cam_src, out_w, out_h)
-            if shown_id and shown_id in self.images:
+            has_p1 = bool(shown_id and shown_id in self.images)
+            has_p2 = bool(sec_id and sec_id in self.images)
+            if has_p1 and has_p2:
+                # Dual Polaroid layout: P1 top-left, P2 top-right
+                base_cw, base_ch = int(out_w * 0.24), int(out_h * 0.42)
+                card1 = self._get_vcam_card_bgr(shown_id, base_cw, base_ch, now=now, badge_prefix="P1 · ")
+                card2 = self._get_vcam_card_bgr(sec_id, base_cw, base_ch, now=now, badge_prefix="P2 · ")
+                if card1 is not None:
+                    lx1, ly1 = 22, 22
+                    cv2.rectangle(out, (lx1 + 6, ly1 + 6), (lx1 + base_cw + 6, ly1 + base_ch + 6), cobalt_bgr, -1)
+                    out[ly1 : ly1 + base_ch, lx1 : lx1 + base_cw] = card1
+                if card2 is not None:
+                    rx2, ry1 = out_w - 22, 22
+                    rx1 = rx2 - base_cw
+                    cv2.rectangle(out, (rx1 + 6, ry1 + 6), (rx2 + 6, ry1 + base_ch + 6), cobalt_bgr, -1)
+                    out[ry1 : ry1 + base_ch, rx1:rx2] = card2
+            elif has_p1 or has_p2:
+                active_single = shown_id if has_p1 else sec_id
                 base_cw, base_ch = int(out_w * 0.28), int(out_h * 0.47)
-                card = self._get_vcam_card_bgr(shown_id, base_cw, base_ch)
+                card = self._get_vcam_card_bgr(active_single, base_cw, base_ch, now=now)
                 if card is not None:
                     cw = max(80, int(base_cw * pop_scale))
                     ch = max(80, int(base_ch * pop_scale))
