@@ -8,6 +8,12 @@
 - Get the user's permission before opening a live camera or using personal photos for testing. Prefer synthetic signals, bundled fixtures, and temporary profiles.
 - Keep comments, docstrings, CLI help, terminal output, and logs in English. When a feature or its usage changes, update both `README.md` (Vietnamese) and `README.en.md` (English).
 
+### Public Documentation and Screenshots
+
+- Review both READMEs and their linked media before publishing. Use repository-relative paths. Keep usernames, home directories, hostnames, private network addresses, credentials, and device identifiers out of public examples.
+- Use descriptive placeholders for machine-specific values and explain what to substitute. Quote placeholders in shell commands. Verify application defaults against the code and label them as defaults. Describe performance as hardware-dependent unless a benchmark includes its test conditions.
+- Capture screenshots with sample devices, bundled media, and temporary profiles. Inspect the rendered images and their metadata for personal details, live QR codes, local URLs, device names, and system diagnostics. Recapture any affected view with sample data.
+
 ## Project Architecture
 
 ### Entrypoints & Launchers
@@ -121,5 +127,38 @@ On Windows, substitute `.venv\Scripts\python.exe` for `.venv/bin/python`.
 ### Git and CI
 
 - Keep `profiles/`, `snapshots/`, `certs/`, and downloaded models out of Git. The only tracked model is `models/hagridv2_landmarks.onnx`.
-- Follow the commit prefixes used in this repository, such as `feat(...)`, `fix(...)`, `perf(...)`, `ui(...)`, `assets(...)`, and `refactor(...)`.
 - `.github/workflows/ci.yml` runs `fast-tests` followed by `integration-tests` on pushes to `main` and `feat/**` and on pull requests.
+
+#### Commit Messages
+
+Use the repository's Conventional Commits format `type(scope): description`.
+
+- Write the entire commit message in English.
+- Choose a short scope that identifies the affected component, such as `cv`, `classic`, `renderer`, or `readme`.
+- Start the description with an imperative verb such as `add`, `fix`, or `update`.
+- Limit the full subject line to 72 characters, including the prefix and spaces. Omit the final period.
+- Keep each commit focused on one logical change. Include related tests and documentation with that change.
+
+| Type | Use for |
+| --- | --- |
+| `feat` | New functionality |
+| `fix` | Bug fixes |
+| `perf` | Performance improvements |
+| `ui` | Interface layout or styling |
+| `assets` | Images, animations, sounds, or other media |
+| `refactor` | Code restructuring that preserves behavior |
+| `docs` | Documentation changes |
+| `test` | Test additions or corrections |
+| `chore` | Routine repository maintenance |
+| `ci` | Continuous integration workflows |
+| `build` | Build tooling, packaging, or dependencies |
+
+Example subjects
+
+```text
+feat(cv): add live detection FPS controls
+fix(classic): improve Pikachu mouth detection
+perf(renderer): reduce CPU usage during compositing
+docs(readme): update camera setup instructions
+test(detector): add speech rejection regression tests
+```
