@@ -4,13 +4,36 @@
 
 Meme Booth nhận diện cử chỉ, tư thế và biểu cảm qua webcam hoặc camera điện thoại. Bạn có thể đổi giữa **Bộ Cổ Điển** (27 meme) và **Thinking Monkey** (17 biến thể và Staring Monkey khi chờ) ngay khi camera đang chạy. Ứng dụng xử lý trên CPU. FPS thực tế phụ thuộc vào camera, độ phân giải và cấu hình máy.
 
+## Hướng dẫn nhanh cho lần đầu sử dụng
+
+Trên GitHub, chọn **Code → Download ZIP**, giải nén rồi mở thư mục chứa `run.py`. Nếu đã tải dự án, bạn có thể mở ngay thư mục đó.
+
+| Hệ điều hành | Cách mở Meme Booth |
+| --- | --- |
+| Windows | Nhấp đúp vào `run.bat`. |
+| macOS | Mở Terminal trong thư mục dự án và chạy `bash run.sh`. Nếu đã clone bằng Git, bạn cũng có thể nhấp đúp vào `run.command`. |
+| Linux | Mở Terminal trong thư mục dự án và chạy `bash run.sh` hoặc `python3 run.py`. |
+
+Lần đầu chạy cần có Internet để cài thư viện và tải mô hình nhận diện. Giữ cửa sổ dòng lệnh mở và chờ trình duyệt tự mở Web Booth. Nếu trình duyệt chưa mở sau khi khởi động xong, vào [Web Booth trên máy này](http://127.0.0.1:8765) theo địa chỉ mặc định.
+
+### Chụp tấm ảnh meme đầu tiên
+
+1. **Chọn ngôn ngữ và camera.** Đổi **English** thành **Tiếng Việt** ở thanh trên cùng. Nếu hình hiển thị chưa đúng, bấm vào tên camera để chọn webcam khác.
+2. **Hiệu chuẩn khi có lời nhắc.** Ngồi tự nhiên, hạ tay, bấm **Hiệu chuẩn ngay (2s)** và giữ yên trong 2 giây.
+3. **Thử meme Peace Out.** Giữ nguyên bộ **Classic** mặc định. Giơ ngón trỏ và ngón giữa thành chữ V trong khung hình cho đến khi meme xuất hiện.
+4. **Bấm Chụp ảnh.** Ảnh được lưu dưới dạng JPG trong thư mục `snapshots/` của dự án. Muốn rảnh tay khi tạo dáng, bấm **▾** cạnh **Chụp ảnh**, chọn thời gian rồi bật **Tự chụp**.
+
+Muốn thử tư thế khác? Bấm **Hướng dẫn** bên trái **Tùy chọn** để xem các dáng của bộ meme đang chọn. Nhấn **Esc** để đóng bảng rồi làm theo hình mẫu.
+
+Muốn dùng meme khi gọi video? [Xem cách bật cam ảo cho Discord, Zoom và Google Meet](#cam-ảo).
+
 ![Web Booth nhận diện tư thế Absolute Cinema trong chế độ Chia đôi](docs/screenshots/web-booth.png)
 
 ## Ảnh demo
 
-Chọn ảnh để xem kích thước đầy đủ. Tên camera và chỉ số FPS trong ảnh chỉ để minh họa. Trên Web Booth, bấm **Hướng dẫn** bên trái **Tùy chọn** để xem các tư thế. Chọn **Xem thử** hoặc **Dạy 2 giây** để quay lại camera, hoặc nhấn **Esc** để đóng bảng. Trên Desktop, nhấn **G** để mở bảng hướng dẫn và **K** để đổi bộ meme.
+Chọn ảnh để xem kích thước đầy đủ. Tên camera và chỉ số FPS trong ảnh chỉ để minh họa. Trong bảng **Hướng dẫn**, chọn **Xem thử** để xem meme hoặc **Dạy 2 giây** để ghi lại tư thế của bạn. Trên Desktop, nhấn **G** để mở bảng hướng dẫn và **K** để đổi bộ meme.
 
-| Bộ Cổ Điển · 21 meme | Thinking Monkey · 17 tư thế |
+| Bộ Cổ Điển · Ảnh phiên bản 21 meme | Thinking Monkey · 17 tư thế |
 | :---: | :---: |
 | [![Hướng dẫn 15 tư thế và 6 biểu cảm mặt của bộ Cổ Điển](docs/screenshots/pose-guide-21-vi.jpg)](docs/screenshots/pose-guide-21-vi.jpg) | [![Hướng dẫn tạo dáng, cầm ly, cầm điện thoại và biểu cảm của bộ Thinking Monkey](docs/screenshots/pose-guide-monkey-vi.jpg)](docs/screenshots/pose-guide-monkey-vi.jpg) |
 | **Chọn nguồn camera** | **Góc màn hình và khung xương Debug** |
@@ -39,11 +62,7 @@ Chọn ảnh để xem kích thước đầy đủ. Tên camera và chỉ số F
   - **Cách A — Dán URL IP/RTSP:** hỗ trợ trực tiếp luồng `http://...` / `rtsp://...` từ IP Webcam, DroidCam, OBS.
   - **Cách B — Quét mã QR trên iPhone hoặc Android** để mở trang `/phone` qua HTTPS. Web Booth tạo mã QR theo địa chỉ mạng của máy tính. Bạn có thể đổi camera trước/sau và chọn độ phân giải ngay trên điện thoại.
   - **Cách C — USB Android 12+ trên Linux** dùng `scrcpy` và `v4l2loopback`. Công cụ tự nhận diện bản phân phối Linux để chọn gói cài đặt phù hợp. Xem danh sách hệ thống hỗ trợ trong [script Android USB](scripts/android_usb_cam.sh).
-- **Xuất Camera Ảo (Virtual Camera cho Discord / Zoom / Google Meet / OBS):**
-  - Camera ảo phát video HD 16:9 trên luồng riêng với mục tiêu 30 FPS. Có ba bố cục **Góc màn hình**, **Toàn màn hình**, **Chia đôi** và tùy chọn hiển thị Debug.
-  - **Linux** dùng `v4l2loopback`. Mặc định, script Android USB dùng `/dev/video10` cho đầu vào và ứng dụng ưu tiên *Meme Booth Cam* hoặc `/dev/video11` cho đầu ra. Số thiết bị có thể khác trên máy của bạn.
-  - **Windows / macOS:** tự động cài `pyvirtualcam` khi setup — chỉ cần cài thêm OBS Studio (có sẵn OBS Virtual Camera) rồi chọn *OBS Virtual Camera* trong Discord / Zoom / Meet.
-  - Có sẵn tùy chọn **Lật ngang đầu ra (`--virtual-cam-flip`)** trong menu **Cam ảo** (mặc định tối ưu chuẩn chữ xuôi cho người xem bên kia cuộc gọi và đúng chiều gương tự nhiên cho webcam).
+- **[Cam ảo](#cam-ảo)** — Phát hình camera kèm meme vào cuộc gọi mà không hiện các nút điều khiển. Cam ảo phát hình 1280×720 với mục tiêu 30 FPS, tùy cấu hình máy. Bạn có thể chọn **Theo bố cục hiện tại**, **Góc màn hình**, **Toàn màn hình** hoặc **Chia đôi** và bật **Kèm khung xương Debug trên cam ảo**. Trên Desktop, nhấn **V** để bật hoặc tắt.
 - **Giao diện Zine Photo Booth đồng bộ Web & Desktop + Studio giải trí V4:**
   - **Web Booth** mặc định mở tại `http://127.0.0.1:8765` trên máy đang chạy ứng dụng. Web Booth, cửa sổ App không viền (`--app`) và OpenCV Desktop (`--desktop`) đều hỗ trợ **Chia đôi**, **Góc màn hình (PiP)** và **Toàn màn hình**.
   - **Chụp dải ảnh 4 tấm dọc (`Chụp 4 tấm` trên Web / phím `4` trên Desktop):** chuỗi đếm ngược `5s` × 4 lần tạo dáng kèm hiệu ứng chớp màn trập, tự ghép thành dải ảnh dọc phong cách Indie Zine (`640×1920` lưu trong `snapshots/strip_*.png`) và mở ngay khung xem trước + nút **Tải ảnh PNG**.
@@ -51,13 +70,36 @@ Chọn ảnh để xem kích thước đầy đủ. Tên camera và chỉ số F
   - **Bảng hiệu ứng âm thanh (Soundboard `SFX`):** tổng hợp âm thanh trực tiếp bằng Web Audio API không cần phụ thuộc ngoài (mặc định tắt để tránh giật mình khi gọi video, hỗ trợ gắn âm thanh tùy chỉnh tại `packs/<pack>/sfx/<meme_id>.(mp3|wav|ogg)`).
   - **Chế độ 2 người cùng lúc (`2 người` trên Web / phím `2` trên Desktop / `--two-people`):** mặc định chỉ nhận diện một người. Khi bật, ứng dụng dùng `num_faces=2`, `num_hands=4`, `num_poses=2`, tách độc lập Người 1 (trái) & Người 2 (phải) và hiển thị đồng thời 2 thẻ meme trên Web Booth, Desktop và Camera Ảo (góc trên trái + trên phải).
 
-## Khởi chạy nhanh (Windows / Linux / macOS)
+## Hướng dẫn chi tiết
 
-Toàn bộ ảnh của các bộ meme đã được đóng gói sẵn trong `packs/`. Các script khởi chạy sẽ **tự động cài đặt môi trường Python 3.12 (`.venv`), thư viện và các model AI** ở lần chạy đầu tiên rồi tự mở Web Booth trên trình duyệt:
+### Cam ảo
 
-- **Windows:** double-click `run.bat` (hoặc chạy `run.bat` trong Terminal)
-- **macOS:** double-click `run.command` hoặc chạy `./run.sh`
-- **Linux:** chạy `./run.sh` (hoặc `python3 run.py`)
+Trong Meme Booth, chọn webcam hoặc camera điện thoại để lấy hình. Trong Discord, Zoom hoặc Google Meet, chọn **cam ảo** để người bên kia thấy cả bạn và meme. Nếu chỉ muốn chụp ảnh, bạn có thể bỏ qua phần này.
+
+#### Thiết lập lần đầu
+
+| Hệ điều hành | Cách thiết lập | Camera cần chọn trong cuộc gọi |
+| --- | --- | --- |
+| Windows | Cài [OBS Studio](https://obsproject.com/download). Bạn có thể để OBS đóng khi dùng Meme Booth. | **OBS Virtual Camera** |
+| Windows không dùng OBS | Tải và giải nén [Unity Capture](https://github.com/schellingb/UnityCapture#installation), mở thư mục `Install` rồi chạy `Install.bat`. | **Unity Video Capture** |
+| macOS | Cài [OBS Studio](https://obsproject.com/download). Mở OBS, bấm **Start Virtual Camera**, cấp quyền nếu được hỏi, rồi bấm **Stop Virtual Camera** và thoát OBS. | **OBS Virtual Camera** |
+| Linux | Mở **Cam ảo** trong Meme Booth. Nếu thấy **Cài v4l2loopback** hoặc **Nạp cam ảo**, bấm nút đó và xác nhận quyền quản trị khi được hỏi. | Thường là **Meme Booth Cam** |
+
+Trên Windows và macOS, trình khởi chạy tự cài [pyvirtualcam](https://github.com/letmaik/pyvirtualcam#installation) để gửi hình đến camera ảo đã cài. Bạn chỉ cần chọn một cách thiết lập trên Windows.
+
+#### Khi gọi video
+
+1. Mở Meme Booth và kiểm tra xem bạn đã thấy hình từ camera chưa. Bấm **Cam ảo** trên thanh công cụ.
+2. Trong **Bố cục phát**, chọn **Chia đôi** để đặt bạn và meme cạnh nhau hoặc **Góc màn hình** để hiện meme nhỏ trên hình camera.
+3. Bấm **Bật camera ảo** nếu chưa thấy **Cam ảo · BẬT**. Giữ Meme Booth chạy trong suốt cuộc gọi.
+4. Trong ứng dụng gọi video, mở phần cài đặt video và chọn camera theo bảng trên. Giơ tay hình chữ V với bộ Classic để kiểm tra meme trong khung xem trước.
+5. Khi dùng xong, mở **Cam ảo** và bấm **Tắt camera ảo**.
+
+**Không thấy cam ảo?** Mở lại ứng dụng gọi video hoặc tải lại trang cuộc gọi sau khi bật cam ảo. Nếu dùng OBS, kiểm tra xem OBS đã ngừng phát chưa. Trên Mac, xem [cách cấp quyền cho camera ảo của OBS](https://obsproject.com/kb/virtual-camera-troubleshooting).
+
+**Chữ bị ngược trong khung xem trước?** Hỏi người bên kia xem chữ có đúng chiều không trước khi bật **Lật ngang đầu ra** (`--virtual-cam-flip`, mặc định tắt). Một số ứng dụng chỉ lật hình bạn tự xem.
+
+Trên Linux, mặc định Meme Booth ưu tiên `/dev/video11` cho đầu ra cam ảo và dùng `/dev/video10` cho đầu vào Android USB. Số thiết bị thực tế có thể khác.
 
 ### Tự chụp khi giữ dáng
 

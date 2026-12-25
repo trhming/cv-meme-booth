@@ -4,13 +4,36 @@
 
 Meme Booth matches your gestures, poses and facial expressions to memes in real time. Use a webcam or a phone camera and switch between **Classic** (27 memes) and **Thinking Monkey** (17 variations and a default Staring Monkey) while the camera is running. The app processes frames locally on the CPU. Actual FPS depends on the camera, resolution and hardware.
 
+## Quick start
+
+On GitHub, choose **Code → Download ZIP**, extract the archive and open the folder containing `run.py`. If you already have the project, open that folder directly.
+
+| Operating system | How to start Meme Booth |
+| --- | --- |
+| Windows | Double-click `run.bat`. |
+| macOS | Open Terminal in the project folder and run `bash run.sh`. If you cloned the repository with Git, you can also double-click `run.command`. |
+| Linux | Open a terminal in the project folder and run `bash run.sh` or `python3 run.py`. |
+
+The first launch needs an internet connection to install dependencies and download the detection models. Keep the terminal open while Web Booth starts in your browser. If the browser stays closed after startup, open [Web Booth on this computer](http://127.0.0.1:8765) at its default address.
+
+### Take your first meme photo
+
+1. **Check your camera.** If you see the wrong feed, click the camera name in the top bar and select another webcam. You can also switch between **English** and **Tiếng Việt** in the top bar.
+2. **Calibrate when prompted.** Sit naturally with your hands down, click **Calibrate now (2s)** and stay still for two seconds.
+3. **Try Peace Out.** Keep the default **Classic** pack selected. Hold up your index and middle fingers in a V where the camera can see them until the meme appears.
+4. **Click Take photo.** Find your JPG in the project's `snapshots/` folder. For a hands-free shot, click **▾** next to **Take photo**, choose a delay and turn on **Auto capture**.
+
+Want to try another pose? Click **Guide** to the left of **Options** to browse the current pack. Press **Esc** to close the guide and try the pose yourself.
+
+Want to use memes on video calls? [Set up a virtual camera for Discord, Zoom or Google Meet](#virtual-camera).
+
 ![Web Studio in split view with automatic detection](docs/screenshots/web-booth.png)
 
 ## Screenshots
 
-Select an image to see it at full size. Camera names and FPS readings are examples. In Web Booth, click **Guide** to the left of **Options** to browse poses. Choose **Preview** or **Teach 2s** to return to the camera, or press **Esc** to close the guide. On the desktop, press **G** to open the guide and **K** to switch packs.
+Select an image to see it at full size. Camera names and FPS readings are examples. In **Guide**, choose **Preview** to see a meme or **Teach 2s** to record your pose. On the desktop, press **G** to open the guide and **K** to switch packs.
 
-| Classic · 21 memes | Thinking Monkey · 17 poses |
+| Classic · Earlier 21-meme version | Thinking Monkey · 17 poses |
 | :---: | :---: |
 | [![Classic guide with 15 poses and 6 facial expressions](docs/screenshots/pose-guide-21.jpg)](docs/screenshots/pose-guide-21.jpg) | [![Thinking Monkey guide with gestures, cup and phone poses, and facial expressions](docs/screenshots/pose-guide-monkey.jpg)](docs/screenshots/pose-guide-monkey.jpg) |
 | **Camera picker** | **Picture-in-picture with debug overlays** |
@@ -47,10 +70,7 @@ Pick a pack in Web Booth or press **K** on the OpenCV desktop. Each pack has its
 - **Option A** — Paste an HTTP, HTTPS or RTSP stream URL from IP Webcam, DroidCam or OBS.
 - **Option B** — Scan the QR code on an iPhone or Android phone to open `/phone` over HTTPS. Web Booth generates the code using the computer's network address. Switch lenses and adjust resolution from the phone browser without installing an app.
 - **Option C** — Use Android 12+ as a USB webcam on Linux with scrcpy and v4l2loopback. The setup tool detects the Linux distribution and selects the appropriate packages. See the [Android USB script](scripts/android_usb_cam.sh) for supported distributions.
-- **Virtual Camera (Discord / Zoom / Google Meet / OBS)** — Broadcast a clean 16:9 HD feed (without app buttons or hotkey bars) in **Picture-in-picture**, **Full screen** or **Split** layout from a dedicated background thread targeting 30 FPS. Toggle from **Virtual cam** in the top bar or press **V** on the desktop.
-  - **Linux** uses `v4l2loopback`. By default, the Android USB script uses `/dev/video10` for input and the app prefers *Meme Booth Cam* or `/dev/video11` for output. Device numbers can vary by system.
-  - **Windows / macOS:** Automatically installs `pyvirtualcam` during setup — install OBS Studio (includes OBS Virtual Camera) and select *OBS Virtual Camera* in Discord, Zoom or Meet.
-  - Includes a **Flip output horizontally (`--virtual-cam-flip`)** option inside the **Virtual cam** popover (off by default so other call participants see readable meme text and your webcam mirrors naturally in self-preview).
+- **[Virtual camera](#virtual-camera)** — Send your camera feed and memes to a video call without showing booth controls. The feed targets 30 FPS at 1280×720. Actual FPS depends on hardware. Choose **Follow booth layout**, **Picture-in-picture**, **Full screen** or **Split**. On the desktop, press **V** to start or stop the feed.
 - Web Booth opens at [http://127.0.0.1:8765](http://127.0.0.1:8765) by default. The browser, frameless app window and OpenCV desktop support **Split**, **Picture-in-picture** and **Full screen** layouts.
 
 ### Photo Booth Studio features
@@ -60,13 +80,36 @@ Pick a pack in Web Booth or press **K** on the OpenCV desktop. Each pack has its
 - **Soundboard (`SFX`)** — Zero-dependency Web Audio API synthesizer (off by default so video calls stay quiet) with per-meme sound profiles, countdown ticks, and optional custom audio overrides at `packs/<pack>/sfx/<meme_id>.(mp3|wav|ogg)`.
 - **2-person mode (`2 people` in Web Booth / `2` on Desktop / `--two-people`)** — The default is one person. When enabled, switches MediaPipe to 2 faces, 4 hands and 2 poses, assigns left/right people (`P1` / `P2`) independently, and renders simultaneous dual meme cards in Web Booth, Desktop, and Virtual Camera.
 
-## Quick start
+## Detailed instructions
 
-Meme images are bundled in `packs/`. On first launch, the scripts set up a Python virtual environment in `.venv`, install dependencies, download missing models and verify the images. The launcher prefers Python 3.12 via uv.
+### Virtual camera
 
-- **Windows** — Double-click `run.bat` or run `run.bat` in Command Prompt.
-- **macOS** — Double-click `run.command` or run `./run.sh`.
-- **Linux** — Run `./run.sh` or `python3 run.py`.
+Select your webcam or phone camera in Meme Booth. In Discord, Zoom or Google Meet, select the **virtual camera** so other people can see you and the meme. Skip this section if you only want to take photos.
+
+#### First-time setup
+
+| Operating system | Setup | Camera to select in the call |
+| --- | --- | --- |
+| Windows | Install [OBS Studio](https://obsproject.com/download). You can leave OBS closed while using Meme Booth. | **OBS Virtual Camera** |
+| Windows without OBS | Download and extract [Unity Capture](https://github.com/schellingb/UnityCapture#installation). Open the `Install` folder and run `Install.bat`. | **Unity Video Capture** |
+| macOS | Install [OBS Studio](https://obsproject.com/download). Open OBS, click **Start Virtual Camera**, grant permissions if prompted, then click **Stop Virtual Camera** and quit OBS. | **OBS Virtual Camera** |
+| Linux | Open **Virtual cam** in Meme Booth. If you see **Install v4l2loopback** or **Load virtual camera**, click it and approve the administrator prompt. | Usually **Meme Booth Cam** |
+
+On Windows and macOS, the launcher installs [pyvirtualcam](https://github.com/letmaik/pyvirtualcam#installation) to send video to an installed virtual camera. On Windows, choose just one setup method.
+
+#### Using the camera on a call
+
+1. Open Meme Booth and check that you can see your camera feed. Click **Virtual cam** in the top bar.
+2. Under **Output layout**, choose **Split** to show yourself and the meme side by side or **Picture-in-picture** to put a small meme over your camera feed.
+3. Click **Start virtual camera** unless you already see **Virtual cam · ON**. Keep Meme Booth running throughout the call.
+4. In your calling app's video settings, select the camera from the table above. With the Classic pack selected, make a V sign to check that the meme appears in the call preview.
+5. When you're done, open **Virtual cam** and click **Stop virtual camera**.
+
+**Camera missing?** Reopen the calling app or reload the meeting page after starting the virtual camera. If you use OBS, check that it has stopped broadcasting to the virtual camera. On a Mac, see [OBS camera permissions](https://obsproject.com/kb/virtual-camera-troubleshooting).
+
+**Text looks backwards?** Ask someone on the call whether they can read it before enabling **Flip output horizontally** (`--virtual-cam-flip`, off by default). Some apps mirror only your own preview.
+
+On Linux, Meme Booth prefers `/dev/video11` for virtual camera output and uses `/dev/video10` for Android USB input by default. Device numbers can vary.
 
 ### Hands-free photos
 
