@@ -1035,6 +1035,56 @@ def test_animated_media():
     print("[PASS] Animated GIF & MP4 media loader + Desktop/VirtualCam dynamic playback verified!")
 
 
+def test_detection_fps():
+    from queue import Empty, Queue
+
+    from app import AsyncCVWorker, CV_FPS_PRESETS, load_cv_fps, parse_args, save_cv_fps
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "profiles" / "cv_fps.txt"
+        assert load_cv_fps(path) == 0
+        for preset in CV_FPS_PRESETS:
+            save_cv_fps(path, preset)
+            assert load_cv_fps(path) == preset
+        save_cv_fps(path, 24)
+        saved = load_cv_fps(path)
+        assert parse_args([], default_cv_fps=saved).cv_fps == 24
+        for override in ("0", "18.5"):
+            assert parse_args(["--cv-fps", override], default_cv_fps=saved).cv_fps == float(override)
+        assert load_cv_fps(path) == 24
+        for bad in ("broken", "999", "-1"):
+            path.write_text(bad)
+            assert load_cv_fps(path) == 0
+
+    processed = Queue()
+
+    class FakeDetector:
+        def process_frame(self, frame, now):
+            processed.put(now)
+            return DetectionResult(None, None, 0.0, "Idle", FrameSignals())
+
+    frame = np.zeros((2, 2, 3), dtype=np.uint8)
+    worker = AsyncCVWorker(FakeDetector())
+    try:
+        worker.submit(frame, 1.0)
+        assert processed.get(timeout=2) == 1.0
+        # A long interval makes a lost wake-up apparent without timing exact FPS in CI.
+        worker.set_target_fps(0.1)
+        worker.submit(frame, 2.0)
+        try:
+            processed.get(timeout=0.05)
+        except Empty:
+            pass
+        else:
+            raise AssertionError("The new FPS limit did not throttle the worker")
+        worker.submit(frame, 3.0)
+        worker.set_target_fps(0)
+        assert processed.get(timeout=2) == 3.0
+    finally:
+        worker.stop()
+    print("[PASS] Detection FPS presets, CLI overrides, persistence and live worker updates verified!")
+
+
 def test_multi_person():
     from app import parse_args
     from meme_filter.detector import split_signals_by_person
@@ -1126,6 +1176,9 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                 ("/", b"vcamPopover"),
                 ("/", b"btnOptions"),
                 ("/", b"optionsPopover"),
+                ("/", b"fpsReadout"),
+                ("/", b'data-cv-fps="0"'),
+                ("/app.js", b"cv_fps_limit"),
                 ("/", b"btnCaptureMenu"),
                 ("/", b"capturePopover"),
                 ("/", b"btnStrip"),
@@ -1172,6 +1225,7 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                 ("pack", "thinking_monkey"),
                 ("mode", "overlay"),
                 ("resolution", "1920x1080"),
+                ("cv_fps_limit", "24"),
                 ("toggle", "face_expr"),
                 ("toggle", "two_people"),
                 ("strip", "start"),
@@ -1188,6 +1242,7 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                 ("pack", "thinking_monkey"),
                 ("mode", "overlay"),
                 ("resolution", "1920x1080"),
+                ("cv_fps_limit", "24"),
                 ("toggle", "face_expr"),
                 ("toggle", "two_people"),
                 ("strip", "start"),
@@ -1284,5 +1339,6 @@ if __name__ == "__main__":
     test_virtual_camera()
     test_photobooth_strip()
     test_animated_media()
+    test_detection_fps()
     test_multi_person()
     run_web_studio_and_gui_tests(run_heavy_integration=not cli.fast)

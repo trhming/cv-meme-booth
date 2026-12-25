@@ -23,10 +23,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n>Meme Booth — Automatic pose detection</title>
-  <link rel="stylesheet" href="/styles.css?v=24" />
+  <link rel="stylesheet" href="/styles.css?v=25" />
   <script defer src="/i18n.js"></script>
   <script defer src="/sfx.js?v=24"></script>
-  <script defer src="/app.js?v=24"></script>
+  <script defer src="/app.js?v=25"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -228,7 +228,7 @@
         <div class="bar-group action-group">
           <button class="zine-btn zine-btn-rec hidden" id="btnTopExitPreview" title="Exit preview (Esc)" data-i18n>Exit preview</button>
 
-          <!-- Options Popover (Expressions · 2 people · Skeleton · Calibrate 2s) -->
+          <!-- Detection and booth options -->
           <div class="menu-control" id="optionsControl">
             <button type="button" class="zine-btn zine-btn-menu" id="btnOptions" aria-expanded="false" aria-haspopup="dialog" title="Detection &amp; booth options">
               <span class="opt-dot hidden" id="optAlertDot" aria-hidden="true"></span>
@@ -267,6 +267,21 @@
                   <span class="menu-pill" id="pillDebug" data-i18n>OFF</span>
                 </button>
               </div>
+
+              <section class="fps-settings" aria-labelledby="fpsTitle">
+                <div class="menu-item-copy">
+                  <strong id="fpsTitle" data-i18n>Detection FPS</strong>
+                  <small data-i18n>Lower the limit to reduce CPU usage.</small>
+                </div>
+                <div class="stamp-group" role="group" aria-labelledby="fpsTitle">
+                  <button type="button" class="stamp-tab" data-cv-fps="15" aria-pressed="false">15</button>
+                  <button type="button" class="stamp-tab" data-cv-fps="24" aria-pressed="false">24</button>
+                  <button type="button" class="stamp-tab" data-cv-fps="30" aria-pressed="false">30</button>
+                  <button type="button" class="stamp-tab" data-cv-fps="0" aria-pressed="false" data-i18n>Unlimited</button>
+                </div>
+                <small id="customFpsLimit" class="hidden"></small>
+                <span id="fpsReadout">CAM — · AI — fps</span>
+              </section>
 
               <div class="menu-foot">
                 <button type="button" class="zine-btn zine-btn-full" id="btnCalib" data-i18n>Calibrate 2s</button>

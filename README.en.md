@@ -82,9 +82,11 @@ Switching languages preserves calibration and recorded samples.
 
 ### Adjust detection FPS
 
-If CPU usage is high, try starting the booth with `python3 run.py --cv-fps 15` or `run.bat --cv-fps 15` on Windows. This limits how many frames the AI processes each second. The webcam's capture rate stays unchanged.
+In **Web Booth** or the **App** window, open **Options → Detection FPS** and select **15**, **24**, **30**, or **Unlimited** (the default). On the **OpenCV desktop**, press **I** to cycle through the presets. Changes take effect immediately and are saved for the next launch.
 
-If the booth misses quick gestures, try `--cv-fps 24` or `--cv-fps 30`. To remove the limit, use `--cv-fps 0` (the default) or omit the option. The actual detection rate depends on your camera and computer.
+Try **15 FPS** to reduce CPU usage. If the booth misses quick gestures, try **24** or **30 FPS**. The limit applies only to detection. In **Options** or with Debug enabled, **CAM** shows the camera input rate and **AI** shows the actual detection rate.
+
+To override the saved limit for one launch, use `python3 run.py --cv-fps 15` or `run.bat --cv-fps 15` on Windows. Use `--cv-fps 0` to run without a limit for that session.
 
 ### Command-line options
 

@@ -18,6 +18,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -51,6 +52,8 @@ from meme_filter.web_server import WebStreamServer
 BASE_DIR = Path(__file__).resolve().parent
 MODES = ["split", "overlay", "takeover"]
 ENGINES = ["hybrid", "personal", "auto"]
+CV_FPS_PRESETS = (15, 24, 30, 0)
+CV_FPS_PATH = BASE_DIR / "profiles" / "cv_fps.txt"
 RES_PRESETS: list[tuple[int, int]] = [
     (640, 360),
     (640, 480),
@@ -80,7 +83,27 @@ def on_off(enabled: bool) -> str:
     return tr("ON") if enabled else tr("OFF")
 
 
-def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+def load_cv_fps(path: Path) -> int:
+    """The interactive preset is shared by all packs and both interfaces."""
+    try:
+        fps = int(path.read_text(encoding="ascii"))
+    except (OSError, ValueError):
+        return 0
+    return fps if fps in CV_FPS_PRESETS else 0
+
+
+def save_cv_fps(path: Path, fps: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    try:
+        with tmp:
+            tmp.write(f"{fps}\n".encode("ascii"))
+        Path(tmp.name).replace(path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
+
+def parse_args(argv: list[str] | None = None, *, default_cv_fps: int = 0) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Meme Booth Multi-Pack CV Studio (Classic 21 + Thinking Monkey 17+1)")
     p.add_argument("--lang", choices=LANGUAGES, default=DEFAULT_LANGUAGE, help="Initial UI language (default: %(default)s)")
     p.add_argument("--pack", default=DEFAULT_PACK_ID, help="Initial meme pack: classic or thinking_monkey (default: classic)")
@@ -106,8 +129,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--virtual-cam-mode", choices=VCAM_MODES, default="auto", help="Virtual Camera layout mode (default: auto)")
     p.add_argument("--virtual-cam-flip", action="store_true", help="Flip Virtual Camera output horizontally")
     p.add_argument("--two-people", action="store_true", help="Enable simultaneous 2-person detection (up to 2 faces & 4 hands)")
-    p.add_argument("--cv-fps", type=float, default=0.0, help="Optional AI inference rate cap in Hz (default: 0 = full camera FPS)")
-    return p.parse_args(argv)
+    p.add_argument("--cv-fps", type=float, default=default_cv_fps, help="Override the saved detection FPS limit for this run (0 = unlimited)")
+    args = p.parse_args(argv)
+    if not math.isfinite(args.cv_fps) or args.cv_fps < 0:
+        p.error("--cv-fps must be a finite, non-negative number")
+    return args
 
 
 def _fit_to_dark_window(img_bgr: np.ndarray, win_w: int, win_h: int) -> np.ndarray:
@@ -220,10 +246,10 @@ class AsyncCVWorker:
 
     def __init__(self, detector: MemeDetector, target_fps: float = 0.0):
         self.detector = detector
-        self._min_interval = (1.0 / target_fps) if target_fps and target_fps > 0 else 0.0
         self._last_run_ts: float = 0.0
         self._lock = threading.Lock()
         self._cond = threading.Condition(self._lock)
+        self.set_target_fps(target_fps)
         self.det_lock = threading.Lock()
         self._pending: tuple[np.ndarray, float] | None = None
         self._latest_result: DetectionResult = DetectionResult(
@@ -239,6 +265,11 @@ class AsyncCVWorker:
         self._running = True
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
+
+    def set_target_fps(self, fps: float) -> None:
+        with self._cond:
+            self._min_interval = 1.0 / fps if fps > 0 else 0.0
+            self._cond.notify()
 
     def submit(self, frame_bgr: np.ndarray, now: float) -> None:
         with self._cond:
@@ -270,18 +301,15 @@ class AsyncCVWorker:
 
     def _run(self) -> None:
         while True:
-            if self._min_interval > 0.0:
+            with self._cond:
                 while self._running:
+                    if self._pending is None:
+                        self._cond.wait()
+                        continue
                     rem = self._min_interval - (time.monotonic() - self._last_run_ts)
                     if rem <= 0.002:
                         break
-                    with self._cond:
-                        self._cond.wait(timeout=rem)
-                if not self._running:
-                    return
-            with self._cond:
-                while self._running and self._pending is None:
-                    self._cond.wait(timeout=0.25)
+                    self._cond.wait(timeout=min(rem, threading.TIMEOUT_MAX))
                 if not self._running:
                     return
                 item = self._pending
@@ -337,7 +365,7 @@ def switch_camera_resolution(
 
 
 def main() -> int:
-    args = parse_args()
+    args = parse_args(default_cv_fps=load_cv_fps(CV_FPS_PATH))
     init_pack_id = normalize_pack_id(args.pack)
 
     print(f"Initializing Meme Booth Multi-Pack V3 (initial pack: {init_pack_id})...")
@@ -421,11 +449,13 @@ def main() -> int:
         "last_active_meme_name": "",
         "last_reason": "",
         "two_people": bool(args.two_people),
+        "cv_fps_limit": args.cv_fps,
         "latest_strip_url": "",
         "latest_strip_name": "",
     }
 
     cv_worker = AsyncCVWorker(detector, target_fps=args.cv_fps)
+    fps_lock = threading.Lock()
     auto_capture = AutoCapture()
     strip_session = PhotoStripSession(total_shots=4, countdown_sec=5.0, flash_sec=0.22)
     cam_fps_times: deque[float] = deque(maxlen=25)
@@ -512,6 +542,18 @@ def main() -> int:
     def toggle_auto_capture():
         state["auto_capture"] = not state["auto_capture"]
         set_toast(tr("Hold a pose for 3 seconds to take a photo.") if state["auto_capture"] else tr("Auto capture off"))
+
+    def set_cv_fps(fps: int):
+        # Serialize concurrent changes from multiple Web Booth tabs.
+        with fps_lock:
+            cv_worker.set_target_fps(fps)
+            state["cv_fps_limit"] = fps
+            try:
+                save_cv_fps(CV_FPS_PATH, fps)
+            except OSError:
+                set_toast(tr("Detection FPS changed for this session only. Could not save the setting."))
+            else:
+                set_toast(tr("Detection FPS set to {}", str(fps) if fps else tr("Unlimited")))
 
     def toggle_two_people():
         target = 1 if state["two_people"] else 2
@@ -642,6 +684,11 @@ def main() -> int:
                 state["engine_idx"] = (state["engine_idx"] + 1) % len(ENGINES)
                 detector.detection_mode = ENGINES[state["engine_idx"]]
                 set_toast(tr("Engine changed to {}", tr(ENGINE_LABELS[detector.detection_mode])))
+            elif key == "cv_fps_limit":
+                if value not in {str(fps) for fps in CV_FPS_PRESETS}:
+                    return {"error": "Invalid detection FPS preset"}
+                set_cv_fps(int(value))
+                return {"cv_fps_limit": state["cv_fps_limit"], "toast": state["toast"]}
             elif key == "calibrate":
                 start_calibration()
             elif key == "record" and value in train_targets:
@@ -850,7 +897,7 @@ def main() -> int:
             "  [M] Change layout (split / PiP / full screen)  |  [F] Toggle facial expressions\n"
             "  [R] Change resolution  |  [B] Calibrate for 2s  |  [C] Switch cameras\n"
             "  [A] Toggle auto capture (hold a pose for 3s)  |  [4] 4-cut strip  |  [2] 2-person mode\n"
-            "  [V] Virtual cam  |  [S] Capture  |  [Q] Quit\n"
+            "  [V] Virtual cam  |  [I] Detection FPS  |  [S] Capture  |  [Q] Quit\n"
             "  [T] Teach a pose ([ / ], SPACE, X)  |  [P] Engine  |  [D] Debug\n"
         )
 
@@ -979,6 +1026,8 @@ def main() -> int:
                                 "source": "auto",
                                 "hold_progress": 0.0,
                                 "fps": 0.0,
+                                "cv_fps": 0.0,
+                                "cv_fps_limit": state["cv_fps_limit"],
                                 "cam_w": placeholder.shape[1],
                                 "cam_h": placeholder.shape[0],
                                 "res_presets": [f"{w}x{h}" for w, h in RES_PRESETS],
@@ -1220,6 +1269,7 @@ def main() -> int:
                         "hold_progress": round(result.hold_progress, 3),
                         "fps": round(display_fps, 1),
                         "cv_fps": round(result.fps, 1),
+                        "cv_fps_limit": state["cv_fps_limit"],
                         "cam_w": frame.shape[1],
                         "cam_h": frame.shape[0],
                         "res_presets": [f"{w}x{h}" for w, h in RES_PRESETS],
@@ -1279,6 +1329,7 @@ def main() -> int:
                     countdown=countdown if not state["save_requested"] else None,
                     strip_overlay=strip_state,
                     two_people=state["two_people"],
+                    camera_fps=display_fps,
                     now=now,
                 )
 
@@ -1321,6 +1372,10 @@ def main() -> int:
                     toggle_photo_strip("toggle")
                 elif key == ord("2"):
                     toggle_two_people()
+                elif key in (ord("i"), ord("I")):
+                    current = state["cv_fps_limit"]
+                    index = CV_FPS_PRESETS.index(current) if current in CV_FPS_PRESETS else -1
+                    set_cv_fps(CV_FPS_PRESETS[(index + 1) % len(CV_FPS_PRESETS)])
                 elif key in (ord("l"), ord("L")):
                     switch_language("en" if get_language() == "vi" else "vi")
                 elif key in (ord("k"), ord("K")):

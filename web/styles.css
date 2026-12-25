@@ -766,6 +766,46 @@ button, input, select {
   width: min(306px, 92vw);
 }
 
+#optionsPopover {
+  max-height: 85dvh;
+  overflow-y: auto;
+  scroll-margin-block: 12px;
+}
+
+.fps-settings {
+  display: grid;
+  gap: 8px;
+  border-top: 2px solid var(--ink);
+  padding: 9px 2px 0;
+}
+
+.fps-settings .stamp-tab {
+  flex: 1 0 auto;
+  justify-content: center;
+  padding: 0 7px;
+}
+
+.fps-settings .stamp-tab[aria-pressed="true"] {
+  background: var(--lemon);
+  font-weight: 800;
+}
+
+.fps-settings .stamp-tab:focus-visible {
+  outline: 3px solid var(--cobalt);
+  outline-offset: -3px;
+}
+
+#customFpsLimit {
+  color: var(--cobalt);
+  font-weight: 700;
+}
+
+#fpsReadout {
+  text-align: center;
+  font: 700 0.72rem var(--font-mono);
+  color: var(--muted);
+}
+
 .menu-list {
   display: flex;
   flex-direction: column;

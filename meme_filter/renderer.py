@@ -639,8 +639,12 @@ class MemeRenderer:
         strip_overlay: dict | None = None,
         two_people: bool = False,
         now: float | None = None,
+        camera_fps: float | None = None,
     ) -> np.ndarray:
         trained_counts = trained_counts or {}
+        fps_label = f"AI {result.fps:.0f} fps [I]"
+        if debug and camera_fps is not None:
+            fps_label = f"CAM {camera_fps:.0f} · {fps_label}"
         cam_work = draw_debug_on_cam(cam_bgr, result, show_phone=self.pack.uses_phone) if debug else cam_bgr
         cam_rgb = cv2.cvtColor(cam_work, cv2.COLOR_BGR2RGB)
         cam_h, cam_w = cam_rgb.shape[:2]
@@ -680,7 +684,7 @@ class MemeRenderer:
                 d, bx2 + 12, 18, f"{self.pack.short_name} [K]", fg_rgb=(255, 255, 255), bg_rgb=COL_COBALT, shadow_offset=2, size=12, bold=True
             )
             nx = self._draw_stamp(d, nx + 10, 18, f"{cam_w}×{cam_h} [R]", fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=2, size=12, mono=True)
-            nx = self._draw_stamp(d, nx + 10, 18, f"{result.fps:2.0f} fps", fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=2, size=12, mono=True)
+            nx = self._draw_stamp(d, nx + 10, 18, fps_label, fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=2, size=12, mono=True)
             nx = self._draw_stamp(
                 d, nx + 10, 18, tr(ENGINE_LABELS.get(det_mode, det_mode)), fg_rgb=COL_INK, bg_rgb=COL_LEMON, shadow_offset=2, size=12, bold=True
             )
@@ -911,7 +915,7 @@ class MemeRenderer:
 
             nx_o = self._draw_stamp(d, 20, 18, brand, fg_rgb=COL_INK, bg_rgb=COL_LEMON, shadow_offset=3, size=14, bold=True)
             self._draw_stamp(
-                d, nx_o + 10, 18, f"{self.pack.short_name} | {tr(MODE_LABELS[mode])} | {cam_w}×{cam_h} | {result.fps:.0f} fps",
+                d, nx_o + 10, 18, f"{self.pack.short_name} | {tr(MODE_LABELS[mode])} | {cam_w}×{cam_h} | {fps_label}",
                 fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=3, size=13, mono=True,
             )
 
@@ -958,7 +962,7 @@ class MemeRenderer:
                 d = ImageDraw.Draw(canvas)
                 nx_t = self._draw_stamp(d, 20, 18, brand, fg_rgb=COL_INK, bg_rgb=COL_LEMON, shadow_offset=3, size=14, bold=True)
                 self._draw_stamp(
-                    d, nx_t + 10, 18, f"{self.pack.short_name} | {tr(MODE_LABELS[mode])} | {cam_w}×{cam_h} | {result.fps:.0f} fps",
+                    d, nx_t + 10, 18, f"{self.pack.short_name} | {tr(MODE_LABELS[mode])} | {cam_w}×{cam_h} | {fps_label}",
                     fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=3, size=13, mono=True,
                 )
 

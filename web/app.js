@@ -117,6 +117,9 @@
   const btnToggleVcam = document.getElementById("btnToggleVcam");
 
   const fpsPill = document.getElementById("fpsPill");
+  const fpsReadout = document.getElementById("fpsReadout");
+  const customFpsLimit = document.getElementById("customFpsLimit");
+  const fpsButtons = Array.from(document.querySelectorAll("[data-cv-fps]"));
   const statusDot = document.getElementById("statusDot");
   const statusText = document.getElementById("statusText");
   const holdFill = document.getElementById("holdFill");
@@ -791,6 +794,37 @@
     });
   });
 
+  function syncFpsLimit(limit) {
+    if (!Number.isFinite(limit)) return;
+    let isPreset = false;
+    for (const button of fpsButtons) {
+      const selected = Number(button.dataset.cvFps) === limit;
+      if (selected) isPreset = true;
+      if (button.getAttribute("aria-pressed") !== String(selected)) {
+        button.setAttribute("aria-pressed", String(selected));
+      }
+    }
+    customFpsLimit.classList.toggle("hidden", isPreset);
+    if (!isPreset) {
+      const text = t("Custom limit of {} fps", limit);
+      if (customFpsLimit.textContent !== text) customFpsLimit.textContent = text;
+    }
+  }
+
+  for (const button of fpsButtons) {
+    button.addEventListener("click", async () => {
+      const response = await sendControl("cv_fps_limit", button.dataset.cvFps);
+      syncFpsLimit(response?.cv_fps_limit);
+    });
+  }
+
+  function positionOptionsPopover() {
+    if (optionsPopover.classList.contains("hidden")) return;
+    // The controls wrap onto a new row on narrow screens.
+    const right = optionsControl.getBoundingClientRect().right;
+    optionsPopover.style.right = `${Math.min(0, right - optionsPopover.offsetWidth - 12)}px`;
+  }
+
   function closeOptionsPopover() {
     if (!optionsPopover) return;
     optionsPopover.classList.add("hidden");
@@ -804,6 +838,7 @@
   }
 
   if (btnOptions && optionsPopover) {
+    window.addEventListener("resize", positionOptionsPopover);
     btnOptions.addEventListener("click", () => {
       const opening = optionsPopover.classList.contains("hidden");
       closeCamPopover();
@@ -812,6 +847,10 @@
       resPopover.classList.add("hidden");
       optionsPopover.classList.toggle("hidden", !opening);
       btnOptions.setAttribute("aria-expanded", String(opening));
+      if (opening) {
+        positionOptionsPopover();
+        optionsPopover.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
     });
   }
 
@@ -1110,7 +1149,13 @@
       }
     }
 
-    fpsPill.textContent = `${Math.round(state.fps || 0)} fps`;
+    const camFps = Math.round(state.fps || 0);
+    const aiFps = Math.round(state.cv_fps || 0);
+    const rates = `CAM ${camFps} · AI ${aiFps} fps`;
+    const fpsLabel = dbgOn ? rates : `${camFps} fps`;
+    if (fpsPill.textContent !== fpsLabel) fpsPill.textContent = fpsLabel;
+    if (fpsReadout.textContent !== rates) fpsReadout.textContent = rates;
+    syncFpsLimit(state.cv_fps_limit);
     syncResolutionDropdown(state.cam_w, state.cam_h);
     if (state.camera_label) {
       camSourceLabel.textContent = state.camera_label;

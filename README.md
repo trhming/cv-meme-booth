@@ -70,9 +70,11 @@ Giao diện mặc định dùng tiếng Anh. Để mở bằng tiếng Việt, c
 
 ### Điều chỉnh FPS nhận diện
 
-Nếu CPU chạy quá tải, thử khởi động bằng `python3 run.py --cv-fps 15` hoặc `run.bat --cv-fps 15` trên Windows. Tùy chọn này giới hạn số khung hình AI xử lý mỗi giây, không thay đổi FPS đầu vào của webcam.
+Trong **Web Booth** hoặc cửa sổ **App**, mở **Tùy chọn → FPS nhận diện** để chọn **15**, **24**, **30** hoặc **Không giới hạn** (mặc định). Trên **Desktop OpenCV**, nhấn **I** để chuyển lần lượt giữa các mức. Lựa chọn có hiệu lực ngay và được lưu cho lần mở sau.
 
-Nếu máy bỏ sót cử chỉ nhanh, thử tăng lên `--cv-fps 24` hoặc `--cv-fps 30`. Để bỏ giới hạn, dùng `--cv-fps 0` (mặc định) hoặc bỏ hẳn tùy chọn này. Tốc độ thực tế phụ thuộc vào camera và khả năng xử lý của máy.
+Thử **15 FPS** để giảm tải CPU. Nếu máy bỏ sót cử chỉ nhanh, hãy tăng lên **24** hoặc **30 FPS**. Giới hạn này chỉ áp dụng cho nhận diện. Trong **Tùy chọn** hoặc khi bật Debug, **CAM** cho biết FPS đầu vào và **AI** cho biết FPS nhận diện thực tế.
+
+Để dùng mức khác cho một lần chạy, dùng `python3 run.py --cv-fps 15` hoặc `run.bat --cv-fps 15` trên Windows. Tham số `--cv-fps` được ưu tiên hơn mức đã lưu khi khởi động. Dùng `--cv-fps 0` để bỏ giới hạn cho phiên này.
 
 ### Các tùy chọn dòng lệnh
 
