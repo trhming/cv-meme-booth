@@ -114,7 +114,7 @@ On Windows, substitute `.venv\Scripts\python.exe` for `.venv/bin/python`.
 ### Meme Packs
 
 - Keep metadata in `packs/<pack_id>/manifest.json` and media in `packs/<pack_id>/assets/`. Provide both `pose_en` and `pose_vi`. Keep `category_id` and `name_en` stable across language changes.
-- Packs are auto-discovered from `packs/*/manifest.json` (sorted by `order`, aliases resolved from manifest). Follow `docs/PACK_SPEC.md`: pure-JSON packs run on `meme_filter/pack_engine/triggers.py`, and optional `packs/<pack_id>/rules.py` plugins augment or override rules.
+- Packs are auto-discovered from `packs/*/manifest.json` (sorted by `order`, aliases resolved from manifest). Follow `packs/PACK_SPEC.md`: pure-JSON packs run on `meme_filter/pack_engine/triggers.py`, and optional `packs/<pack_id>/rules.py` plugins augment or override rules.
 - Keep personal profiles isolated in `profiles/<pack_id>_profile.json`.
 - When changing manifests or media, run `.venv/bin/python -m meme_filter.pack_engine.validator` (also invoked by `run.py --setup-only`) and check `_verify_pack_assets()` in `run.py`.
 

@@ -58,7 +58,7 @@ Pick a pack in Web Booth or press **K** on the OpenCV desktop. Each pack has its
 - **Thinking Monkey** (`thinking_monkey`) features the Barbary macaque from Gibraltar. Hold up a cup or a phone, or try Absolute Cinema, Shy/Polite, Thinking, Shushing, Idea, Thumbs Up, Peace Out or Middle Finger. The seven expressions are Angry (also triggered by crossed arms), Shocked, Winking, Demonic, Tongue Out, Side-Eye and Trying Not to Laugh. Staring Monkey appears when no pose is active.
 - **Cat** (`cat`) is a pure-JSON Pack Spec v2 pack with 29 viral cat memes (cup/phone, animated OIIA OIIA Spinning Cat GIF with custom SFX, two-hand/body poses, single-hand gestures including Rock On and Call Me, and 6 easy facial expressions) plus Zazu when idle. Includes custom MP3 SFX clips for OIIA Spinning Cat, Huh? Cat, Evil Larry, Pointing & Laughing Cat and Rigby Tongue Out.
 - **First use** — Sit naturally with your hands down and select **Calibrate 2s** or press **B** on the desktop. The booth highlights the calibration control until you have a baseline.
-- **Custom meme packs** — Drop a self-contained folder into `packs/<pack_id>/` following [Pack Spec v2](docs/PACK_SPEC.md). Packs can be pure JSON (using the built-in trigger library and optional YOLO COCO objects) or add an optional `rules.py` plugin — no edits to external files required.
+- **Custom meme packs** — Drop a self-contained folder into `packs/<pack_id>/` following [Pack Spec v2](packs/PACK_SPEC.md). Packs can be pure JSON (using the built-in trigger library and optional YOLO COCO objects) or add an optional `rules.py` plugin — no edits to external files required.
 
 ### Detection and personal training
 
