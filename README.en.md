@@ -80,6 +80,12 @@ The interface starts in English by default. Use `--lang vi` to start in Vietname
 
 Switching languages preserves calibration and recorded samples.
 
+### Adjust detection FPS
+
+If CPU usage is high, try starting the booth with `python3 run.py --cv-fps 15` or `run.bat --cv-fps 15` on Windows. This limits how many frames the AI processes each second. The webcam's capture rate stays unchanged.
+
+If the booth misses quick gestures, try `--cv-fps 24` or `--cv-fps 30`. To remove the limit, use `--cv-fps 0` (the default) or omit the option. The actual detection rate depends on your camera and computer.
+
 ### Command-line options
 
 ```bash
@@ -90,6 +96,7 @@ python3 run.py --app                                # Open a frameless Chrome/Ed
 python3 run.py --desktop                            # Open the OpenCV desktop interface
 python3 run.py --no-open                            # Start the server without opening a browser
 python3 run.py --width 1920 --height 1080           # Request Full HD capture
+python3 run.py --cv-fps 15                          # Limit detection to 15 FPS to reduce CPU usage
 python3 run.py --camera 2                           # Select a local camera by index
 python3 run.py --camera-url http://192.168.1.50:8080/video  # Open a network stream
 python3 run.py --phone-port 8766                    # Set the phone camera HTTPS port

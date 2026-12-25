@@ -68,6 +68,12 @@ Giao diện mặc định dùng tiếng Anh. Để mở bằng tiếng Việt, c
 
 Đổi ngôn ngữ không làm mất dữ liệu hiệu chuẩn hay các mẫu đã dạy. Thông báo trong terminal luôn dùng tiếng Anh.
 
+### Điều chỉnh FPS nhận diện
+
+Nếu CPU chạy quá tải, thử khởi động bằng `python3 run.py --cv-fps 15` hoặc `run.bat --cv-fps 15` trên Windows. Tùy chọn này giới hạn số khung hình AI xử lý mỗi giây, không thay đổi FPS đầu vào của webcam.
+
+Nếu máy bỏ sót cử chỉ nhanh, thử tăng lên `--cv-fps 24` hoặc `--cv-fps 30`. Để bỏ giới hạn, dùng `--cv-fps 0` (mặc định) hoặc bỏ hẳn tùy chọn này. Tốc độ thực tế phụ thuộc vào camera và khả năng xử lý của máy.
+
 ### Các tùy chọn dòng lệnh
 
 ```bash
@@ -77,6 +83,7 @@ python3 run.py --app                                # Mở cửa sổ App riêng
 python3 run.py --desktop                            # Mở cửa sổ Desktop OpenCV
 python3 run.py --no-open                            # Chạy server Web không tự mở trình duyệt
 python3 run.py --width 1920 --height 1080           # Chỉ định độ phân giải webcam khởi đầu
+python3 run.py --cv-fps 15                          # Giới hạn nhận diện ở 15 FPS để giảm tải CPU
 python3 run.py --camera 2                           # Chọn chỉ số webcam cục bộ khởi đầu
 python3 run.py --camera-url http://192.168.1.50:8080/video  # Mở trực tiếp luồng IP/RTSP
 python3 run.py --phone-port 8766                    # Đổi cổng HTTPS cho Camera ĐT (/phone)
