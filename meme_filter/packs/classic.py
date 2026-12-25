@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING
 
 from meme_filter.i18n import tr
@@ -16,10 +15,15 @@ from meme_filter.hand_gesture_ml import (
     HAGRID_VICTORY_CLASSES,
     hagrid_group_score,
 )
+from meme_filter.packs._shared import (
+    FacePlaneGeometry,
+    summarize_pack_debug_gesture_ascii,
+    summarize_pack_debug_gestures,
+)
 from meme_filter.personal_model import CLASSIC_FACE_MEME_IDS, PersonalBaseline
 
 if TYPE_CHECKING:
-    from meme_filter.detector import DetectionResult, FrameSignals, HandFeatures
+    from meme_filter.detector import DetectionResult, FrameSignals
 
 FACE_MEME_IDS = CLASSIC_FACE_MEME_IDS
 
@@ -43,51 +47,30 @@ HAND_MEME_GESTURE_LABELS: dict[str, str] = {
 }
 
 
+def _resolve_classic_label(mid: str | None, _reason: str, _sig: "FrameSignals") -> str | None:
+    return HAND_MEME_GESTURE_LABELS.get(mid) if mid else None
+
+
 def summarize_debug_gestures(result: "DetectionResult") -> tuple[str, bool]:
     """Summarize active Classic hand/arm/cup meme gestures in native HaGRIDv2 style for Debug telemetry."""
-    from meme_filter.detector import describe_hand_gesture
-
-    sig = result.signals
-    matched_parts: list[str] = []
-    seen_ids: set[str] = set()
-
-    for mid, conf, _ in result.candidates[:2]:
-        if mid in seen_ids or mid not in HAND_MEME_GESTURE_LABELS:
-            continue
-        seen_ids.add(mid)
-        matched_parts.append(f"{HAND_MEME_GESTURE_LABELS[mid]} {conf:.0%}")
-
-    for mid in (result.raw_meme_id, result.active_meme_id):
-        if mid and mid not in seen_ids and mid in HAND_MEME_GESTURE_LABELS:
-            seen_ids.add(mid)
-            conf = result.confidence
-            lbl = HAND_MEME_GESTURE_LABELS[mid]
-            matched_parts.append(f"{lbl} {conf:.0%}" if conf > 0 else lbl)
-            break
-
-    if "six_seven_kid" not in seen_ids and sig.six_seven_score >= 0.35:
-        matched_parts.append(f"six_seven {sig.six_seven_score:.0%}")
-
-    if matched_parts:
-        return ", ".join(matched_parts), True
-
-    hand_parts: list[str] = [describe_hand_gesture(h) for h in sig.hands]
-    return (", ".join(hand_parts) if hand_parts else "—"), False
+    return summarize_pack_debug_gestures(
+        result,
+        _resolve_classic_label,
+        extra_entries=lambda sig, seen: (
+            [f"six_seven {sig.six_seven_score:.0%}"]
+            if "six_seven_kid" not in seen and sig.six_seven_score >= 0.35
+            else []
+        ),
+    )
 
 
 def summarize_debug_gesture_ascii(result: "DetectionResult") -> str:
     """Compact native HaGRIDv2-style gesture badge for OpenCV frame overlay (Classic pack)."""
-    sig = result.signals
-    top_id = result.raw_meme_id or result.active_meme_id
-    if top_id and top_id in HAND_MEME_GESTURE_LABELS:
-        lbl = HAND_MEME_GESTURE_LABELS[top_id]
-        conf = result.confidence
-        if result.candidates and result.candidates[0][0] == top_id:
-            conf = result.candidates[0][1]
-        return f"{lbl} {conf:.0%}" if conf > 0 else lbl
-    if sig.six_seven_score >= 0.35:
-        return f"six_seven {sig.six_seven_score:.0%}"
-    return ""
+    return summarize_pack_debug_gesture_ascii(
+        result,
+        _resolve_classic_label,
+        fallback=lambda sig: f"six_seven {sig.six_seven_score:.0%}" if sig.six_seven_score >= 0.35 else "",
+    )
 
 
 def classify_classic(
@@ -172,46 +155,9 @@ def classify_classic(
         add("six_seven_kid", conf, why)
         return "six_seven_kid", conf, why, candidates
 
-    aspect = max(0.5, float(getattr(signals, "aspect_ratio", 1.0) or 1.0))
-    fw_iso = max(face.width * aspect, 0.04) if face is not None else 0.22
-
-    def d_fw(a: tuple[float, float], b: tuple[float, float]) -> float:
-        return math.hypot((a[0] - b[0]) * aspect, a[1] - b[1]) / fw_iso
-
-    def palm_ratio_to_face(h: "HandFeatures") -> float:
-        if face is None:
-            return 0.5
-        if len(h.landmarks) >= 18:
-            d1 = math.hypot((h.wrist[0] - h.landmarks[9][0]) * aspect, h.wrist[1] - h.landmarks[9][1])
-            d2 = math.hypot((h.landmarks[5][0] - h.landmarks[17][0]) * aspect, h.landmarks[5][1] - h.landmarks[17][1])
-            iso_palm = max(d1, d2)
-            if iso_palm > 0.01:
-                return iso_palm / fw_iso
-        return h.palm_size / max(face.width, 0.04)
-
-    def hand_forward_dz_m(h: "HandFeatures") -> float:
-        if pose is None or len(pose.world_landmarks) <= POSE_RIGHT_WRIST or len(pose.landmarks) <= POSE_RIGHT_WRIST:
-            return 0.0
-        nose_w = pose.world_landmarks[POSE_NOSE]
-        best_idx = None
-        best_d = 0.26
-        for idx in (POSE_LEFT_WRIST, POSE_RIGHT_WRIST):
-            pl = pose.landmarks[idx]
-            if pl[2] < 0.45:
-                continue
-            d2 = math.hypot((h.wrist[0] - pl[0]) * aspect, h.wrist[1] - pl[1])
-            if d2 < best_d:
-                best_d = d2
-                best_idx = idx
-        if best_idx is None:
-            return 0.0
-        ww = pose.world_landmarks[best_idx]
-        if ww[3] < 0.45 or nose_w[3] < 0.45:
-            return 0.0
-        return float(nose_w[2] - ww[2])
-
-    def hand_at_face_plane(h: "HandFeatures", max_palm_ratio: float = 0.74, max_forward_m: float = 0.24) -> bool:
-        return palm_ratio_to_face(h) <= max_palm_ratio and hand_forward_dz_m(h) <= max_forward_m
+    geom = FacePlaneGeometry(signals)
+    d_fw = geom.d_fw
+    hand_at_face_plane = geom.hand_at_face_plane
 
     # =========================================================================
     # TIER 3: TWO-HAND & FULL-BODY POSES
