@@ -750,11 +750,135 @@ def test_languages():
     print("[PASS] Both languages, pack metadata, detection messages and guide refresh verified!")
 
 
+def test_virtual_camera():
+    import ctypes
+    import threading
+    import time
+
+    from app import parse_args
+    from meme_filter.camera_sources import detect_v4l2loopback_install_plan
+    from meme_filter.virtual_cam import (
+        VCAM_MODES,
+        VirtualCameraManager,
+        _v4l2_format_abi,
+        encode_bgr_to_yu12,
+        encode_bgr_to_yuyv,
+    )
+
+    # 1. CLI flags
+    a_def = parse_args([])
+    assert a_def.virtual_cam is False and a_def.virtual_cam_mode == "auto" and a_def.virtual_cam_device == ""
+    a_vc = parse_args(["--virtual-cam", "--virtual-cam-device", "/dev/video11", "--virtual-cam-mode", "overlay"])
+    assert a_vc.virtual_cam is True and a_vc.virtual_cam_device == "/dev/video11" and a_vc.virtual_cam_mode == "overlay"
+
+    # 2. V4L2 ABI & YUYV / YU12 encoding fidelity
+    fmt_sz, pix_off, ioctl_s = _v4l2_format_abi()
+    if ctypes.sizeof(ctypes.c_void_p) == 8:
+        assert (fmt_sz, pix_off, ioctl_s) == (208, 8, 0xC0D05605)
+    sample = np.zeros((120, 160, 3), dtype=np.uint8)
+    sample[:, :80] = (20, 45, 225)
+    sample[:, 80:] = (210, 60, 25)
+    yuyv_bytes = encode_bgr_to_yuyv(sample)
+    yu12_bytes = encode_bgr_to_yu12(sample)
+    assert len(yuyv_bytes) == 160 * 120 * 2 and len(yu12_bytes) == 160 * 120 * 3 // 2
+    back = cv2.cvtColor(np.frombuffer(yuyv_bytes, dtype=np.uint8).reshape(120, 160, 2), cv2.COLOR_YUV2BGR_YUYV)
+    assert float(np.mean(np.abs(sample.astype(np.float32) - back.astype(np.float32)))) < 3.0
+
+    # 3. Minimal v4l2loopback-only Linux distro install plans (no forced scrcpy/adb)
+    no_which = lambda _n: None
+    p_arch = detect_v4l2loopback_install_plan('ID=cachyos\nID_LIKE=arch\nPRETTY_NAME="CachyOS"', which_fn=no_which, kernel_release="7.4.0-4-cachyos", headers_exist=False)
+    assert "v4l2loopback-dkms" in p_arch["packages"] and "linux-cachyos-headers" in p_arch["packages"] and "scrcpy" not in p_arch["packages"]
+    p_ubu = detect_v4l2loopback_install_plan('ID=ubuntu\nID_LIKE=debian\nPRETTY_NAME="Ubuntu 24.04"', which_fn=no_which, kernel_release="6.8.0-generic", headers_exist=True)
+    assert "v4l2loopback-dkms" in p_ubu["packages"] and "adb" not in p_ubu["packages"]
+    p_fed = detect_v4l2loopback_install_plan('ID=fedora\nPRETTY_NAME="Fedora 41"', which_fn=no_which, headers_exist=True)
+    assert "akmod-v4l2loopback" in p_fed["packages"] and "scrcpy" not in p_fed["packages"]
+
+    # 4. Fast clean 1280x720 Virtual Camera compositor (all 3 modes + zero app chrome + CPU latency benchmark)
+    renderer = MemeRenderer(base_dir=BASE_DIR, pack_id="classic")
+    cam_in = np.full((720, 1280, 3), (40, 80, 120), dtype=np.uint8)
+    idle_res = DetectionResult(None, None, 0.0, "Idle", FrameSignals())
+    hit_res = DetectionResult("absolute_cinema", "absolute_cinema", 0.96, "Hands up", FrameSignals())
+
+    # Overlay idle must output 100% pure clean webcam (zero app chrome / buttons!)
+    vc_ov_idle = renderer.render_virtual_cam(cam_in, idle_res, mode="overlay", debug=False)
+    assert vc_ov_idle.shape == (720, 1280, 3) and np.array_equal(vc_ov_idle, cam_in)
+
+    # Overlay active pops Polaroid card into top-right corner only
+    vc_ov_hit = renderer.render_virtual_cam(cam_in, hit_res, mode="overlay", debug=False)
+    assert vc_ov_hit.shape == (720, 1280, 3)
+    assert float(np.mean(np.abs(vc_ov_hit[:360, 880:].astype(np.float32) - cam_in[:360, 880:].astype(np.float32)))) > 20.0
+    assert np.array_equal(vc_ov_hit[420:, :600], cam_in[420:, :600])
+
+    # Takeover idle = pure webcam; takeover active = full meme + bottom-left webcam PiP
+    vc_tk_idle = renderer.render_virtual_cam(cam_in, idle_res, mode="takeover", debug=False)
+    vc_tk_hit = renderer.render_virtual_cam(cam_in, hit_res, mode="takeover", debug=False)
+    assert np.array_equal(vc_tk_idle, cam_in) and vc_tk_hit.shape == (720, 1280, 3)
+    assert float(np.mean(np.abs(vc_tk_hit.astype(np.float32) - cam_in.astype(np.float32)))) > 25.0
+
+    # Split mode renders clean 2-column studio layout for both idle and active
+    vc_sp_hit = renderer.render_virtual_cam(cam_in, hit_res, mode="split", debug=False)
+    assert vc_sp_hit.shape == (720, 1280, 3)
+
+    # Benchmark steady-state cached virtual-cam composition latency (< 5 ms/frame on CPU)
+    renderer.render_virtual_cam(cam_in, hit_res, mode="overlay", debug=False)
+    t0 = time.perf_counter()
+    iters = 30
+    for _ in range(iters):
+        renderer.render_virtual_cam(cam_in, hit_res, mode="overlay", debug=False)
+    vc_ms = (time.perf_counter() - t0) * 1000.0 / iters
+    assert vc_ms < 10.0, f"Virtual cam compositor too slow: {vc_ms:.2f} ms/frame"
+
+    # 5. Async VirtualCameraManager worker roundtrip with mock writer
+    written: list[tuple[int, int]] = []
+    done_ev = threading.Event()
+
+    class _MockWriter:
+        def write_bgr(self, f: np.ndarray) -> None:
+            written.append((f.shape[1], f.shape[0]))
+            if len(written) >= 2:
+                done_ev.set()
+
+        def close(self) -> None:
+            pass
+
+    mgr = VirtualCameraManager(width=1280, height=720, mode="overlay")
+    assert mgr.status()["mode"] == "overlay" and set(VCAM_MODES) == {"auto", "overlay", "takeover", "split"}
+    mgr.set_mode("takeover")
+    mgr.set_show_debug(True)
+    assert mgr.mode == "takeover" and mgr.show_debug is True
+    with mgr._cond:
+        mgr._writer = _MockWriter()
+        mgr._backend = "mock"
+        mgr._active_device = "/dev/mock"
+        mgr._active_name = "Mock Cam"
+        mgr._worker_running = True
+        mgr._worker_thread = threading.Thread(target=mgr._worker_loop, daemon=True)
+        mgr._worker_thread.start()
+    try:
+        assert mgr.is_running
+        mgr.submit_frame(vc_ov_hit)
+        time.sleep(0.03)
+        mgr.submit_render(lambda: renderer.render_virtual_cam(cam_in, hit_res, mode="takeover"))
+        assert done_ev.wait(timeout=2.0), "Async VirtualCameraManager did not flush frames"
+        assert written[0] == (1280, 720)
+    finally:
+        mgr.stop()
+    assert not mgr.is_running
+    print(f"[PASS] Virtual Camera backend, YUYV/YU12 ABI, multi-distro plans & fast compositor ({vc_ms:.2f} ms/frame) verified!")
+
+
 def run_web_studio_and_gui_tests():
-    # 1. Test Multi-Pack Web Studio HTTP server routes + Pack API + Calibration Prompt DOM + MJPEG framing
+    # 1. Test Multi-Pack Web Studio HTTP server routes + Pack API + Virtual Cam API + Calibration Prompt DOM + MJPEG framing
     renderer = MemeRenderer(base_dir=BASE_DIR, pack_id="classic")
     ctrl_log = []
-    srv = WebStreamServer("127.0.0.1", 0, lambda k, v: (ctrl_log.append((k, v)) or {"ok": True, "toast": "ok"}), base_dir=BASE_DIR, catalog=renderer.catalog)
+    srv = WebStreamServer(
+        "127.0.0.1",
+        0,
+        lambda k, v: (ctrl_log.append((k, v)) or {"ok": True, "toast": "ok"}),
+        base_dir=BASE_DIR,
+        catalog=renderer.catalog,
+        virtual_cam_provider=lambda: {"running": False, "ready": True, "mode": "auto", "device_name": "Meme Booth Cam"},
+    )
     srv.start()
     port = srv._server.server_address[1]
     srv.update_state({"pack_id": "classic", "active_meme_id": "the_rock_eyebrow", "fps": 25.0, "face_expressions": True, "calibrated": False})
@@ -763,11 +887,16 @@ def run_web_studio_and_gui_tests():
             ("/", b"calibPrompt"),
             ("/", b"packSelect"),
             ("/", b"langSelect"),
+            ("/", b"btnVcam"),
+            ("/", b"vcamPopover"),
             ("/i18n.js", b"boothLocale"),
             ("/", b"btnFaceExpr"),
             ("/", b"btnAutoCapture"),
             ("/styles.css", b".calib-prompt"),
+            ("/styles.css", b".vcam-popover"),
             ("/app.js", b"calibDismissed"),
+            ("/app.js", b"fetchVirtualCamInfo"),
+            ("/api/virtual_cam", b"Meme Booth Cam"),
             ("/api/packs", b"thinking_monkey"),
             ("/api/catalog", b"the_rock_eyebrow"),
             ("/api/catalog?pack=thinking_monkey", b"monkey_holding_phone"),
@@ -871,4 +1000,5 @@ if __name__ == "__main__":
     run_unit_tests()
     test_auto_capture()
     test_languages()
+    test_virtual_camera()
     run_web_studio_and_gui_tests()

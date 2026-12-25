@@ -31,12 +31,14 @@ class WebStreamServer:
         catalog: list[dict] | None = None,
         cameras_provider: Callable[[], dict[str, Any]] | None = None,
         packs_provider: Callable[[], list[dict[str, Any]]] | None = None,
+        virtual_cam_provider: Callable[[], dict[str, Any]] | None = None,
     ):
         self.host = host
         self.port = port
         self._control_handler = control_handler
         self._cameras_provider = cameras_provider
         self._packs_provider = packs_provider
+        self._virtual_cam_provider = virtual_cam_provider
         self.base_dir = Path(base_dir) if base_dir is not None else Path(__file__).resolve().parent.parent
         self.web_dir = self.base_dir / "web"
         self.packs_dir = (self.base_dir / "packs").resolve()
@@ -141,6 +143,11 @@ class WebStreamServer:
                 if path == "/api/cameras":
                     cam_info = parent._cameras_provider() if parent._cameras_provider else {"local": []}
                     data = json.dumps(cam_info, ensure_ascii=False).encode("utf-8")
+                    self._send_bytes(data, "application/json; charset=utf-8")
+                    return
+                if path == "/api/virtual_cam":
+                    vc_info = parent._virtual_cam_provider() if parent._virtual_cam_provider else {"running": False, "ready": False}
+                    data = json.dumps(vc_info, ensure_ascii=False).encode("utf-8")
                     self._send_bytes(data, "application/json; charset=utf-8")
                     return
 

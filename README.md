@@ -32,6 +32,10 @@
   - **Cách A — Dán URL IP/RTSP:** hỗ trợ trực tiếp luồng `http://...` / `rtsp://...` từ IP Webcam, DroidCam, OBS.
   - **Cách B — Quét QR mở trình duyệt ĐT (iPhone & Android, không cần cài app):** tự sinh chứng chỉ HTTPS cục bộ + mã QR ngay trong app (`https://<IP-LAN>:8766/phone`), có nút đổi cam trước/sau và chọn độ phân giải trên điện thoại.
   - **Cách C — USB Android 12+ → Linux (`scrcpy` + `v4l2loopback`):** tự nhận diện distro Linux (**Arch / CachyOS / Manjaro / EndeavourOS**, **Ubuntu / Debian / Mint / Pop!_OS**, **Fedora / Nobara**, **RHEL / Rocky / AlmaLinux**, **openSUSE**, **Void**, **Alpine**) và hỗ trợ cài đặt gói + nạp cam ảo 1 chạm ngay trong giao diện web hoặc qua [`scripts/android_usb_cam.sh`](scripts/android_usb_cam.sh).
+- **Xuất Camera Ảo (Virtual Camera cho Discord / Zoom / Google Meet / OBS):**
+  - Phát trực tiếp khung hình sạch 16:9 HD (không dính thanh nút hay phím tắt, hỗ trợ 3 bố cục **Góc màn hình**, **Toàn màn hình**, **Chia đôi** + tùy chọn kèm Debug) trên luồng nền riêng không làm tụt 30 FPS.
+  - **Linux:** ghi trực tiếp YUYV/YU12 vào `v4l2loopback` (`/dev/video11` — *Meme Booth Cam*, tách riêng khỏi `/dev/video10` của Android USB) không cần thư viện Python bổ sung, có nút cài & nạp 1 chạm đa distro ngay trên thanh trên cùng (**Cam ảo**) hoặc phím **`V`** trên Desktop.
+  - **Windows / macOS:** hỗ trợ qua `pyvirtualcam` + OBS Virtual Camera (`pip install pyvirtualcam`).
 - **Giao diện Zine Photo Booth đồng bộ Web & Desktop:**
   - Ưu tiên mở **Web Booth** (`http://127.0.0.1:8765`), hỗ trợ cửa sổ App không viền (`--app`) và cửa sổ OpenCV Desktop (`--desktop`), với 3 bố cục: **Chia đôi**, **Góc màn hình (PiP)**, **Toàn màn hình**.
 
@@ -71,6 +75,9 @@ python3 run.py --width 1920 --height 1080           # Chỉ định độ phân 
 python3 run.py --camera 2                           # Chọn chỉ số webcam cục bộ khởi đầu
 python3 run.py --camera-url http://192.168.1.50:8080/video  # Mở trực tiếp luồng IP/RTSP
 python3 run.py --phone-port 8766                    # Đổi cổng HTTPS cho Camera ĐT (/phone)
+python3 run.py --virtual-cam                        # Bật sẵn Camera ảo (Discord/Zoom/Meet/OBS)
+python3 run.py --virtual-cam-mode overlay           # Bố cục Camera ảo (auto/overlay/takeover/split)
+python3 run.py --virtual-cam-device /dev/video11    # Chỉ định thiết bị v4l2loopback đích (Linux)
 python3 run.py --no-face-memes                      # Chỉ dùng 15 meme tay/cơ thể/cầm ly
 python3 run.py --debug                              # Hiện khung xương, cử chỉ, cảm xúc, AU & khung YOLO
 python3 run.py --setup-only                         # Cài thư viện, tải model AI và kiểm tra ảnh có sẵn

@@ -45,6 +45,9 @@ Pick a pack in Web Booth or press **K** on the OpenCV desktop. Each pack has its
 - **Option A** — Paste an HTTP, HTTPS or RTSP stream URL from IP Webcam, DroidCam or OBS.
 - **Option B** — Scan the QR code on an iPhone or Android phone. The app generates a local HTTPS certificate and serves `https://<LAN-IP>:8766/phone`. Switch lenses and adjust resolution from the phone browser without installing an app.
 - **Option C** — Use Android 12+ as a USB webcam on Linux with scrcpy and v4l2loopback. The setup tool detects Arch, CachyOS, Manjaro, EndeavourOS, Ubuntu, Debian, Mint, Pop!_OS, Fedora, Nobara, RHEL, Rocky, AlmaLinux, CentOS, openSUSE, Void and Alpine. Install packages and load the virtual camera from the picker or use [the Android USB script](scripts/android_usb_cam.sh).
+- **Virtual Camera (Discord / Zoom / Google Meet / OBS)** — Broadcast a clean 16:9 HD feed (without app buttons or hotkey bars) in **Picture-in-picture**, **Full screen** or **Split** layout from a dedicated background thread at 30 FPS. Toggle from **Virtual cam** in the top bar or press **V** on the desktop.
+  - **Linux:** Writes native YUYV/YU12 directly to `v4l2loopback` (`/dev/video11`, *Meme Booth Cam*, separate from `/dev/video10` used by Android USB) with zero extra Python packages and one-click distro setup.
+  - **Windows / macOS:** Uses `pyvirtualcam` with OBS Virtual Camera (`pip install pyvirtualcam`).
 - Web Booth opens at [http://127.0.0.1:8765](http://127.0.0.1:8765) by default. The browser, frameless app window and OpenCV desktop support **Split**, **Picture-in-picture** and **Full screen** layouts.
 
 ## Quick start
@@ -84,6 +87,9 @@ python3 run.py --width 1920 --height 1080           # Request Full HD capture
 python3 run.py --camera 2                           # Select a local camera by index
 python3 run.py --camera-url http://192.168.1.50:8080/video  # Open a network stream
 python3 run.py --phone-port 8766                    # Set the phone camera HTTPS port
+python3 run.py --virtual-cam                        # Start Virtual Camera output immediately
+python3 run.py --virtual-cam-mode overlay           # Virtual Camera layout (auto/overlay/takeover/split)
+python3 run.py --virtual-cam-device /dev/video11    # Target Linux v4l2loopback device path
 python3 run.py --no-face-memes                      # Disable facial expression memes
 python3 run.py --debug                              # Show landmarks, gestures, emotions, AUs and YOLO boxes
 python3 run.py --setup-only                         # Install dependencies, download models and check images

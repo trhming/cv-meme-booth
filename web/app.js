@@ -80,6 +80,19 @@
   const btnApplyCustomRes = document.getElementById("btnApplyCustomRes");
   const btnCloseCustomRes = document.getElementById("btnCloseCustomRes");
 
+  const vcamControl = document.getElementById("vcamControl");
+  const btnVcam = document.getElementById("btnVcam");
+  const vcamBtnLabel = document.getElementById("vcamBtnLabel");
+  const vcamPopover = document.getElementById("vcamPopover");
+  const vcamStateBadge = document.getElementById("vcamStateBadge");
+  const vcamStatusChips = document.getElementById("vcamStatusChips");
+  const vcamInstallMsg = document.getElementById("vcamInstallMsg");
+  const vcamHints = document.getElementById("vcamHints");
+  const vcamModeSel = document.getElementById("vcamModeSel");
+  const vcamDebugChk = document.getElementById("vcamDebugChk");
+  const btnSetupVcam = document.getElementById("btnSetupVcam");
+  const btnToggleVcam = document.getElementById("btnToggleVcam");
+
   const fpsPill = document.getElementById("fpsPill");
   const statusDot = document.getElementById("statusDot");
   const statusText = document.getElementById("statusText");
@@ -256,6 +269,7 @@
           lastCamRes = "";
           resSelect.querySelector('option[data-dynamic="1"]')?.remove();
           if (camPollTimer) fetchCamerasInfo();
+          if (vcamPollTimer) fetchVirtualCamInfo();
         }
         const meta = packs.find((p) => p.id === packId) || null;
         applyPackData(packId, newCat, meta);
@@ -407,6 +421,7 @@
 
   function openCamPopover() {
     resPopover.classList.add("hidden");
+    closeVcamPopover();
     camPopover.classList.remove("hidden");
     btnCamSource.setAttribute("aria-expanded", "true");
     fetchCamerasInfo();
@@ -489,6 +504,152 @@
     if (resp && resp.cameras) renderCamerasInfo(resp.cameras);
   });
 
+  // ==================== Virtual Camera Output Picker & Popover ====================
+  let vcamPollTimer = null;
+
+  function renderVirtualCamInfo(info) {
+    if (!info || !vcamPopover) return;
+    const running = Boolean(info.running);
+    const installing = Boolean(info.installing);
+    if (btnVcam) btnVcam.classList.toggle("is-broadcasting", running);
+    if (vcamBtnLabel) vcamBtnLabel.textContent = running ? t("Virtual cam · ON") : t("Virtual cam");
+    if (vcamStateBadge) {
+      vcamStateBadge.classList.toggle("connected", running);
+      vcamStateBadge.textContent = running
+        ? t("LIVE · {} fps", Math.round(info.fps || 0))
+        : (installing ? t("Setting up...") : t("Off"));
+    }
+
+    if (vcamStatusChips) {
+      vcamStatusChips.innerHTML = "";
+      const distro = info.distro || {};
+      const osLabel = distro.name || info.os || "OS";
+      const backendOk = Boolean(info.ready || running);
+      const devLabel = info.device || (info.available_devices && info.available_devices[0] ? info.available_devices[0].path : t("None"));
+      const chips = [
+        [osLabel, true],
+        [info.backend || "v4l2loopback", backendOk],
+        [devLabel, Boolean(info.device || (info.available_devices && info.available_devices.length))],
+        [`${info.width || 1280}×${info.height || 720}`, true],
+      ];
+      chips.forEach(([lbl, ok]) => {
+        const sp = document.createElement("span");
+        sp.className = "usb-chip" + (ok ? " ok" : "");
+        sp.textContent = lbl;
+        vcamStatusChips.appendChild(sp);
+      });
+    }
+
+    if (vcamInstallMsg) {
+      const stName = info.install_state || "idle";
+      const msgTxt = info.install_message || info.error || "";
+      if ((stName !== "idle" && msgTxt) || info.error) {
+        vcamInstallMsg.textContent = msgTxt;
+        vcamInstallMsg.classList.remove("hidden", "is-done", "is-error");
+        if (stName === "done" && !info.error) vcamInstallMsg.classList.add("is-done");
+        else if (stName === "error" || info.error) vcamInstallMsg.classList.add("is-error");
+      } else {
+        vcamInstallMsg.classList.add("hidden");
+      }
+    }
+
+    if (vcamHints) {
+      vcamHints.innerHTML = "";
+      (info.hints || []).forEach((h) => {
+        const div = document.createElement("div");
+        div.className = "usb-hint-code";
+        div.textContent = h;
+        vcamHints.appendChild(div);
+      });
+    }
+
+    if (vcamModeSel && info.mode) vcamModeSel.value = info.mode;
+    if (vcamDebugChk && typeof info.show_debug === "boolean") vcamDebugChk.checked = info.show_debug;
+
+    const needsSetup = Boolean(info.is_linux && (info.needs_install || info.needs_modprobe) && !running);
+    if (btnSetupVcam) {
+      btnSetupVcam.classList.toggle("hidden", !needsSetup && !installing);
+      btnSetupVcam.disabled = installing;
+      if (installing) {
+        btnSetupVcam.textContent = t("Installing...");
+      } else if (info.needs_install) {
+        btnSetupVcam.textContent = t("Install v4l2loopback ({})", (info.distro && info.distro.name) || "Linux");
+      } else {
+        btnSetupVcam.textContent = t("Load virtual camera");
+      }
+    }
+
+    if (btnToggleVcam) {
+      btnToggleVcam.disabled = installing;
+      btnToggleVcam.classList.toggle("zine-btn-lemon", !running);
+      btnToggleVcam.classList.toggle("zine-btn-rec", running);
+      btnToggleVcam.textContent = running ? t("Stop virtual camera") : t("Start virtual camera");
+    }
+  }
+
+  async function fetchVirtualCamInfo() {
+    try {
+      const r = await fetch("/api/virtual_cam");
+      if (r.ok) renderVirtualCamInfo(await r.json());
+    } catch (_) {}
+  }
+
+  function openVcamPopover() {
+    if (!vcamPopover) return;
+    resPopover.classList.add("hidden");
+    closeCamPopover();
+    vcamPopover.classList.remove("hidden");
+    if (btnVcam) btnVcam.setAttribute("aria-expanded", "true");
+    fetchVirtualCamInfo();
+    clearInterval(vcamPollTimer);
+    vcamPollTimer = setInterval(fetchVirtualCamInfo, 1600);
+  }
+
+  function closeVcamPopover() {
+    if (!vcamPopover) return;
+    vcamPopover.classList.add("hidden");
+    if (btnVcam) btnVcam.setAttribute("aria-expanded", "false");
+    clearInterval(vcamPollTimer);
+    vcamPollTimer = null;
+  }
+
+  if (btnVcam) {
+    btnVcam.addEventListener("click", () => {
+      if (vcamPopover.classList.contains("hidden")) openVcamPopover();
+      else closeVcamPopover();
+    });
+  }
+
+  if (btnSetupVcam) {
+    btnSetupVcam.addEventListener("click", async () => {
+      const resp = await sendControl("virtual_cam", "setup");
+      if (resp && resp.virtual_cam) renderVirtualCamInfo(resp.virtual_cam);
+      else fetchVirtualCamInfo();
+    });
+  }
+
+  if (btnToggleVcam) {
+    btnToggleVcam.addEventListener("click", async () => {
+      const resp = await sendControl("virtual_cam", "toggle");
+      if (resp && resp.virtual_cam) renderVirtualCamInfo(resp.virtual_cam);
+      else fetchVirtualCamInfo();
+    });
+  }
+
+  if (vcamModeSel) {
+    vcamModeSel.addEventListener("change", async () => {
+      const resp = await sendControl("virtual_cam_mode", vcamModeSel.value);
+      if (resp && resp.virtual_cam) renderVirtualCamInfo(resp.virtual_cam);
+    });
+  }
+
+  if (vcamDebugChk) {
+    vcamDebugChk.addEventListener("change", async () => {
+      const resp = await sendControl("virtual_cam_debug", vcamDebugChk.checked ? "1" : "0");
+      if (resp && resp.virtual_cam) renderVirtualCamInfo(resp.virtual_cam);
+    });
+  }
+
   // ==================== Resolution Selector & Custom Popover ====================
   function syncResolutionDropdown(camW, camH) {
     if (!camW || !camH) return;
@@ -565,6 +726,9 @@
     if (!camPopover.classList.contains("hidden") && !camControl.contains(e.target)) {
       closeCamPopover();
     }
+    if (vcamPopover && !vcamPopover.classList.contains("hidden") && !vcamControl.contains(e.target)) {
+      closeVcamPopover();
+    }
   });
 
   // ==================== Top Bar Controls ====================
@@ -595,7 +759,9 @@
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      if (!camPopover.classList.contains("hidden")) {
+      if (vcamPopover && !vcamPopover.classList.contains("hidden")) {
+        closeVcamPopover();
+      } else if (!camPopover.classList.contains("hidden")) {
         closeCamPopover();
       } else if (!resPopover.classList.contains("hidden")) {
         closeCustomResPopover();
@@ -709,6 +875,10 @@
     syncResolutionDropdown(state.cam_w, state.cam_h);
     if (state.camera_label) {
       camSourceLabel.textContent = state.camera_label;
+    }
+    if (typeof state.vcam_running === "boolean" && btnVcam) {
+      btnVcam.classList.toggle("is-broadcasting", state.vcam_running);
+      if (vcamBtnLabel) vcamBtnLabel.textContent = state.vcam_running ? t("Virtual cam · ON") : t("Virtual cam");
     }
 
     const locked = Boolean(shownId);

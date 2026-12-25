@@ -83,9 +83,15 @@ def _linux_query_v4l2_caps(dev_path: str) -> tuple[bool, str, str]:
         return False, "", ""
 
 
-def list_local_cameras(active_index: int | None = None, max_probe: int = 6) -> list[dict[str, Any]]:
+def list_local_cameras(
+    active_index: int | None = None,
+    max_probe: int = 6,
+    exclude_indices: set[int] | None = None,
+    include_meme_booth_virtual: bool = False,
+) -> list[dict[str, Any]]:
     """List usable local video capture devices without disturbing the active webcam."""
     system = platform.system()
+    excluded = exclude_indices or set()
     devices: list[dict[str, Any]] = []
 
     if system == "Linux":
@@ -97,6 +103,8 @@ def list_local_cameras(active_index: int | None = None, max_probe: int = 6) -> l
             )
             for p in entries:
                 idx = int(p.name[5:])
+                if idx in excluded:
+                    continue
                 dev_path = f"/dev/{p.name}"
                 is_cap, driver, card = _linux_query_v4l2_caps(dev_path)
                 if not is_cap:
@@ -108,6 +116,8 @@ def list_local_cameras(active_index: int | None = None, max_probe: int = 6) -> l
                     pass
                 label = card or sys_name or f"Camera {idx}"
                 is_virtual = driver.lower() in ("v4l2 loopback", "v4l2loopback") or "loopback" in driver.lower()
+                if is_virtual and (not include_meme_booth_virtual) and "meme booth" in label.lower():
+                    continue
                 devices.append(
                     {
                         "id": f"local:{idx}",
@@ -584,7 +594,8 @@ class PhoneCameraServer:
 
 
 _MODPROBE_LOOPBACK_CMD = (
-    'modprobe v4l2loopback devices=1 video_nr=10 card_label="Android USB Cam" exclusive_caps=1'
+    'modprobe v4l2loopback devices=2 video_nr=10,11 '
+    'card_label="Android USB Cam,Meme Booth Cam" exclusive_caps=1,1'
 )
 
 # Official Genymobile/scrcpy static Linux x86_64 installer (needed on Ubuntu 22.04/24.04, Debian 12 & RHEL
@@ -812,6 +823,70 @@ def detect_linux_distro_plan(
     }
 
 
+def detect_v4l2loopback_install_plan(
+    os_release_text: str | None = None,
+    which_fn: Callable[[str], str | None] | None = None,
+    kernel_release: str | None = None,
+    headers_exist: bool | None = None,
+) -> dict[str, Any]:
+    """Detect active Linux distro & build the minimal package install command for `v4l2loopback` only
+    (used by Virtual Camera output without forcing scrcpy/adb installation).
+    """
+    base = detect_linux_distro_plan(
+        os_release_text=os_release_text,
+        which_fn=which_fn,
+        kernel_release=kernel_release,
+        headers_exist=headers_exist,
+    )
+    family = base["family"]
+    keep_pkgs = [p for p in base["packages"] if "loopback" in p or "header" in p or "kernel-devel" in p]
+    pkg_str = " ".join(keep_pkgs)
+    root_cmd = ""
+    display_cmd = ""
+    if family == "arch" and keep_pkgs:
+        root_cmd = f"pacman -S --needed --noconfirm {pkg_str}"
+        display_cmd = f"sudo pacman -S --needed {pkg_str}"
+    elif family == "debian" and keep_pkgs:
+        root_cmd = (
+            f"DEBIAN_FRONTEND=noninteractive apt-get update && "
+            f"DEBIAN_FRONTEND=noninteractive apt-get install -y {pkg_str}"
+        )
+        display_cmd = f"sudo apt update && sudo apt install -y {pkg_str}"
+    elif family == "fedora" and keep_pkgs:
+        rpmfusion = (
+            "dnf install -y "
+            "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm || true"
+        )
+        akmod_build = "(command -v akmods >/dev/null 2>&1 && akmods --force || true)"
+        root_cmd = f"({rpmfusion}) && dnf install -y {pkg_str} && {akmod_build}"
+        display_cmd = f"sudo dnf install -y {pkg_str} (including RPM Fusion Free)"
+    elif family == "rhel" and keep_pkgs:
+        epel_rpmf = (
+            "dnf install -y epel-release && "
+            "(dnf install -y https://mirrors.rpmfusion.org/free/el/rpmfusion-free-release-$(rpm -E %rhel).noarch.rpm || true)"
+        )
+        akmod_build = "(command -v akmods >/dev/null 2>&1 && akmods --force || true)"
+        root_cmd = f"{epel_rpmf} && dnf install -y {pkg_str} && {akmod_build}"
+        display_cmd = f"sudo dnf install -y epel-release + RPM Fusion EL + {pkg_str}"
+    elif family == "suse" and keep_pkgs:
+        root_cmd = f"zypper --non-interactive install {pkg_str}"
+        display_cmd = f"sudo zypper install -y {pkg_str}"
+    elif family == "void" and keep_pkgs:
+        root_cmd = f"xbps-install -Sy {pkg_str}"
+        display_cmd = f"sudo xbps-install -Sy {pkg_str}"
+    elif family == "alpine" and keep_pkgs:
+        root_cmd = f"apk add {pkg_str}"
+        display_cmd = f"sudo apk add {pkg_str}"
+
+    return {
+        **base,
+        "packages": keep_pkgs,
+        "root_install_cmd": root_cmd,
+        "display_install_cmd": display_cmd,
+        "supported": bool(root_cmd),
+    }
+
+
 def _find_terminal_launcher(script_path: str) -> list[str] | None:
     """Find an installed desktop terminal emulator to run interactive `sudo` as fallback if pkexec has no agent."""
     candidates: list[tuple[str, list[str]]] = [
@@ -896,7 +971,10 @@ class AndroidUsbCamManager:
             dev_path = f"/dev/{p.name}"
             _, driver, card = _linux_query_v4l2_caps(dev_path)
             if "loopback" in driver.lower():
-                sinks.append({"index": int(p.name[5:]), "path": dev_path, "name": card or p.name})
+                label = card or p.name
+                # Never steal Meme Booth Virtual Cam output sink when another sink exists
+                sinks.append({"index": int(p.name[5:]), "path": dev_path, "name": label})
+        sinks.sort(key=lambda s: (1 if "meme booth" in s["name"].lower() else 0, s["index"]))
         return sinks
 
     def _adb_devices(self) -> list[str]:

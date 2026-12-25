@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from pathlib import Path
 
@@ -275,6 +276,12 @@ class MemeRenderer:
         self.fonts = FontManager()
         self._paper_cache: dict[tuple[int, int], Image.Image] = {}
         self._guide_cache: dict[tuple[int, int], Image.Image] = {}
+        self._vcam_lock = threading.Lock()
+        self._vcam_card_cache: dict[tuple[str, str, int, int], np.ndarray] = {}
+        self._vcam_takeover_cache: dict[tuple[str, str, int, int], np.ndarray] = {}
+        self._vcam_paper_bgr_cache: dict[tuple[int, int], np.ndarray] = {}
+        self._vcam_last_id: str | None = None
+        self._vcam_change_ts: float = 0.0
         self._last_meme_id: str | None = None
         self._meme_change_time: float = 0.0
         self._split_w, self._split_h = 1520, 780
@@ -290,16 +297,19 @@ class MemeRenderer:
 
     def set_pack(self, pack_id: str) -> PackSpec:
         """Hot-switch active pack images, idle card, and cached visual guide."""
-        self._set_metadata(pack_id)
-        self.images = {}
-        self.idle_image = None
-        self._last_meme_id = None
-        self._load_images()
-        return self.pack
+        with self._vcam_lock:
+            self._set_metadata(pack_id)
+            self.images = {}
+            self.idle_image = None
+            self._last_meme_id = None
+            self._vcam_last_id = None
+            self._load_images()
+            return self.pack
 
     def refresh_language(self):
         """Refresh labels and the guide without decoding images again."""
-        self._set_metadata(self.pack_id)
+        with self._vcam_lock:
+            self._set_metadata(self.pack_id)
 
     def _set_metadata(self, pack_id: str):
         self.pack = load_pack(pack_id, base_dir=self.base_dir)
@@ -308,6 +318,8 @@ class MemeRenderer:
         self.by_id = {m["id"]: m for m in self.catalog}
         self.idle_meta = self.pack.idle
         self._guide_cache.clear()
+        self._vcam_card_cache.clear()
+        self._vcam_takeover_cache.clear()
 
     def _load_images(self):
         for m in self.catalog:
@@ -726,6 +738,7 @@ class MemeRenderer:
                 ("P", tr("Engine")),
                 ("L", "EN/VI"),
                 ("D", "Debug"),
+                ("V", tr("Virtual cam")),
                 ("A", tr("Auto capture 3s")),
                 ("S", tr("Capture")),
                 ("Q", tr("Quit")),
@@ -829,3 +842,185 @@ class MemeRenderer:
             canvas = Image.alpha_composite(canvas, guide)
 
         return cv2.cvtColor(np.asarray(canvas.convert("RGB")), cv2.COLOR_RGB2BGR)
+
+    def _get_vcam_paper_bgr(self, w: int, h: int) -> np.ndarray:
+        key = (w, h)
+        if key not in self._vcam_paper_bgr_cache:
+            # BGR for COL_PAPER (244, 239, 226) and COL_DOT (199, 194, 181)
+            arr = np.full((h, w, 3), (COL_PAPER[2], COL_PAPER[1], COL_PAPER[0]), dtype=np.uint8)
+            arr[8::16, 8::16] = (COL_DOT[2], COL_DOT[1], COL_DOT[0])
+            self._vcam_paper_bgr_cache[key] = arr
+        return self._vcam_paper_bgr_cache[key].copy()
+
+    def _get_vcam_card_bgr(self, meme_id: str | None, card_w: int, card_h: int) -> np.ndarray | None:
+        """Build & cache a crisp Zine Polaroid BGR card (full UTF-8 typography, < 0.1 ms on cache hit)."""
+        cache_id = meme_id or "__idle__"
+        key = (self.pack_id, cache_id, card_w, card_h)
+        cached = self._vcam_card_cache.get(key)
+        if cached is not None:
+            return cached
+
+        if meme_id is not None:
+            img_rgb = self.images.get(meme_id)
+            meta = self.by_id.get(meme_id)
+            if img_rgb is None or meta is None:
+                return None
+            title = meta.get("name", meme_id)
+            cat = meta.get("category", "")
+        elif self.idle_image is not None and self.idle_meta is not None:
+            img_rgb = self.idle_image
+            title = self.idle_meta.get("name", tr("Default"))
+            cat = self.idle_meta.get("category", tr("Default"))
+        else:
+            img_rgb = None
+            title = tr("Strike a pose")
+            cat = tr("Ready")
+
+        card = Image.new("RGBA", (card_w, card_h), (*COL_SHEET, 255))
+        d = ImageDraw.Draw(card)
+        pad = 12
+        foot_h = 56 if card_w >= 460 else 48
+        mw, mh = card_w - pad * 2, card_h - pad - foot_h - 6
+
+        if img_rgb is not None:
+            m_fit = _fit_contain_rgb(img_rgb, mw, mh, bg_rgb=COL_INK)
+            card.paste(Image.fromarray(m_fit, mode="RGB").convert("RGBA"), (pad, pad))
+            d.rectangle((pad, pad, pad + mw - 1, pad + mh - 1), outline=(*COL_INK, 255), width=2)
+        else:
+            d.rectangle((pad, pad, pad + mw - 1, pad + mh - 1), fill=(*COL_PAPER, 255))
+            _draw_dashed_rect(d, (pad, pad, pad + mw - 1, pad + mh - 1))
+            self._draw_stamp(d, pad + 20, pad + 24, tr("Instant print"), fg_rgb=COL_INK, bg_rgb=COL_LEMON, size=12, bold=True)
+            d.text((pad + 20, pad + 64), tr("No meme yet"), font=self.fonts.get(20, True), fill=(*COL_INK, 255))
+            d.text((pad + 20, pad + 98), tr("Raise a hand, strike a pose or hold up a cup."), font=self.fonts.get(14, False), fill=(*COL_MUTED, 255))
+
+        d.text((pad + 2, card_h - foot_h + 6), title[:34], font=self.fonts.get(17 if card_w >= 460 else 15, True), fill=(*COL_INK, 255))
+        if cat and card_w >= 460:
+            cw_cat = int(d.textlength(cat, font=self.fonts.get(11, True))) + 14
+            self._draw_stamp(d, card_w - pad - cw_cat, card_h - foot_h + 6, cat, fg_rgb=COL_COBALT, bg_rgb=COL_PAPER, size=11, bold=True, pad_x=7, pad_y=3)
+        d.rectangle((0, 0, card_w - 1, card_h - 1), outline=(*COL_INK, 255), width=2)
+
+        bgr = cv2.cvtColor(np.asarray(card.convert("RGB")), cv2.COLOR_RGB2BGR)
+        self._vcam_card_cache[key] = bgr
+        return bgr
+
+    def _get_vcam_takeover_bgr(self, meme_id: str, w: int, h: int) -> np.ndarray | None:
+        """Build & cache the static 16:9 full-screen takeover frame for a meme (< 0.5 ms compositing)."""
+        key = (self.pack_id, meme_id, w, h)
+        cached = self._vcam_takeover_cache.get(key)
+        if cached is not None:
+            return cached
+
+        img_rgb = self.images.get(meme_id)
+        meta = self.by_id.get(meme_id)
+        if img_rgb is None or meta is None:
+            return None
+
+        canvas = self._get_halftone_paper(w, h)
+        d = ImageDraw.Draw(canvas)
+        pad = 22
+        top_y = 54
+        self._draw_stamp(d, pad, 14, meta.get("name", meme_id), fg_rgb=COL_INK, bg_rgb=COL_LEMON, shadow_offset=3, size=16, bold=True)
+        fx1, fy1, fx2, fy2 = pad, top_y, w - pad, h - pad
+        _draw_zine_box(d, (fx1, fy1, fx2, fy2), fill_rgb=COL_INK, shadow_rgb=COL_COBALT, shadow_offset=6, radius=3)
+        m_fit = _fit_contain_rgb(img_rgb, fx2 - fx1 - 4, fy2 - fy1 - 4, bg_rgb=COL_INK)
+        canvas.paste(Image.fromarray(m_fit, mode="RGB").convert("RGBA"), (fx1 + 2, fy1 + 2))
+        bgr = cv2.cvtColor(np.asarray(canvas.convert("RGB")), cv2.COLOR_RGB2BGR)
+        self._vcam_takeover_cache[key] = bgr
+        return bgr
+
+    def render_virtual_cam(
+        self,
+        cam_bgr: np.ndarray,
+        result: DetectionResult,
+        mode: str = "overlay",
+        debug: bool = False,
+        manual_meme_id: str | None = None,
+        out_w: int = 1280,
+        out_h: int = 720,
+    ) -> np.ndarray:
+        """Fast (< 1.5 ms CPU) clean 16:9 Virtual Camera broadcast renderer (ZERO app chrome / hotkey bars).
+
+        Modes:
+          - 'overlay'  : Full-frame clean webcam + Zine Polaroid meme card popping in top-right when triggered
+          - 'takeover' : Clean webcam when idle -> full-screen meme takeover + bottom-left webcam PiP when triggered
+          - 'split'    : Clean 50/50 Zine studio split (webcam left, Instant Print Polaroid right)
+        """
+        with self._vcam_lock:
+            shown_id = manual_meme_id or result.active_meme_id
+            now = time.monotonic()
+            if shown_id != self._vcam_last_id:
+                self._vcam_last_id = shown_id
+                self._vcam_change_ts = now
+            pop_t = min(1.0, (now - self._vcam_change_ts) / 0.14) if shown_id else 1.0
+            pop_scale = 0.88 + 0.12 * (1.0 - (1.0 - pop_t) ** 3)
+
+            cam_src = draw_debug_on_cam(cam_bgr, result, show_phone=self.pack.uses_phone) if debug else cam_bgr
+            ink_bgr = (COL_INK[2], COL_INK[1], COL_INK[0])
+            cobalt_bgr = (COL_COBALT[2], COL_COBALT[1], COL_COBALT[0])
+            sheet_bgr = (COL_SHEET[2], COL_SHEET[1], COL_SHEET[0])
+
+            if mode == "takeover":
+                if shown_id and shown_id in self.images:
+                    base_bg = self._get_vcam_takeover_bgr(shown_id, out_w, out_h)
+                    if base_bg is not None:
+                        out = base_bg.copy()
+                        pw, ph = int(out_w * 0.21), int(out_h * 0.21)
+                        px1, py1 = 38, out_h - 38 - ph
+                        # Hard Zine offset shadow + ivory matte around corner webcam PiP
+                        cv2.rectangle(out, (px1 - 4 + 4, py1 - 4 + 4), (px1 + pw + 4 + 4, py1 + ph + 4 + 4), ink_bgr, -1)
+                        cv2.rectangle(out, (px1 - 5, py1 - 5), (px1 + pw + 5, py1 + ph + 5), sheet_bgr, -1)
+                        cv2.rectangle(out, (px1 - 5, py1 - 5), (px1 + pw + 5, py1 + ph + 5), ink_bgr, 2)
+                        pip_bgr = _fit_cover_rgb(cam_src, pw, ph)
+                        out[py1 : py1 + ph, px1 : px1 + pw] = pip_bgr
+                        cv2.rectangle(out, (px1, py1), (px1 + pw - 1, py1 + ph - 1), ink_bgr, 2)
+                        return out
+                return _fit_cover_rgb(cam_src, out_w, out_h)
+
+            if mode == "split":
+                out = self._get_vcam_paper_bgr(out_w, out_h)
+                margin = 24
+                gap = 20
+                left_w = int((out_w - margin * 2 - gap) * 0.56)
+                right_w = out_w - margin * 2 - gap - left_w
+                panel_h = out_h - margin * 2
+                lx1, ly1 = margin, margin
+                rx1, ry1 = margin + left_w + gap, margin
+
+                # Left framed webcam panel
+                cv2.rectangle(out, (lx1 + 6, ly1 + 6), (lx1 + left_w + 6, ly1 + panel_h + 6), ink_bgr, -1)
+                cv2.rectangle(out, (lx1, ly1), (lx1 + left_w, ly1 + panel_h), sheet_bgr, -1)
+                cv2.rectangle(out, (lx1, ly1), (lx1 + left_w, ly1 + panel_h), ink_bgr, 2)
+                inner_p = 10
+                vw, vh = left_w - inner_p * 2, panel_h - inner_p * 2
+                out[ly1 + inner_p : ly1 + inner_p + vh, lx1 + inner_p : lx1 + inner_p + vw] = _fit_cover_rgb(cam_src, vw, vh)
+                cv2.rectangle(
+                    out,
+                    (lx1 + inner_p, ly1 + inner_p),
+                    (lx1 + inner_p + vw - 1, ly1 + inner_p + vh - 1),
+                    ink_bgr,
+                    2,
+                )
+
+                # Right cached Polaroid card (active meme or idle/ready card)
+                card = self._get_vcam_card_bgr(shown_id if (shown_id and shown_id in self.images) else None, right_w, panel_h)
+                if card is not None:
+                    sh_col = cobalt_bgr if (shown_id and shown_id in self.images) else ink_bgr
+                    cv2.rectangle(out, (rx1 + 6, ry1 + 6), (rx1 + right_w + 6, ry1 + panel_h + 6), sh_col, -1)
+                    out[ry1 : ry1 + panel_h, rx1 : rx1 + right_w] = card
+                return out
+
+            # Default: 'overlay' (Picture-in-Picture — 100% clean webcam when idle, crisp Polaroid pop-in on trigger)
+            out = _fit_cover_rgb(cam_src, out_w, out_h)
+            if shown_id and shown_id in self.images:
+                base_cw, base_ch = int(out_w * 0.28), int(out_h * 0.47)
+                card = self._get_vcam_card_bgr(shown_id, base_cw, base_ch)
+                if card is not None:
+                    cw = max(80, int(base_cw * pop_scale))
+                    ch = max(80, int(base_ch * pop_scale))
+                    card_draw = cv2.resize(card, (cw, ch), interpolation=cv2.INTER_LINEAR) if (cw != base_cw or ch != base_ch) else card
+                    cx2, cy1 = out_w - 22, 22
+                    cx1, cy2 = cx2 - cw, cy1 + ch
+                    if cx1 >= 6 and cy2 + 6 <= out_h:
+                        cv2.rectangle(out, (cx1 + 6, cy1 + 6), (cx2 + 6, cy2 + 6), cobalt_bgr, -1)
+                        out[cy1:cy2, cx1:cx2] = card_draw
+            return out

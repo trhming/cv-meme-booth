@@ -23,9 +23,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n>Meme Booth — Automatic pose detection</title>
-  <link rel="stylesheet" href="/styles.css?v=18" />
+  <link rel="stylesheet" href="/styles.css?v=19" />
   <script defer src="/i18n.js"></script>
-  <script defer src="/app.js?v=18"></script>
+  <script defer src="/app.js?v=19"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -153,6 +153,47 @@
             <div class="res-pop-actions">
               <button type="button" class="zine-btn zine-btn-lemon zine-btn-sm" id="btnApplyCustomRes" data-i18n>Apply</button>
               <button type="button" class="zine-btn zine-btn-sm" id="btnCloseCustomRes" data-i18n>Close</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Virtual Camera Output Control & Popover (Discord / Zoom / Google Meet / OBS) -->
+        <div class="vcam-control" id="vcamControl">
+          <button type="button" class="zine-btn zine-btn-vcam" id="btnVcam" aria-expanded="false" aria-haspopup="dialog" title="Broadcast Meme Booth as a virtual webcam for Discord, Zoom, Meet or OBS">
+            <span class="vcam-dot" id="vcamDot" aria-hidden="true"></span>
+            <span id="vcamBtnLabel" data-i18n>Virtual cam</span>
+            <span class="caret" aria-hidden="true">▾</span>
+          </button>
+
+          <div class="vcam-popover hidden" id="vcamPopover" role="dialog" aria-label="Virtual camera output">
+            <div class="cam-pop-head">
+              <span class="res-pop-title" data-i18n>Virtual camera</span>
+              <span class="phone-badge" id="vcamStateBadge" data-i18n>Off</span>
+            </div>
+
+            <div class="usb-chips" id="vcamStatusChips"></div>
+            <div class="usb-install-msg hidden" id="vcamInstallMsg"></div>
+            <div class="usb-hints" id="vcamHints"></div>
+
+            <div class="vcam-settings">
+              <label class="vcam-row">
+                <span data-i18n>Output layout</span>
+                <select class="zine-select zine-select-sm" id="vcamModeSel" aria-label="Virtual camera layout">
+                  <option value="auto" data-i18n>Follow booth layout</option>
+                  <option value="overlay" data-i18n>Picture-in-picture</option>
+                  <option value="takeover" data-i18n>Full screen</option>
+                  <option value="split" data-i18n>Split</option>
+                </select>
+              </label>
+              <label class="vcam-check">
+                <input type="checkbox" id="vcamDebugChk" />
+                <span data-i18n>Include skeleton debug overlay</span>
+              </label>
+            </div>
+
+            <div class="res-pop-actions usb-actions">
+              <button type="button" class="zine-btn zine-btn-cobalt zine-btn-sm hidden" id="btnSetupVcam" data-i18n>Load virtual camera</button>
+              <button type="button" class="zine-btn zine-btn-lemon zine-btn-sm" id="btnToggleVcam" data-i18n>Start virtual camera</button>
             </div>
           </div>
         </div>

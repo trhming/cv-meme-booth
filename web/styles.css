@@ -557,6 +557,97 @@ button, input, select {
   align-items: center;
 }
 
+/* ==================== Virtual Camera Output Picker & Popover ==================== */
+.vcam-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.zine-btn-vcam {
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  font-size: 0.76rem;
+}
+
+.zine-btn-vcam.is-broadcasting {
+  background: var(--cobalt);
+  color: #FFFFFF;
+}
+
+.zine-btn-vcam.is-broadcasting:hover {
+  background: #1E40AF;
+}
+
+.vcam-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  flex-shrink: 0;
+}
+
+.zine-btn-vcam.is-broadcasting .vcam-dot {
+  background: var(--rec);
+  border-color: #FFFFFF;
+}
+
+.vcam-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  left: auto;
+  z-index: 65;
+  width: min(372px, 94vw);
+  background: var(--sheet);
+  border: 2px solid var(--ink);
+  box-shadow: 6px 6px 0 var(--ink);
+  border-radius: 3px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vcam-settings {
+  border-top: 2px solid var(--ink);
+  padding-top: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vcam-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.vcam-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.vcam-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--cobalt);
+  cursor: pointer;
+}
+
 .zine-select-pack {
   height: 36px;
   line-height: 32px;

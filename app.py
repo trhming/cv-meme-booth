@@ -44,6 +44,7 @@ from meme_filter.detector import DetectionResult, FrameSignals, MemeDetector, su
 from meme_filter.packs import DEFAULT_PACK_ID, PACK_ORDER, list_packs, normalize_pack_id
 from meme_filter.personal_model import NEUTRAL_CLASS
 from meme_filter.renderer import ENGINE_LABELS, MODE_LABELS, MemeRenderer, draw_debug_on_cam
+from meme_filter.virtual_cam import VCAM_MODES, VirtualCameraManager
 from meme_filter.web_server import WebStreamServer
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -99,6 +100,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--host", default="127.0.0.1", help="Web server host (default: 127.0.0.1)")
     p.add_argument("--port", type=int, default=8765, help="Web server port (default: 8765)")
     p.add_argument("--phone-port", type=int, default=8766, help="Companion Phone Camera HTTPS port (default: 8766)")
+    p.add_argument("--virtual-cam", action="store_true", help="Start Virtual Camera output immediately (Discord/Zoom/Meet/OBS)")
+    p.add_argument("--virtual-cam-device", default="", help="Optional Virtual Camera device path (e.g. /dev/video11)")
+    p.add_argument("--virtual-cam-mode", choices=VCAM_MODES, default="auto", help="Virtual Camera layout mode (default: auto)")
     return p.parse_args(argv)
 
 
@@ -407,6 +411,56 @@ def main() -> int:
     last_phone_ts: float = 0.0
 
     android_usb = AndroidUsbCamManager()
+
+    def _busy_v4l2_indices() -> set[int]:
+        busy: set[int] = set()
+        if state["local_index"] is not None:
+            busy.add(int(state["local_index"]))
+        if android_usb.is_running():
+            u_idx = android_usb.status().get("active_index")
+            if u_idx is not None:
+                busy.add(int(u_idx))
+        return busy
+
+    virtual_cam = VirtualCameraManager(
+        width=1280,
+        height=720,
+        fps=30,
+        mode=args.virtual_cam_mode,
+        show_debug=False,
+        preferred_device=args.virtual_cam_device,
+        busy_indices_provider=_busy_v4l2_indices,
+    )
+
+    def _refresh_local_cameras() -> list[dict]:
+        excl = {virtual_cam.active_index} if virtual_cam.active_index is not None else None
+        cams = list_local_cameras(active_index=state["local_index"], exclude_indices=excl)
+        state["local_cameras"] = cams
+        return cams
+
+    def toggle_virtual_cam(force: str | None = None) -> tuple[bool, str]:
+        if force == "stop" or (force is None and virtual_cam.is_running):
+            virtual_cam.stop()
+            msg = tr("Virtual camera stopped")
+            set_toast(msg)
+            return True, msg
+        if force == "setup":
+            ok_s, msg_s = virtual_cam.setup_linux_loopback(auto_start=True)
+            set_toast(msg_s, 5.0)
+            return ok_s, msg_s
+        st_v = virtual_cam.status()
+        if st_v.get("is_linux") and (st_v.get("needs_install") or st_v.get("needs_modprobe")):
+            ok_s, msg_s = virtual_cam.setup_linux_loopback(auto_start=True)
+            set_toast(msg_s, 5.0)
+            return ok_s, msg_s
+        ok_v, msg_v = virtual_cam.start()
+        set_toast(msg_v, 4.0)
+        return ok_v, msg_v
+
+    if args.virtual_cam:
+        ok_vc, msg_vc = virtual_cam.start()
+        print(f"[VirtualCam] {msg_vc}")
+
     phone_server = PhoneCameraServer(
         port=args.phone_port,
         base_dir=BASE_DIR,
@@ -579,8 +633,25 @@ def main() -> int:
                         state["pending_res"] = parsed
                         set_toast(tr("Changing camera resolution to {}×{}...", parsed[0], parsed[1]))
             elif key == "refresh_cameras":
-                state["local_cameras"] = list_local_cameras(active_index=state["local_index"])
+                _refresh_local_cameras()
                 set_toast(tr("Local cameras found: {}", len(state['local_cameras'])))
+            elif key == "virtual_cam":
+                if value == "start":
+                    toggle_virtual_cam("start")
+                elif value == "stop":
+                    toggle_virtual_cam("stop")
+                elif value == "setup":
+                    toggle_virtual_cam("setup")
+                else:
+                    toggle_virtual_cam()
+            elif key == "virtual_cam_mode" and value in VCAM_MODES:
+                virtual_cam.set_mode(value)
+                lbl_m = tr("Follow booth layout") if value == "auto" else tr(MODE_LABELS[value])
+                set_toast(tr("Virtual camera layout: {}", lbl_m))
+            elif key == "virtual_cam_debug":
+                nxt_d = (not virtual_cam.show_debug) if value == "toggle" else (value in ("1", "true", "on"))
+                virtual_cam.set_show_debug(nxt_d)
+                set_toast(tr("Virtual camera debug overlay: {}", on_off(virtual_cam.show_debug)))
             elif key == "phone_server":
                 if value == "start":
                     try:
@@ -667,6 +738,7 @@ def main() -> int:
                 "cam_h": state["cur_res"][1],
                 "toast": state["toast"],
                 "cameras": get_cameras_info(),
+                "virtual_cam": virtual_cam.status(),
             }
 
         web_server = WebStreamServer(
@@ -677,6 +749,7 @@ def main() -> int:
             catalog=renderer.catalog,
             cameras_provider=get_cameras_info,
             packs_provider=lambda: list_packs(BASE_DIR),
+            virtual_cam_provider=virtual_cam.status,
         )
         web_server.start()
         url = f"http://{args.host}:{args.port}"
@@ -697,7 +770,7 @@ def main() -> int:
             "  [L] Switch language  |  [K] Switch meme packs  |  [G] Show pose guide\n"
             "  [M] Change layout (split / PiP / full screen)  |  [F] Toggle facial expressions\n"
             "  [R] Change resolution  |  [B] Calibrate for 2s  |  [C] Switch cameras\n"
-            "  [A] Toggle auto capture (hold a pose for 3s)  |  [S] Capture  |  [Q] Quit\n"
+            "  [A] Toggle auto capture (hold a pose for 3s)  |  [V] Virtual cam  |  [S] Capture  |  [Q] Quit\n"
             "  [T] Teach a pose ([ / ], SPACE, X)  |  [P] Engine  |  [D] Debug\n"
         )
 
@@ -850,6 +923,10 @@ def main() -> int:
                                 "calibrated": detector.personal.baseline.calibrated,
                                 "trained_counts": {k: len(v) for k, v in detector.personal.samples.items()},
                                 "job": None,
+                                "vcam_running": virtual_cam.is_running,
+                                "vcam_fps": round(virtual_cam.output_fps(), 1) if virtual_cam.is_running else 0.0,
+                                "vcam_mode": virtual_cam.mode,
+                                "vcam_debug": virtual_cam.show_debug,
                                 "toast": state["toast"] if time.monotonic() < state["toast_until"] else "",
                             }
                         )
@@ -973,6 +1050,25 @@ def main() -> int:
                 )
                 save_snapshot(snapshot)
 
+            # Stream clean HD broadcast frame to Virtual Camera asynchronously (zero capture-thread stalls!)
+            if virtual_cam.is_running:
+                v_mode = MODES[state["mode_idx"]] if virtual_cam.mode == "auto" else virtual_cam.mode
+                v_dbg = virtual_cam.show_debug
+                v_frame = frame.copy()
+                v_res = result
+                v_manual = manual_id
+                virtual_cam.submit_render(
+                    lambda f=v_frame, r=v_res, m=v_mode, d=v_dbg, mn=v_manual: renderer.render_virtual_cam(
+                        cam_bgr=f,
+                        result=r,
+                        mode=m,
+                        debug=d,
+                        manual_meme_id=mn,
+                        out_w=virtual_cam.width,
+                        out_h=virtual_cam.height,
+                    )
+                )
+
             toast = state["toast"] if now < state["toast_until"] else ""
             if web_server is not None:
                 # Stream clean HD webcam (with optional zine debug landmarks) at full native 30 FPS!
@@ -1030,6 +1126,10 @@ def main() -> int:
                         "calibrated": detector.personal.baseline.calibrated,
                         "trained_counts": trained_counts,
                         "job": banner_overlay,
+                        "vcam_running": virtual_cam.is_running,
+                        "vcam_fps": round(virtual_cam.output_fps(), 1) if virtual_cam.is_running else 0.0,
+                        "vcam_mode": virtual_cam.mode,
+                        "vcam_debug": virtual_cam.show_debug,
                         "toast": toast,
                     }
                 )
@@ -1126,8 +1226,7 @@ def main() -> int:
                     state["pending_res"] = RES_PRESETS[idx]
                     set_toast(tr("Changing resolution to {}×{}...", RES_PRESETS[idx][0], RES_PRESETS[idx][1]))
                 elif key in (ord("c"), ord("C")):
-                    cams = list_local_cameras(active_index=state["local_index"])
-                    state["local_cameras"] = cams
+                    cams = _refresh_local_cameras()
                     if len(cams) >= 2:
                         ids = [c["id"] for c in cams]
                         nxt = ids[(ids.index(state["source_id"]) + 1) % len(ids)] if state["source_id"] in ids else ids[0]
@@ -1135,6 +1234,8 @@ def main() -> int:
                         set_toast(tr("Switching to {}...", nxt.replace('local:', 'Camera ')))
                     else:
                         set_toast(tr("Only one local camera found. Use Web Booth to connect a phone."))
+                elif key in (ord("v"), ord("V")):
+                    toggle_virtual_cam()
                 elif key in (ord("d"), ord("D")):
                     state["debug"] = not state["debug"]
                     set_toast(tr("Debug: {}", on_off(state["debug"])))
@@ -1168,6 +1269,7 @@ def main() -> int:
         pass
     finally:
         cv_worker.stop()
+        virtual_cam.stop()
         if web_server is not None:
             web_server.stop()
         phone_server.stop()
