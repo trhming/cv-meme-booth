@@ -218,6 +218,9 @@
 
       let stream = null;
       let running = false;
+      let runToken = 0;
+      let wakeLock = null;
+      const activeControllers = new Set();
       let facingMode = "user";
       let sentCount = 0;
       let fpsWindowStart = performance.now();
@@ -249,11 +252,14 @@
       }
 
       async function sendPhoneControl(key, value) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 3000);
         try {
           const res = await fetch("/phone/control", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ key, value }),
+            signal: ctrl.signal,
           });
           if (!res.ok) return;
           const data = await res.json();
@@ -261,7 +267,10 @@
             boothState = { ...boothState, ...data };
             renderOrientation();
           }
-        } catch (_) {}
+        } catch (_) {
+        } finally {
+          clearTimeout(timer);
+        }
       }
 
       function renderLabels() {
@@ -285,8 +294,28 @@
         errBox.classList.add("show");
       }
 
+      async function acquireWakeLock() {
+        if (!("wakeLock" in navigator) || wakeLock) return;
+        try {
+          wakeLock = await navigator.wakeLock.request("screen");
+          wakeLock.addEventListener("release", () => { wakeLock = null; });
+        } catch (_) {}
+      }
+
+      function releaseWakeLock() {
+        if (!wakeLock) return;
+        try { wakeLock.release(); } catch (_) {}
+        wakeLock = null;
+      }
+
       function stopStream() {
         running = false;
+        runToken += 1;
+        for (const ctrl of activeControllers) {
+          try { ctrl.abort(); } catch (_) {}
+        }
+        activeControllers.clear();
+        releaseWakeLock();
         if (stream) {
           stream.getTracks().forEach((t) => t.stop());
           stream = null;
@@ -296,7 +325,11 @@
         btnToggle.className = "btn btn-start";
         fpsTag.textContent = "0 fps";
         retrying = false;
-        boothState = {};
+        boothState = {
+          rotation: boothState.rotation || 0,
+          mirror: boothState.mirror,
+          flip_v: Boolean(boothState.flip_v),
+        };
         renderLabels();
         memeBanner.classList.remove("show");
       }
@@ -308,9 +341,10 @@
           return;
         }
         stopStream();
+        const myRun = ++runToken;
         const [w, h] = resSel.value.split("x").map(Number);
         try {
-          stream = await navigator.mediaDevices.getUserMedia({
+          const nextStream = await navigator.mediaDevices.getUserMedia({
             video: {
               facingMode,
               width: { ideal: w },
@@ -319,6 +353,17 @@
             },
             audio: false,
           });
+          if (myRun !== runToken) {
+            nextStream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          stream = nextStream;
+          const [vTrack] = stream.getVideoTracks();
+          if (vTrack) {
+            vTrack.addEventListener("ended", () => {
+              if (running && myRun === runToken) stopStream();
+            });
+          }
           video.srcObject = stream;
           video.classList.toggle("mirror", facingMode === "user");
           await video.play();
@@ -328,17 +373,19 @@
           led.classList.add("live");
           btnToggle.className = "btn btn-stop";
           streamSize = [video.videoWidth || w, video.videoHeight || h];
+          acquireWakeLock();
           renderLabels();
-          pumpLoop();
+          pumpLoop(myRun);
         } catch (e) {
           showErr("Could not open phone camera: {}", e?.message || e);
         }
       }
 
-      async function pumpLoop() {
+      async function pumpLoop(myRun) {
         const streamId = String(Date.now());
         const targetIntervalMs = 33; // ~30 FPS pacing
         const maxInFlight = 2; // overlap canvas.toBlob() with Wi-Fi upload for 30 FPS
+        const uploadTimeoutMs = 2500; // abort stalled Wi-Fi uploads instead of exhausting browser sockets
         let frameSeq = 0;
         let inFlight = 0;
         let slotWaiter = null;
@@ -353,6 +400,9 @@
 
         const uploadBlob = (blob, seq, facing) => {
           inFlight++;
+          const ctrl = new AbortController();
+          activeControllers.add(ctrl);
+          const timer = setTimeout(() => ctrl.abort(), uploadTimeoutMs);
           fetch("/phone/frame", {
             method: "POST",
             headers: {
@@ -362,10 +412,11 @@
               "X-Stream-Id": streamId,
             },
             body: blob,
+            signal: ctrl.signal,
           })
             .then((res) => (res.ok ? res.json() : null))
             .then((data) => {
-              if (!data || !running) return;
+              if (!data || !running || myRun !== runToken) return;
               if (retrying) {
                 retrying = false;
                 renderLabels();
@@ -381,25 +432,27 @@
               }
             })
             .catch(() => {
-              if (running) {
+              if (running && myRun === runToken) {
                 retrying = true;
                 renderLabels();
               }
             })
             .finally(() => {
+              clearTimeout(timer);
+              activeControllers.delete(ctrl);
               inFlight = Math.max(0, inFlight - 1);
               notifySlot();
             });
         };
 
-        while (running) {
-          if (inFlight >= maxInFlight) {
+        while (running && myRun === runToken) {
+          while (running && myRun === runToken && inFlight >= maxInFlight) {
             await new Promise((resolve) => {
               slotWaiter = resolve;
-              setTimeout(notifySlot, 120);
+              setTimeout(notifySlot, 250);
             });
-            if (!running) break;
           }
+          if (!running || myRun !== runToken) break;
           const t0 = performance.now();
           const vw = video.videoWidth;
           const vh = video.videoHeight;
@@ -414,7 +467,7 @@
             }
             ctx.drawImage(video, 0, 0, cw, ch);
             const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.72));
-            if (blob && running) {
+            if (blob && running && myRun === runToken) {
               frameSeq += 1;
               uploadBlob(blob, frameSeq, facingMode);
             }
@@ -426,6 +479,13 @@
           }
         }
       }
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && running) {
+          acquireWakeLock();
+          if (video.paused && video.srcObject) video.play().catch(() => {});
+        }
+      });
 
       btnToggle.addEventListener("click", () => (running ? stopStream() : startStream()));
       btnFlip.addEventListener("click", () => {

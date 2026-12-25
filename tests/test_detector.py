@@ -698,9 +698,11 @@ def run_unit_tests():
                 assert r.status == 200 and resp_pc["ok"] is True and resp_pc["rotation"] == 90
             assert phone_ctrl_log == [("rotate", "cw")]
             if pinfo["https"]:
-                # Plain HTTP hit on HTTPS port should return 302 redirect to https://.../phone
+                # Plain HTTP hit on HTTPS port should return 302 redirect cleanly (no TCP RST / SO_ERROR)
                 with socket.create_connection(("127.0.0.1", psrv.port), timeout=2) as plain:
-                    plain.sendall(b"GET /phone HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                    plain.sendall(b"GET /phone HTTP/1.1\r\nHost: 127.0.0.1\r\n" + b"X-Pad: " + b"a" * 300 + b"\r\n\r\n")
+                    time.sleep(0.05)
+                    assert plain.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR) == 0, "Plain HTTP redirect triggered TCP RST!"
                     raw_resp = plain.recv(1024)
                     assert b"302 Found" in raw_resp and b"https://" in raw_resp, f"Expected 302 HTTPS redirect, got {raw_resp!r}"
 

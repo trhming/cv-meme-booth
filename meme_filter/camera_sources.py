@@ -352,6 +352,18 @@ class _TLSThreadingHTTPServer(ThreadingHTTPServer):
                     return
                 # Plain HTTP hit on HTTPS port (TLS ClientHello always starts with 0x16)
                 if first != b"\x16":
+                    # Drain the incoming HTTP request before closing so Linux sends a clean
+                    # TCP FIN instead of RST (which causes ERR_CONNECTION_RESET on mobile browsers).
+                    try:
+                        request.settimeout(0.2)
+                        drained = b""
+                        while len(drained) < 16_384 and b"\r\n\r\n" not in drained:
+                            chunk = request.recv(4096)
+                            if not chunk:
+                                break
+                            drained += chunk
+                    except OSError:
+                        pass
                     loc = self.redirect_url or "/phone"
                     body = (
                         tr("<html><body>Redirecting to <a href='{}'>{}</a>...</body></html>", loc, loc)
@@ -573,6 +585,11 @@ class PhoneCameraServer:
         if certs is not None:
             ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ssl_ctx.load_cert_chain(certfile=str(certs[0]), keyfile=str(certs[1]))
+            ssl_ctx.options |= ssl.OP_NO_TICKET
+            try:
+                ssl_ctx.set_alpn_protocols(["http/1.1"])
+            except NotImplementedError:
+                pass
             self.use_https = True
         else:
             self.use_https = False
