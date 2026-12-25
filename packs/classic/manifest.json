@@ -102,9 +102,9 @@
       "cv_signals": [
         "peace_sign"
       ],
-      "file": "packs/classic/assets/peace_out.jpg",
-      "width": 225,
-      "height": 224
+      "file": "packs/classic/assets/peace_out.gif",
+      "width": 318,
+      "height": 178
     },
     {
       "id": "success_kid",
@@ -186,9 +186,9 @@
       "cv_signals": [
         "two_open_palms_alternating"
       ],
-      "file": "packs/classic/assets/six_seven_kid.png",
-      "width": 153,
-      "height": 168
+      "file": "packs/classic/assets/six_seven_kid.gif",
+      "width": 320,
+      "height": 343
     },
     {
       "id": "disappointed_fan",

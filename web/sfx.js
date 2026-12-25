@@ -46,7 +46,7 @@
     leo_pointing: "pop",
     trade_offer: "pop",
     one_does_not_simply: "pop",
-    six_seven_kid: "pop",
+    six_seven_kid: "six_seven",
     monkey_shy_polite: "pop",
     monkey_holding_phone: "pop",
     monkey_winking: "pop",
@@ -59,6 +59,7 @@
       this.cooldownMs = 620;
       this._ctx = null;
       this._lastPlayAt = 0;
+      this._activeAudio = null;
       this._customCache = new Map(); // key: `${packId}/${memeId}` -> url | false
     }
 
@@ -91,20 +92,29 @@
       this.volume = Math.max(0, Math.min(1, Number(v) || 0));
     }
 
+    async _playUrl(url) {
+      try {
+        if (this._activeAudio) {
+          this._activeAudio.pause();
+          this._activeAudio.currentTime = 0;
+        }
+        const audio = new Audio(url);
+        audio.volume = this.volume;
+        this._activeAudio = audio;
+        await audio.play();
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
     async _tryCustomClip(packId, memeId) {
       if (!packId || !memeId) return false;
       const cacheKey = `${packId}/${memeId}`;
       const cached = this._customCache.get(cacheKey);
       if (cached === false) return false;
       if (typeof cached === "string") {
-        try {
-          const audio = new Audio(cached);
-          audio.volume = this.volume;
-          await audio.play();
-          return true;
-        } catch (_) {
-          return false;
-        }
+        return this._playUrl(cached);
       }
       for (const ext of ["mp3", "wav", "ogg"]) {
         const url = `/packs/${encodeURIComponent(packId)}/sfx/${encodeURIComponent(memeId)}.${ext}`;
@@ -112,10 +122,7 @@
           const resp = await fetch(url, { method: "HEAD" });
           if (resp.ok) {
             this._customCache.set(cacheKey, url);
-            const audio = new Audio(url);
-            audio.volume = this.volume;
-            await audio.play();
-            return true;
+            return this._playUrl(url);
           }
         } catch (_) {}
       }
@@ -264,6 +271,27 @@
         gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.09);
         src.connect(hp).connect(gain).connect(ctx.destination);
         src.start(t0);
+        return;
+      }
+
+      if (kind === "six_seven") {
+        // Two bouncy alternating notes ("six-seven!") with punchy sub-bass drop
+        const notes = [
+          { freq: 392.0, end: 440.0, t: 0.0, dur: 0.16 },
+          { freq: 523.25, end: 349.23, t: 0.17, dur: 0.28 },
+        ];
+        notes.forEach((n) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(n.freq, t0 + n.t);
+          osc.frequency.exponentialRampToValueAtTime(n.end, t0 + n.t + n.dur);
+          gain.gain.setValueAtTime(vol * 1.1, t0 + n.t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t0 + n.t + n.dur + 0.03);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(t0 + n.t);
+          osc.stop(t0 + n.t + n.dur + 0.05);
+        });
         return;
       }
 

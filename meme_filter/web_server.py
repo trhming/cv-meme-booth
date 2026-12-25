@@ -90,15 +90,16 @@ class WebStreamServer:
             def log_message(self, format, *args):
                 return
 
-            def _send_bytes(self, data: bytes, content_type: str, cache: str = "no-cache"):
+            def _send_bytes(self, data: bytes, content_type: str, cache: str = "no-cache", head_only: bool = False):
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(data)))
                 self.send_header("Cache-Control", cache)
                 self.end_headers()
-                self.wfile.write(data)
+                if not head_only:
+                    self.wfile.write(data)
 
-            def _serve_file_under(self, root_dir: Path, rel_path: str) -> bool:
+            def _serve_file_under(self, root_dir: Path, rel_path: str, head_only: bool = False) -> bool:
                 try:
                     target = (root_dir / rel_path).resolve()
                     target.relative_to(root_dir)
@@ -106,9 +107,23 @@ class WebStreamServer:
                     return False
                 if target.is_file():
                     mime, _ = mimetypes.guess_type(str(target))
-                    self._send_bytes(target.read_bytes(), mime or "image/jpeg", cache="public, max-age=3600")
+                    self._send_bytes(
+                        target.read_bytes(),
+                        mime or "image/jpeg",
+                        cache="public, max-age=3600",
+                        head_only=head_only,
+                    )
                     return True
                 return False
+
+            def do_HEAD(self):
+                parsed = urlparse(self.path)
+                path = parsed.path
+                if path.startswith("/packs/"):
+                    rel = path[len("/packs/") :]
+                    if ("/assets/" in rel or "/sfx/" in rel) and self._serve_file_under(parent.packs_dir, rel, head_only=True):
+                        return
+                self.send_error(HTTPStatus.NOT_FOUND)
 
             def do_GET(self):
                 parsed = urlparse(self.path)

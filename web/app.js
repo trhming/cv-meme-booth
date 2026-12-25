@@ -24,6 +24,10 @@
     return /\.(mp4|webm|mov|m4v)(\?|$)/i.test(filePath || "");
   }
 
+  function isGifFile(filePath) {
+    return /\.gif(\?|$)/i.test(filePath || "");
+  }
+
   const PRESET_LABELS = {
     "640x360": "640×360 (360p)",
     "640x480": "640×480 (480p)",
@@ -1074,7 +1078,7 @@
           memeVideo.pause();
         }
         memeImg.classList.remove("hidden");
-        memeImg.classList.add("is-animated-fx");
+        memeImg.classList.toggle("is-animated-fx", !isGifFile(info.file));
         if (shownId !== lastShownMemeId) {
           memeImg.style.animation = "none";
           memeImg.src = fileUrl;
@@ -1083,7 +1087,7 @@
         }
       }
 
-      if (shownId !== lastShownMemeId && !isPreview && window.MemeSfx) {
+      if (shownId !== lastShownMemeId && window.MemeSfx) {
         window.MemeSfx.playMeme(activePackId, shownId);
       }
 

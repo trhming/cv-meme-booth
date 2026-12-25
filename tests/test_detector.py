@@ -963,8 +963,13 @@ def test_animated_media():
         assert med_mp4 is not None and med_mp4.is_animated and len(med_mp4.frames) >= 3
         assert not np.array_equal(med_mp4.frame_at(0.02), med_mp4.frame_at(0.22))
 
-        # 3. Verify MemeRenderer plays animated media across both Desktop render() and Virtual Cam render_virtual_cam()
+        # 3. Verify real bundled Classic animated GIFs (peace_out.gif & six_seven_kid.gif) + custom SFX
         renderer = MemeRenderer(base_dir=BASE_DIR, pack_id="classic")
+        assert renderer.is_animated("peace_out") is True, "Expected peace_out.gif to be animated!"
+        assert renderer.is_animated("six_seven_kid") is True, "Expected six_seven_kid.gif to be animated!"
+        assert (BASE_DIR / "packs" / "classic" / "sfx" / "six_seven_kid.mp3").is_file()
+
+        # 4. Verify MemeRenderer plays animated media across both Desktop render() and Virtual Cam render_virtual_cam()
         renderer.media["thumbs_up_cat"] = med_gif
         renderer.images["thumbs_up_cat"] = med_gif.first_frame
         assert renderer.is_animated("thumbs_up_cat") is True
@@ -1089,13 +1094,20 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                 ("/api/catalog?pack=thinking_monkey", b"monkey_holding_phone"),
                 ("/api/state", b"the_rock_eyebrow"),
                 ("/packs/classic/assets/the_rock_eyebrow.png", b"\x89PNG"),
+                ("/packs/classic/assets/peace_out.gif", b"GIF89a"),
+                ("/packs/classic/assets/six_seven_kid.gif", b"GIF89a"),
+                ("/packs/classic/sfx/six_seven_kid.mp3", b""),
                 ("/packs/thinking_monkey/assets/monkey_staring.jpg", b"\xff\xd8"),
                 ("/memes/the_rock_eyebrow.png", b"\x89PNG"),
                 ("/snapshots/strip_test.png", b"\x89PNG"),
             ]:
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}{route}", timeout=5) as r:
                     body = r.read()
-                    assert r.status == 200 and must_contain in body, f"Route {route} failed"
+                    assert r.status == 200 and len(body) > 16 and (not must_contain or must_contain in body), f"Route {route} failed"
+            # Verify HEAD probe for custom pack SFX (used by web/sfx.js)
+            head_req = urllib.request.Request(f"http://127.0.0.1:{port}/packs/classic/sfx/six_seven_kid.mp3", method="HEAD")
+            with urllib.request.urlopen(head_req, timeout=5) as hr:
+                assert hr.status == 200 and hr.headers.get("Content-Type", "").startswith("audio/")
             srv.update_cam_frame(np.zeros((240, 320, 3), dtype=np.uint8))
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/cam.mjpg", timeout=5) as r:
                 chunk = r.read(64)
