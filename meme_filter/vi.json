@@ -1,4 +1,11 @@
 {
+  "Check for updates": "Kiểm tra cập nhật",
+  "View release on GitHub": "Xem bản phát hành trên GitHub",
+  "Checking GitHub…": "Đang kiểm tra trên GitHub…",
+  "Meme Booth v{} is available.": "Đã có Meme Booth v{}.",
+  "No newer release available.": "Chưa có bản mới hơn.",
+  "No public release yet.": "Chưa có bản phát hành công khai.",
+  "Could not check for updates. Try again later.": "Không thể kiểm tra cập nhật. Vui lòng thử lại sau.",
   "Auto capture": "Tự chụp",
   "Auto capture {}s": "Tự chụp {}s",
   "Auto capture delay: {}s": "Thời gian tự chụp: {} giây",

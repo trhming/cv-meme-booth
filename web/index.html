@@ -23,10 +23,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n>Meme Booth — Automatic pose detection</title>
-  <link rel="stylesheet" href="/styles.css?v=32" />
+  <link rel="stylesheet" href="/styles.css?v=33" />
   <script defer src="/i18n.js"></script>
   <script defer src="/sfx.js?v=25"></script>
-  <script defer src="/app.js?v=37"></script>
+  <script defer src="/app.js?v=38"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -304,6 +304,13 @@
 
               <div class="menu-foot">
                 <button type="button" class="zine-btn zine-btn-full" id="btnCalib" data-i18n>Calibrate 2s</button>
+              </div>
+              <div class="update-check">
+                <button type="button" id="btnUpdateCheck" data-i18n>Check for updates</button>
+                <span id="currentVersion"></span>
+                <span id="updateStatus" role="status"></span>
+                <a id="releaseLink" class="hidden" href="https://github.com/trhming/cv-meme-booth/releases/latest"
+                   target="_blank" rel="noopener noreferrer" data-i18n>View release on GitHub</a>
               </div>
             </div>
           </div>

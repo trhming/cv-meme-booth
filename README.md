@@ -31,6 +31,12 @@ Want to use memes on video calls? [Set up a virtual camera for Discord, Zoom or 
 
 ![Web Studio in split view with automatic detection](docs/screenshots/web-booth.png)
 
+## Check for updates
+
+In Web Booth or the app window, select **Options → Check for updates**. The booth contacts GitHub only when you click the button to check for a newer stable release. It shows your installed version and links to the release page if an update is available. Drafts, prereleases and individual commits on `main` are excluded.
+
+To update a ZIP installation, close Meme Booth, download **Source code (zip)** from the release page and extract it into a new folder. Copy `profiles/` and `snapshots/` from the old folder to keep your calibration, training samples and photos. If you use the phone camera, you can also copy `certs/` on the same computer. Launch the new copy as usual and keep the old folder until you have verified the new one works.
+
 ## Screenshots
 
 Select an image to see it at full size. Camera names and FPS readings are examples. In **Guide**, choose **Preview** to see a meme or **Teach 2s** to record your pose. On the desktop, press **G** to open the guide and **K** to switch packs.

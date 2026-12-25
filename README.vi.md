@@ -31,6 +31,12 @@ Muốn dùng meme khi gọi video? [Xem cách bật cam ảo cho Discord, Zoom v
 
 ![Web Booth nhận diện tư thế Absolute Cinema trong chế độ Chia đôi](docs/screenshots/web-booth.png)
 
+## Kiểm tra cập nhật
+
+Trong Web Booth hoặc cửa sổ App, chọn **Tùy chọn → Kiểm tra cập nhật**. Chỉ khi bạn bấm nút này, ứng dụng mới liên hệ GitHub để kiểm tra phiên bản. Bạn sẽ thấy phiên bản đang dùng và liên kết đến trang tải nếu có bản ổn định mới hơn. Ứng dụng bỏ qua bản nháp, bản thử nghiệm và các commit riêng lẻ trên `main`.
+
+Nếu cài bằng ZIP, hãy tắt Meme Booth, tải **Source code (zip)** từ trang phát hành và giải nén vào thư mục mới. Chép `profiles/` và `snapshots/` từ thư mục cũ sang để giữ dữ liệu hiệu chuẩn, mẫu đã dạy và ảnh đã chụp. Nếu dùng camera điện thoại trên cùng máy tính, bạn có thể chép thêm `certs/`. Mở bản mới như bình thường và giữ thư mục cũ cho đến khi kiểm tra xong.
+
 ## Ảnh demo
 
 Chọn ảnh để xem kích thước đầy đủ. Tên camera và chỉ số FPS trong ảnh chỉ để minh họa. Trong bảng **Hướng dẫn**, chọn **Xem thử** để xem meme hoặc **Dạy 2 giây** để ghi lại tư thế của bạn. Trên Desktop, nhấn **G** để mở bảng hướng dẫn và **K** để đổi bộ meme.

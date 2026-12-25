@@ -2173,6 +2173,43 @@ def test_multi_person():
     print("[PASS] 2-person multi-face/hand association, dual simultaneous classification & dual Polaroid Virtual Cam verified!")
 
 
+def test_update_check(port):
+    from unittest.mock import patch
+    import requests
+    import tomllib
+    from meme_filter.updates import LATEST_RELEASE, project_version
+
+    assert project_version() == tomllib.loads((BASE_DIR / "pyproject.toml").read_text())["project"]["version"]
+    url = f"http://127.0.0.1:{port}/api/update-check"
+
+    def check_status(expected):
+        with urllib.request.urlopen(url, timeout=5) as response:
+            assert response.headers["Cache-Control"] == "no-store"
+            data = json.load(response)
+            assert data["current"] == "1.9.0" and data["status"] == expected, data
+            return data
+
+    with patch("meme_filter.updates.project_version", return_value="1.9.0"), patch("meme_filter.updates.requests.get") as get:
+        release = get.return_value
+        release.status_code = 404
+        check_status("unpublished")
+        get.assert_called_once_with(LATEST_RELEASE, timeout=(3, 5))
+        release.status_code = 200
+        for tag, status in [("v1.10.0", "available"), ("v1.9.0", "current"), ("1.8.9", "current"), ("bad", "error")]:
+            release.json.return_value = {"tag_name": tag}
+            data = check_status(status)
+            if status != "error":
+                assert data["latest"] == tag.removeprefix("v")
+        for flag in ("draft", "prerelease"):
+            release.json.return_value = {"tag_name": "v2.0.0", flag: True}
+            check_status("error")
+        release.raise_for_status.side_effect = requests.HTTPError()
+        check_status("error")
+        get.side_effect = requests.Timeout()
+        check_status("error")
+    print("[PASS] Stable release comparison, unpublished builds and offline checks verified!")
+
+
 def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
     # 1. Test Multi-Pack Web Studio HTTP server routes + Pack API + Virtual Cam API + SFX + 4-cut Strip + Snapshots + MJPEG
     renderer = MemeRenderer(base_dir=BASE_DIR, pack_id="classic")
@@ -2195,7 +2232,9 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
         port = srv._server.server_address[1]
         srv.update_state({"pack_id": "classic", "active_meme_id": "the_rock_eyebrow", "fps": 25.0, "face_expressions": True, "calibrated": False})
         try:
+            test_update_check(port)
             for route, must_contain in [
+                ("/", b"btnUpdateCheck"),
                 ("/", b"calibPrompt"),
                 ("/", b"packSelect"),
                 ("/", b"langSelect"),

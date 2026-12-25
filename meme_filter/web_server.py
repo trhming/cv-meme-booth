@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 
 from meme_filter.i18n import browser_script
+from meme_filter.updates import check_for_updates
 from meme_filter.pack_engine import list_packs, load_pack
 
 
@@ -175,6 +176,10 @@ class WebStreamServer:
                     return
                 if path == "/app.js":
                     self._send_bytes((parent.web_dir / "app.js").read_bytes(), "application/javascript; charset=utf-8")
+                    return
+                if path == "/api/update-check":
+                    data = json.dumps(check_for_updates()).encode("utf-8")
+                    self._send_bytes(data, "application/json; charset=utf-8", cache="no-store")
                     return
                 if path == "/api/packs":
                     packs = parent._packs_provider() if parent._packs_provider else list_packs(parent.base_dir)

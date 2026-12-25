@@ -347,6 +347,7 @@
         const newCat = await r.json();
         if (languageChanged) {
           i18n.apply(language);
+          renderUpdateStatus();
           renderPackSelect();
           lastCamRes = "";
           resSelect.querySelector('option[data-dynamic="1"]')?.remove();
@@ -907,6 +908,43 @@
       syncFpsLimit(response?.cv_fps_limit);
     });
   }
+
+  const updateButton = document.getElementById("btnUpdateCheck");
+  const updateStatus = document.getElementById("updateStatus");
+  const releaseLink = document.getElementById("releaseLink");
+  let updateResult = null;
+
+  function renderUpdateStatus() {
+    if (!updateResult) return;
+    const { status, current, latest } = updateResult;
+    document.getElementById("currentVersion").textContent = current ? `v${current}` : "";
+    releaseLink.classList.toggle("hidden", status !== "available");
+    const messages = {
+      checking: t("Checking GitHub…"),
+      available: t("Meme Booth v{} is available.", latest),
+      current: t("No newer release available."),
+      unpublished: t("No public release yet."),
+    };
+    updateStatus.textContent = messages[status] || t("Could not check for updates. Try again later.");
+  }
+
+  updateButton.addEventListener("click", async () => {
+    updateButton.disabled = true;
+    updateResult = { status: "checking" };
+    renderUpdateStatus();
+    try {
+      const response = await fetch("/api/update-check", { cache: "no-store" });
+      updateResult = response.ok ? await response.json() : { status: "error" };
+    } catch {
+      updateResult = { status: "error" };
+    } finally {
+      updateButton.disabled = false;
+      renderUpdateStatus();
+      if (!optionsPopover.classList.contains("hidden")) {
+        updateStatus.scrollIntoView({ block: "nearest" });
+      }
+    }
+  });
 
   function positionOptionsPopover() {
     if (optionsPopover.classList.contains("hidden")) return;
