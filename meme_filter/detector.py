@@ -277,38 +277,68 @@ def extract_hand_features(
     ml_gesture: str = "None",
     ml_gesture_score: float = 0.0,
     ml_gesture_scores: dict[str, float] | None = None,
+    aspect_ratio: float = 1.0,
 ) -> HandFeatures:
     """Combine 3D geometric landmark analysis with HaGRIDv2 34-class ONNX softmax output."""
     pts = [(p[0], p[1]) for p in raw_landmarks]
     wrist = pts[0]
-    wrist3 = raw_landmarks[0]
     palm_center = (
         (pts[0][0] + pts[5][0] + pts[9][0] + pts[13][0] + pts[17][0]) / 5.0,
         (pts[0][1] + pts[5][1] + pts[9][1] + pts[13][1] + pts[17][1]) / 5.0,
     )
-    palm_center3 = (
-        palm_center[0],
-        palm_center[1],
-        (raw_landmarks[0][2] + raw_landmarks[5][2] + raw_landmarks[9][2] + raw_landmarks[13][2] + raw_landmarks[17][2]) / 5.0,
-    )
     palm_size = max(_dist2d(wrist, pts[9]), _dist2d(pts[5], pts[17]), 0.025)
-    palm_size3 = max(_dist3d(wrist3, raw_landmarks[9]), _dist3d(raw_landmarks[5], raw_landmarks[17]), palm_size)
+
+    # MediaPipe outputs x and z normalized by image width W, y by height H.
+    # Scale (x, z) by aspect_ratio for isotropic 2D/3D internal geometry checks
+    # while keeping returned HandFeatures anchor points in raw normalized [0..1] coords.
+    ar = max(0.5, float(aspect_ratio or 1.0))
+    iso3 = [(p[0] * ar, p[1], p[2] * ar) for p in raw_landmarks]
+    iso2 = [(p[0], p[1]) for p in iso3]
+    iso_wrist = iso2[0]
+    iso_wrist3 = iso3[0]
+    iso_palm_center = (
+        (iso2[0][0] + iso2[5][0] + iso2[9][0] + iso2[13][0] + iso2[17][0]) / 5.0,
+        (iso2[0][1] + iso2[5][1] + iso2[9][1] + iso2[13][1] + iso2[17][1]) / 5.0,
+    )
+    iso_palm_center3 = (
+        iso_palm_center[0],
+        iso_palm_center[1],
+        (iso3[0][2] + iso3[5][2] + iso3[9][2] + iso3[13][2] + iso3[17][2]) / 5.0,
+    )
+    iso_palm = max(_dist2d(iso_wrist, iso2[9]), _dist2d(iso2[5], iso2[17]), 0.025 * ar)
+    iso_palm3 = max(_dist3d(iso_wrist3, iso3[9]), _dist3d(iso3[5], iso3[17]), iso_palm)
+
     g_scores = dict(ml_gesture_scores or {})
     if ml_gesture and ml_gesture != "None":
         g_scores.setdefault(ml_gesture, ml_gesture_score)
 
     def finger_extended(mcp: int, pip: int, dip: int, tip: int) -> bool:
-        d_tip2 = _dist2d(wrist, pts[tip])
-        d_pip2 = _dist2d(wrist, pts[pip])
-        ang_pip2 = _angle_at_joint(raw_landmarks[mcp], raw_landmarks[pip], raw_landmarks[dip])
-        ang_dip2 = _angle_at_joint(raw_landmarks[pip], raw_landmarks[dip], raw_landmarks[tip])
-        ext_2d = (d_tip2 > d_pip2 * 1.14) and (ang_pip2 > 140.0) and (ang_dip2 > 135.0)
+        d_tip2 = _dist2d(iso_wrist, iso2[tip])
+        d_pip2 = _dist2d(iso_wrist, iso2[pip])
+        ang_pip2 = _angle_at_joint(iso3[mcp], iso3[pip], iso3[dip])
+        ang_dip2 = _angle_at_joint(iso3[pip], iso3[dip], iso3[tip])
 
-        d_tip3 = _dist3d(wrist3, raw_landmarks[tip])
-        d_pip3 = _dist3d(wrist3, raw_landmarks[pip])
-        ang_pip3 = _angle_at_joint_3d(raw_landmarks[mcp], raw_landmarks[pip], raw_landmarks[dip])
-        ang_dip3 = _angle_at_joint_3d(raw_landmarks[pip], raw_landmarks[dip], raw_landmarks[tip])
-        ext_3d = (d_tip3 > d_pip3 * 1.12) and (ang_pip3 > 138.0) and (ang_dip3 > 132.0)
+        d_tip3 = _dist3d(iso_wrist3, iso3[tip])
+        d_pip3 = _dist3d(iso_wrist3, iso3[pip])
+        d_mcp_tip2 = _dist2d(iso2[mcp], iso2[tip])
+        d_mcp_tip3 = _dist3d(iso3[mcp], iso3[tip])
+        ang_pip3 = _angle_at_joint_3d(iso3[mcp], iso3[pip], iso3[dip])
+        ang_dip3 = _angle_at_joint_3d(iso3[pip], iso3[dip], iso3[tip])
+        not_curled_3d = (ang_pip3 >= 120.0) and (ang_dip3 >= 115.0)
+        ext_2d = (
+            (d_tip2 > d_pip2 * 1.14)
+            and (d_tip3 > d_pip3 * 1.02)
+            and (d_mcp_tip2 > iso_palm * 0.72)
+            and (ang_pip2 > 140.0)
+            and (ang_dip2 > 135.0)
+            and not_curled_3d
+        )
+        ext_3d = (
+            (d_tip3 > d_pip3 * 1.12)
+            and (d_mcp_tip3 > iso_palm3 * 0.58)
+            and (ang_pip3 > 138.0)
+            and (ang_dip3 > 132.0)
+        )
         return ext_2d or ext_3d
 
     index_ext = finger_extended(5, 6, 7, 8)
@@ -319,6 +349,7 @@ def extract_hand_features(
     p_open = hagrid_group_score(g_scores, HAGRID_OPEN_PALM_CLASSES)
     p_fist = hagrid_group_score(g_scores, HAGRID_FIST_CLASSES)
     p_heart = hagrid_group_score(g_scores, HAGRID_HAND_HEART_CLASSES)
+    p_heart_only = float(g_scores.get("hand_heart", 0.0))
     p_victory = hagrid_group_score(g_scores, HAGRID_VICTORY_CLASSES)
     p_thumbs = hagrid_group_score(g_scores, HAGRID_THUMBS_UP_CLASSES)
     p_dislike = hagrid_group_score(g_scores, HAGRID_THUMBS_DOWN_CLASSES)
@@ -327,53 +358,107 @@ def extract_hand_features(
     p_ok = hagrid_group_score(g_scores, HAGRID_OK_CLASSES)
     p_middle = hagrid_group_score(g_scores, HAGRID_MIDDLE_CLASSES)
 
-    d_thumb_tip_pinky = _dist2d(pts[4], pts[17])
-    d_thumb_ip_pinky = _dist2d(pts[3], pts[17])
-    thumb_angle = _angle_at_joint(raw_landmarks[2], raw_landmarks[3], raw_landmarks[4])
+    d_thumb_tip_pinky = _dist2d(iso2[4], iso2[17])
+    d_thumb_ip_pinky = _dist2d(iso2[3], iso2[17])
+    thumb_angle = _angle_at_joint(iso3[2], iso3[3], iso3[4])
     thumb_ext = (d_thumb_tip_pinky > d_thumb_ip_pinky * 1.10) and (thumb_angle > 135.0)
     thumb_ext_down = (
         (d_thumb_tip_pinky > d_thumb_ip_pinky * 1.05 and thumb_angle > 120.0)
-        or (_dist2d(pts[4], pts[2]) > palm_size * 0.50 and thumb_angle > 118.0)
+        or (_dist2d(iso2[4], iso2[2]) > iso_palm * 0.50 and thumb_angle > 118.0)
     )
 
-    thumb_dy = pts[2][1] - pts[4][1]
-    thumb_down_dy = pts[4][1] - pts[2][1]
-    thumb_dx = abs(pts[4][0] - pts[2][0])
-    thumb_up = thumb_ext and (thumb_dy > palm_size * 0.48) and (thumb_dy > thumb_dx * 1.05)
-    thumb_lowest = pts[4][1] > max(pts[8][1], pts[12][1]) + palm_size * 0.08
+    thumb_dy = iso2[2][1] - iso2[4][1]
+    thumb_down_dy = iso2[4][1] - iso2[2][1]
+    thumb_dx = abs(iso2[4][0] - iso2[2][0])
+    thumb_separated_from_fist = (
+        _dist2d(iso2[4], iso_palm_center) > iso_palm * 0.62
+        and min(_dist2d(iso2[4], iso2[6]), _dist2d(iso2[4], iso2[10])) > iso_palm * 0.42
+    )
+    thumb_below_palm = (iso2[4][1] > iso_palm_center[1] + iso_palm * 0.25) and (thumb_down_dy > iso_palm * 0.22)
+    thumb_above_palm = (iso_palm_center[1] - iso2[4][1] > iso_palm * 0.22) and (thumb_dy > iso_palm * 0.22)
+    thumb_up = thumb_ext and (thumb_dy > iso_palm * 0.48) and (thumb_dy > thumb_dx * 1.05)
+    thumb_lowest = iso2[4][1] > max(iso2[8][1], iso2[12][1], iso2[16][1], iso2[20][1]) + iso_palm * 0.10
+    thumb_pointing_down = (
+        thumb_below_palm
+        and thumb_lowest
+        and thumb_separated_from_fist
+        and (thumb_down_dy > iso_palm * 0.34)
+        and (thumb_down_dy > thumb_dx * 0.85)
+    )
     thumb_down = (
         thumb_ext_down
-        and (thumb_down_dy > palm_size * 0.38)
-        and (thumb_down_dy > thumb_dx * 0.85)
+        and (thumb_down_dy > iso_palm * 0.38)
+        and (thumb_down_dy > thumb_dx * 1.00)
         and thumb_lowest
+        and thumb_separated_from_fist
+    )
+    strict_thumb_down = (
+        thumb_down
+        and (thumb_down_dy > iso_palm * 0.45)
+        and (thumb_down_dy > thumb_dx * 1.15)
     )
 
+    idx_pip_ang3 = _angle_at_joint_3d(iso3[5], iso3[6], iso3[7])
+    idx_dip_ang3 = _angle_at_joint_3d(iso3[6], iso3[7], iso3[8])
+    idx_tip_tucked = (
+        _dist3d(iso3[8], iso_palm_center3) < iso_palm3 * 0.92
+        and _dist3d(iso_wrist3, iso3[8]) <= _dist3d(iso_wrist3, iso3[6]) * 1.06
+    )
+    idx_clearly_curled = (idx_pip_ang3 < 120.0) or (idx_tip_tucked and idx_dip_ang3 < 135.0)
+    fist_pose_guard = (p_fist >= 0.40 and p_fist >= p_point * 0.75) or (idx_clearly_curled and p_fist >= 0.20)
+
     # Extra foreshortening detector for index finger pointing dead-straight at the webcam lens (-z protrusion)
-    # Never hijack a thumbs-up or thumbs-down hand (e.g. left/back-of-hand thumbs down where curled index faces lens)
-    thumb_pose_guard = thumb_down or thumb_up or (p_dislike >= 0.42) or (p_thumbs >= 0.42)
+    # Never hijack a clear thumbs-up, thumbs-down, or clenched fist hand (e.g. curled knuckles facing lens)
+    thumb_pose_guard = (
+        (strict_thumb_down and p_dislike >= p_point)
+        or (thumb_up and p_thumbs >= p_point)
+        or (p_dislike >= 0.72 and p_dislike > p_point * 2.0 and thumb_pointing_down)
+        or (p_thumbs >= 0.65 and p_thumbs > p_point * 1.8 and thumb_above_palm and thumb_separated_from_fist)
+    )
+    curled_tips_z = sorted((iso3[12][2], iso3[16][2], iso3[20][2]))[1]
+    curled_pips_z = sorted((iso3[10][2], iso3[14][2], iso3[18][2]))[1]
     idx_z_protrude = (
         (not thumb_pose_guard)
-        and (raw_landmarks[8][2] < raw_landmarks[5][2] - 0.032)
-        and (raw_landmarks[8][2] < raw_landmarks[6][2] - 0.012)
-        and (_angle_at_joint_3d(raw_landmarks[5], raw_landmarks[6], raw_landmarks[7]) > 125.0)
+        and (not fist_pose_guard)
+        and (not idx_clearly_curled)
+        and (iso3[8][2] < iso3[5][2] - max(0.025 * ar, iso_palm3 * 0.22))
+        and (iso3[8][2] < iso3[6][2] - max(0.010 * ar, iso_palm3 * 0.08))
+        and (iso3[8][2] < curled_tips_z - max(0.028 * ar, iso_palm3 * 0.25))
+        and (iso3[8][2] < curled_pips_z - max(0.014 * ar, iso_palm3 * 0.12))
+        and (idx_pip_ang3 > 128.0)
+        and (idx_dip_ang3 > 120.0)
+        and (_dist3d(iso_wrist3, iso3[8]) > _dist3d(iso_wrist3, iso3[6]) * 1.06)
     )
-    ml_pointing = (p_point >= 0.55) and (not thumb_pose_guard)
+    idx_packed_with_fist = (
+        _dist2d(iso2[8], iso2[12]) < iso_palm * 0.55
+        and _dist2d(iso2[8], iso2[5]) < iso_palm * 1.05
+        and (iso3[8][2] >= iso3[6][2] - iso_palm3 * 0.04)
+    )
+    ml_pointing = (
+        (p_point >= 0.60)
+        and (p_point > p_fist * 1.35)
+        and (not thumb_pose_guard)
+        and (not fist_pose_guard)
+        and (not idx_clearly_curled)
+        and (not idx_tip_tucked)
+        and (not idx_packed_with_fist)
+    )
     if (idx_z_protrude or ml_pointing) and (not middle_ext) and (not ring_ext) and (not pinky_ext):
         index_ext = True
 
-    pinch_ratio = _dist2d(pts[4], pts[8]) / palm_size
+    pinch_ratio = _dist2d(iso2[4], iso2[8]) / iso_palm
 
-    idx_dx = pts[8][0] - pts[5][0]
-    idx_dy = pts[5][1] - pts[8][1]
+    idx_dx = iso2[8][0] - iso2[5][0]
+    idx_dy = iso2[5][1] - iso2[8][1]
     index_angle_deg = math.degrees(math.atan2(abs(idx_dx), max(idx_dy, 1e-6))) if idx_dy > -0.02 else 135.0
     index_pointing_up = index_ext and (
-        (idx_dy > palm_size * 0.50) or (p_point_up >= 0.60 and idx_dy > palm_size * 0.25)
+        (idx_dy > iso_palm * 0.50) or (p_point_up >= 0.60 and idx_dy > iso_palm * 0.25)
     )
 
     non_thumb_ext = sum([index_ext, middle_ext, ring_ext, pinky_ext])
 
     ml_open = p_open >= 0.55
-    ml_fist = p_fist >= 0.60
+    ml_fist = (p_fist >= 0.55) and (p_fist > p_dislike) and (p_fist > p_thumbs) and (p_fist > p_point)
     ml_victory = p_victory >= 0.58
     ml_thumbs = p_thumbs >= 0.58
     ml_dislike = p_dislike >= 0.55
@@ -383,45 +468,131 @@ def extract_hand_features(
     geom_open = non_thumb_ext >= 3 and index_ext and middle_ext and ring_ext
     is_open_palm = ml_open or geom_open
 
-    idx_pip_ang3 = _angle_at_joint_3d(raw_landmarks[5], raw_landmarks[6], raw_landmarks[7])
+    d_thumb_to_fingers = min(
+        _dist2d(iso2[4], iso2[t]) for t in (6, 7, 8, 10, 11, 12, 14, 15, 16)
+    )
+    thumb_tucked_for_fist = d_thumb_to_fingers < iso_palm * 0.60
+    # Single-class hand_heart always guards curved heart hands; hand_heart2 guards open-C half-hearts
+    # while allowing tucked-thumb front-facing fist bumps (where HaGRIDv2 often outputs hand_heart2).
+    ml_heart_hand = (
+        (p_heart_only >= 0.45 and p_heart_only > p_fist)
+        or (p_heart >= 0.45 and p_heart > p_fist and not thumb_tucked_for_fist)
+    )
+    heart_blocks_dislike = ml_heart_hand and (p_heart >= p_dislike * 1.15)
+
+    # On back-of-hand / left-hand thumbs down, occluded curled index can flicker index_ext=True;
+    # only allow overriding index_ext when thumbs-down geometry & HaGRIDv2 dislike strongly agree.
+    allow_dislike_override_index = (
+        strict_thumb_down
+        and p_dislike >= 0.72
+        and p_dislike > p_point * 2.0
+        and (_dist2d(iso2[8], iso2[5]) < iso_palm * 0.85)
+    )
+    geom_thumbs_down = thumb_down and (not index_ext) and (not middle_ext) and (not ring_ext) and (not pinky_ext)
+    is_thumbs_down = (not heart_blocks_dislike) and (
+        (
+            ml_dislike
+            and p_dislike > p_fist
+            and thumb_pointing_down
+            and (not middle_ext)
+            and (not ring_ext)
+            and (not pinky_ext)
+            and (not thumb_up)
+            and ((not index_ext) or allow_dislike_override_index)
+        )
+        or (
+            thumb_down
+            and (not middle_ext)
+            and (not ring_ext)
+            and (not pinky_ext)
+            and (p_dislike >= 0.40 or not index_ext)
+            and ((not index_ext) or allow_dislike_override_index)
+        )
+        or geom_thumbs_down
+    )
+
+    geom_thumbs = thumb_up and (not index_ext) and (not middle_ext) and (not ring_ext) and (not pinky_ext)
+    is_thumbs_up = (
+        (
+            ml_thumbs
+            and p_thumbs > p_fist
+            and thumb_above_palm
+            and thumb_separated_from_fist
+            and (not index_ext)
+            and (not middle_ext)
+            and (not thumb_down)
+        )
+        or geom_thumbs
+    )
+
     idx_curled_3d = (idx_pip_ang3 < 130.0) and (not idx_z_protrude) and (not ml_pointing)
-    tips_near_palm3 = all(_dist3d(raw_landmarks[t], palm_center3) < palm_size3 * 0.96 for t in (8, 12, 16, 20))
-    # Curved heart hands (hand_heart/hand_heart2) curl fingertips toward the palm — never mislabel them as a fist!
-    ml_heart_hand = (p_heart >= 0.45) and (p_heart > p_fist)
+    tips_lim = 1.02 if p_fist >= 0.40 else 0.96
+    tips_near_palm3 = all(_dist3d(iso3[t], iso_palm_center3) < iso_palm3 * tips_lim for t in (8, 12, 16, 20))
+    finger_triplets = ((5, 6, 7, 8), (9, 10, 11, 12), (13, 14, 15, 16), (17, 18, 19, 20))
+    tips_near_mcp2 = all(_dist2d(iso2[t], iso2[m]) < iso_palm * 1.15 for m, _, _, t in finger_triplets)
+    all_fingers_bent_3d = all(
+        _angle_at_joint_3d(iso3[m], iso3[p], iso3[d]) < 150.0
+        or _angle_at_joint_3d(iso3[p], iso3[d], iso3[t]) < 148.0
+        for m, p, d, t in finger_triplets
+    )
+    p_non_fist_ml = max(
+        p_open,
+        p_heart_only,
+        p_victory,
+        p_ok,
+        p_middle,
+        hagrid_group_score(
+            g_scores,
+            ("rock", "call", "thumb_index", "thumb_index2", "three", "three2", "three3", "four", "little_finger"),
+        ),
+    )
+    punch_fist = (
+        (non_thumb_ext == 0)
+        and thumb_tucked_for_fist
+        and tips_near_mcp2
+        and all_fingers_bent_3d
+        and (not idx_z_protrude)
+        and (not ml_pointing)
+        and (not thumb_up)
+        and (not thumb_down)
+        and (not is_thumbs_up)
+        and (not is_thumbs_down)
+        and (not ml_heart_hand)
+        and (p_non_fist_ml < 0.45)
+        and all(_dist3d(iso3[t], iso_palm_center3) < iso_palm3 * 1.35 for t in (8, 12, 16, 20))
+    )
     geom_fist = (
         (non_thumb_ext == 0)
+        and thumb_tucked_for_fist
         and tips_near_palm3
         and idx_curled_3d
         and (not thumb_up)
         and (not thumb_down)
+        and (not is_thumbs_up)
+        and (not is_thumbs_down)
         and (not ml_heart_hand)
     )
-    is_closed_fist = (
-        ml_fist and non_thumb_ext == 0 and idx_curled_3d and not thumb_up and not thumb_down and not ml_heart_hand
-    ) or geom_fist
-
-    # On back-of-hand / left-hand thumbs down, occluded curled index can flicker index_ext=True;
-    # trust HaGRIDv2 dislike + clearly lowest thumb tip when middle/ring/pinky are curled.
-    thumb_below_index = pts[4][1] > pts[8][1] + palm_size * 0.12
-    geom_thumbs_down = thumb_down and (not index_ext) and (not middle_ext) and (not ring_ext) and (not pinky_ext)
-    is_thumbs_down = (
-        (ml_dislike and (not middle_ext) and (not ring_ext) and (not pinky_ext) and (not thumb_up) and ((not index_ext) or thumb_below_index or thumb_down))
-        or (thumb_down and (not middle_ext) and (not ring_ext) and (not pinky_ext) and (p_dislike >= 0.40 or not index_ext))
-        or geom_thumbs_down
+    ml_fist_match = (
+        ml_fist
+        and non_thumb_ext == 0
+        and (idx_curled_3d or tips_near_mcp2)
+        and not thumb_up
+        and not thumb_down
+        and not is_thumbs_up
+        and not is_thumbs_down
+        and not ml_heart_hand
     )
+    is_closed_fist = ml_fist_match or geom_fist or punch_fist
 
-    v_spread = _dist2d(pts[8], pts[12]) / palm_size
+    v_spread = _dist2d(iso2[8], iso2[12]) / iso_palm
     geom_peace = index_ext and middle_ext and (not ring_ext) and (not pinky_ext) and (v_spread > 0.25)
     is_peace_sign = (ml_victory and not ring_ext and not pinky_ext) or geom_peace
-
-    geom_thumbs = thumb_up and (not index_ext) and (not middle_ext) and (not ring_ext) and (not pinky_ext)
-    is_thumbs_up = (ml_thumbs and not index_ext and not middle_ext and not thumb_down) or geom_thumbs
 
     geom_ok = (pinch_ratio < 0.34) and (sum([middle_ext, ring_ext, pinky_ext]) >= 2) and (not ml_fist)
     is_ok_pinch = (ml_ok and pinch_ratio < 0.48 and not ml_fist and not is_closed_fist) or geom_ok
 
     # Middle-finger check fused with HaGRIDv2 middle_finger softmax (other 3 fingers curled)
-    mid_dy = pts[9][1] - pts[12][1]
+    mid_dy = iso2[9][1] - iso2[12][1]
     geom_middle = (
         middle_ext
         and (not index_ext)
@@ -1401,7 +1572,7 @@ class MemeDetector:
                 if hand_res.handedness and i < len(hand_res.handedness) and hand_res.handedness[i]:
                     label = hand_res.handedness[i][0].category_name
                 pred = preds[i]
-                hands_all.append(extract_hand_features(raw_h, label, pred.label, pred.score, pred.scores))
+                hands_all.append(extract_hand_features(raw_h, label, pred.label, pred.score, pred.scores, aspect_ratio=aspect_ratio))
 
         # 3. Pose(s) Full
         poses_all: list[PoseFeatures] = []

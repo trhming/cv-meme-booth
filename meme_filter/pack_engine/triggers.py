@@ -1027,7 +1027,7 @@ def _trig_thumbs_down(ctx: TriggerContext, params: dict[str, Any]) -> tuple[floa
 
 
 def _trig_closed_fist(ctx: TriggerContext, params: dict[str, Any]) -> tuple[float, str] | None:
-    max_y = float(params.get("max_palm_y", 0.82))
+    max_y = float(params.get("max_palm_y", 0.88))
 
     def _m(h):
         if not h.is_closed_fist:

@@ -906,6 +906,244 @@ def run_unit_tests():
     got_fs, _, _, _ = classify_meme(FrameSignals(face=face_16_9, hands=[h_foreshort], aspect_ratio=16.0 / 9.0), baseline=base)
     assert got_fs == "leo_pointing", f"Foreshortened pointing straight at camera expected leo_pointing, got {got_fs}"
 
+    # Guard 4c-bis: Closed fist with HaGRIDv2 dislike/point/like flicker + -z knuckle noise must STAY closed fist!
+    fist_lms = [(0.30, 0.62, 0.0)] * 21
+    fist_lms[0] = (0.30, 0.72, 0.0)    # wrist
+    fist_lms[1] = (0.27, 0.69, -0.01)
+    fist_lms[2] = (0.26, 0.64, -0.02)  # thumb MCP
+    fist_lms[3] = (0.28, 0.62, -0.03)  # thumb IP tucked across knuckles
+    fist_lms[4] = (0.30, 0.62, -0.03)  # thumb TIP resting tightly over curled index/middle
+    for base_i, dx, z_pip in ((5, -0.03, -0.05), (9, -0.01, -0.04), (13, 0.01, -0.03), (17, 0.03, -0.02)):
+        fist_lms[base_i] = (0.30 + dx, 0.60, 0.0)
+        fist_lms[base_i + 1] = (0.30 + dx, 0.61, z_pip)     # curled knuckle protruding slightly in -z
+        fist_lms[base_i + 2] = (0.30 + dx, 0.64, -0.01)     # DIP folded down toward palm
+        fist_lms[base_i + 3] = (0.30 + dx, 0.65, 0.01)      # TIP tucked into palm
+
+    fist_dislike_bait = extract_hand_features(fist_lms, handedness="Right", ml_gesture="dislike", ml_gesture_score=0.72)
+    assert fist_dislike_bait.is_closed_fist and not fist_dislike_bait.is_thumbs_down and not fist_dislike_bait.is_index_only
+    assert classify_meme(FrameSignals(face=face, hands=[fist_dislike_bait]), baseline=base, pack_id="cat")[0] == "cat_punch_fist"
+    assert classify_meme(FrameSignals(face=face, hands=[fist_dislike_bait]), baseline=base, pack_id="classic")[0] == "success_kid"
+
+    fist_point_bait = extract_hand_features(fist_lms, handedness="Right", ml_gesture="point", ml_gesture_score=0.70)
+    assert fist_point_bait.is_closed_fist and not fist_point_bait.is_index_only and not fist_point_bait.is_thumbs_down
+    assert classify_meme(FrameSignals(face=face, hands=[fist_point_bait]), baseline=base, pack_id="cat")[0] == "cat_punch_fist"
+    assert classify_meme(FrameSignals(face=face, hands=[fist_point_bait]), baseline=base, pack_id="classic")[0] == "success_kid"
+
+    fist_like_bait = extract_hand_features(fist_lms, handedness="Right", ml_gesture="like", ml_gesture_score=0.70)
+    assert fist_like_bait.is_closed_fist and not fist_like_bait.is_thumbs_up
+    assert classify_meme(FrameSignals(face=face, hands=[fist_like_bait]), baseline=base, pack_id="cat")[0] == "cat_punch_fist"
+
+    # Simulated 30 FPS transition via MemeSmoother: rest -> 1-frame fist glitch ignored -> sustained fist activates cat_punch_fist
+    sm_fist = MemeSmoother()
+    t_f = 20.0
+    dt_f = 1.0 / 30.0
+    for _ in range(5):
+        assert sm_fist.update(t_f, None, 0.0, "")[0] is None
+        t_f += dt_f
+    fp_id, fp_conf, fp_why, _ = classify_meme(FrameSignals(face=face, hands=[fist_point_bait]), baseline=base, pack_id="cat")
+    assert fp_id == "cat_punch_fist"
+    assert sm_fist.update(t_f, fp_id, fp_conf, fp_why)[0] is None
+    t_f += dt_f
+    assert sm_fist.update(t_f, None, 0.0, "")[0] is None
+    t_f += dt_f
+    f_start = t_f
+    fist_delay = None
+    for _ in range(18):
+        if sm_fist.update(t_f, fp_id, fp_conf, fp_why)[0] == "cat_punch_fist":
+            fist_delay = t_f - f_start
+            break
+        t_f += dt_f
+    assert fist_delay is not None and fist_delay <= 0.35, f"Fist activation delayed: {fist_delay}"
+
+    # Guard 4c-ter: Front-facing punching fist (👊 — knuckles toward lens, wrist behind in +z,
+    # fingers curled vertically in 2D) must trigger closed_fist even on no_gesture / grabbing!
+    punch_lms = [(0.34, 0.58, 0.0)] * 21
+    punch_lms[0] = (0.34, 0.63, 0.06)    # wrist tucked behind knuckles (+z)
+    punch_lms[1] = (0.38, 0.64, 0.03)
+    punch_lms[2] = (0.41, 0.66, 0.00)    # thumb MCP underneath knuckles
+    punch_lms[3] = (0.38, 0.67, -0.02)
+    punch_lms[4] = (0.34, 0.66, -0.03)   # thumb tip tucked beneath curled fingers
+    for base_i, dx in ((5, 0.04), (9, 0.015), (13, -0.015), (17, -0.04)):
+        punch_lms[base_i] = (0.34 + dx, 0.56, 0.00)       # MCP
+        punch_lms[base_i + 1] = (0.34 + dx, 0.59, -0.05)  # PIP protruding toward camera (-z)
+        punch_lms[base_i + 2] = (0.34 + dx, 0.63, -0.02)  # DIP curled down
+        punch_lms[base_i + 3] = (0.34 + dx, 0.65, 0.02)   # TIP tucked back toward palm
+
+    for ml_lbl, ml_sc in (("no_gesture", 0.55), ("grabbing", 0.52)):
+        pf_hf = extract_hand_features(punch_lms, handedness="Right", ml_gesture=ml_lbl, ml_gesture_score=ml_sc)
+        assert pf_hf.is_closed_fist and not pf_hf.is_open_palm and not pf_hf.is_thumbs_down and not pf_hf.is_index_only, (
+            f"Front-facing punch ({ml_lbl}) failed: fist={pf_hf.is_closed_fist}, open={pf_hf.is_open_palm}, "
+            f"td={pf_hf.is_thumbs_down}, idx={pf_hf.is_index_only}"
+        )
+        assert classify_meme(FrameSignals(face=face, hands=[pf_hf]), baseline=base, pack_id="cat")[0] == "cat_punch_fist"
+        assert classify_meme(FrameSignals(face=face, hands=[pf_hf]), baseline=base, pack_id="classic")[0] == "success_kid"
+
+    # Guard 4c-quater: Sideways/forward pointing (👉) with relaxed downward thumb & lukewarm dislike=0.58 must STAY pointing!
+    pt_side = [(0.25, 0.58, 0.0)] * 21
+    pt_side[0] = (0.36, 0.60, 0.0)    # wrist
+    pt_side[1] = (0.33, 0.63, 0.0)
+    pt_side[2] = (0.30, 0.66, 0.0)    # thumb MCP relaxed downward
+    pt_side[3] = (0.29, 0.70, 0.0)
+    pt_side[4] = (0.29, 0.74, 0.0)    # thumb hanging below hand
+    pt_side[5], pt_side[6], pt_side[7], pt_side[8] = (0.28, 0.56, 0.0), (0.22, 0.55, 0.0), (0.16, 0.54, 0.0), (0.10, 0.54, 0.0)
+    for base_i, dy in ((9, 0.0), (13, 0.02), (17, 0.04)):
+        pt_side[base_i] = (0.29, 0.58 + dy, 0.0)
+        pt_side[base_i + 1] = (0.26, 0.59 + dy, 0.0)
+        pt_side[base_i + 2] = (0.29, 0.60 + dy, 0.0)
+        pt_side[base_i + 3] = (0.32, 0.60 + dy, 0.0)
+    for ar_val in (1.0, 16.0 / 9.0):
+        pt_dislike_bait = extract_hand_features(
+            pt_side,
+            handedness="Right",
+            ml_gesture="dislike",
+            ml_gesture_score=0.58,
+            ml_gesture_scores={"dislike": 0.58, "point": 0.30},
+            aspect_ratio=ar_val,
+        )
+        assert pt_dislike_bait.is_index_only and not pt_dislike_bait.is_thumbs_down and not pt_dislike_bait.is_closed_fist, (
+            f"Sideways pointing (ar={ar_val:.2f}) with relaxed thumb misclassified: idx={pt_dislike_bait.is_index_only}, "
+            f"td={pt_dislike_bait.is_thumbs_down}, fist={pt_dislike_bait.is_closed_fist}"
+        )
+        assert classify_meme(FrameSignals(face=face, hands=[pt_dislike_bait], aspect_ratio=ar_val), baseline=base, pack_id="cat")[0] == "cat_pointing_laughing"
+        assert classify_meme(FrameSignals(face=face, hands=[pt_dislike_bait], aspect_ratio=ar_val), baseline=base, pack_id="classic")[0] == "leo_pointing"
+
+    # Guard 4c-quinquies: 16:9 front-facing fist bump (👊) through real HaGRIDv2 ONNX + adversarial point/dislike
+    # scores + tilted -z knuckle slope + 30 FPS MemeSmoother transition!
+    ar_16_9 = 16.0 / 9.0
+    fb_16_9 = [(0.50, 0.58, 0.0)] * 21
+    fb_16_9[0] = (0.44, 0.64, 0.0)    # wrist behind/to side of knuckles
+    fb_16_9[1] = (0.48, 0.65, -0.02)
+    fb_16_9[2] = (0.52, 0.66, -0.04)
+    fb_16_9[3] = (0.50, 0.68, -0.05)
+    fb_16_9[4] = (0.47, 0.67, -0.04)
+    for bi, dx, dy_m, dz in ((5, 0.045, 0.54, -0.03), (9, 0.015, 0.53, -0.035), (13, -0.015, 0.54, -0.03), (17, -0.045, 0.56, -0.02)):
+        fb_16_9[bi] = (0.50 + dx, dy_m, dz)
+        fb_16_9[bi + 1] = (0.50 + dx, dy_m + 0.035, dz - 0.045)
+        fb_16_9[bi + 2] = (0.50 + dx, dy_m + 0.075, dz - 0.020)
+        fb_16_9[bi + 3] = (0.50 + dx, dy_m + 0.095, dz + 0.015)
+
+    fb_top_wrist = [(0.50, 0.56, 0.0)] * 21
+    fb_top_wrist[0] = (0.50, 0.56, 0.0)
+    fb_top_wrist[1] = (0.53, 0.60, -0.02)
+    fb_top_wrist[2] = (0.55, 0.63, -0.04)
+    fb_top_wrist[3] = (0.53, 0.66, -0.05)
+    fb_top_wrist[4] = (0.49, 0.66, -0.05)
+    for bi, dx, dz in ((5, 0.045, -0.02), (9, 0.015, -0.025), (13, -0.015, -0.02), (17, -0.045, -0.01)):
+        fb_top_wrist[bi] = (0.50 + dx, 0.54, dz)
+        fb_top_wrist[bi + 1] = (0.50 + dx, 0.58, dz - 0.05)
+        fb_top_wrist[bi + 2] = (0.50 + dx, 0.63, dz - 0.03)
+        fb_top_wrist[bi + 3] = (0.50 + dx, 0.67, dz + 0.00)
+
+    # Tilted fist bump with slight -z slope on index knuckle (must NOT trip idx_z_protrude!)
+    fb_tilted = list(fb_16_9)
+    fb_tilted[5] = (0.545, 0.54, -0.040)
+    fb_tilted[6] = (0.545, 0.575, -0.090)
+    fb_tilted[7] = (0.545, 0.615, -0.070)
+    fb_tilted[8] = (0.545, 0.635, -0.040)
+
+    fb_clf = HaGridHandGestureClassifier(model_path=BASE_DIR / "models" / "hagridv2_landmarks.onnx", num_threads=1)
+    assert fb_clf.is_ready
+    fb_sample_hf = None
+    for fb_name, fb_lms in (("fb_16_9", fb_16_9), ("fb_top_wrist", fb_top_wrist), ("fb_tilted", fb_tilted)):
+        fb_pred = fb_clf.predict(fb_lms, aspect_ratio=ar_16_9)
+        fb_hf = extract_hand_features(fb_lms, handedness="Right", ml_gesture=fb_pred.label, ml_gesture_score=fb_pred.score, ml_gesture_scores=fb_pred.scores, aspect_ratio=ar_16_9)
+        assert fb_hf.is_closed_fist and not fb_hf.is_index_only and not fb_hf.is_thumbs_down, (
+            f"16:9 {fb_name} (HaGRIDv2={fb_pred.label} {fb_pred.score:.2f}) failed: "
+            f"fist={fb_hf.is_closed_fist}, idx={fb_hf.is_index_only}, td={fb_hf.is_thumbs_down}"
+        )
+        assert classify_meme(FrameSignals(face=face_16_9, hands=[fb_hf], aspect_ratio=ar_16_9), baseline=base, pack_id="cat")[0] == "cat_punch_fist"
+        assert classify_meme(FrameSignals(face=face_16_9, hands=[fb_hf], aspect_ratio=ar_16_9), baseline=base, pack_id="classic")[0] == "success_kid"
+        if fb_sample_hf is None:
+            fb_sample_hf = fb_hf
+    fb_clf.close()
+
+    for adv_lbl in ("point", "dislike"):
+        fb_adv = extract_hand_features(
+            fb_16_9,
+            handedness="Right",
+            ml_gesture=adv_lbl,
+            ml_gesture_score=0.72,
+            ml_gesture_scores={adv_lbl: 0.72, "fist": 0.15},
+            aspect_ratio=ar_16_9,
+        )
+        assert fb_adv.is_closed_fist and not fb_adv.is_index_only and not fb_adv.is_thumbs_down, (
+            f"16:9 fist bump adversarial {adv_lbl}=0.72 failed: "
+            f"fist={fb_adv.is_closed_fist}, idx={fb_adv.is_index_only}, td={fb_adv.is_thumbs_down}"
+        )
+        assert classify_meme(FrameSignals(face=face_16_9, hands=[fb_adv], aspect_ratio=ar_16_9), baseline=base, pack_id="cat")[0] == "cat_punch_fist"
+        assert classify_meme(FrameSignals(face=face_16_9, hands=[fb_adv], aspect_ratio=ar_16_9), baseline=base, pack_id="classic")[0] == "success_kid"
+
+    sm_fb = MemeSmoother()
+    t_fb = 30.0
+    dt_fb = 1.0 / 30.0
+    for _ in range(5):
+        assert sm_fb.update(t_fb, None, 0.0, "")[0] is None
+        t_fb += dt_fb
+    fb_id, fb_conf, fb_why, _ = classify_meme(FrameSignals(face=face_16_9, hands=[fb_sample_hf], aspect_ratio=ar_16_9), baseline=base, pack_id="cat")
+    assert fb_id == "cat_punch_fist"
+    assert sm_fb.update(t_fb, fb_id, fb_conf, fb_why)[0] is None
+    t_fb += dt_fb
+    assert sm_fb.update(t_fb, None, 0.0, "")[0] is None
+    t_fb += dt_fb
+    fb_start = t_fb
+    fb_delay = None
+    for _ in range(18):
+        if sm_fb.update(t_fb, fb_id, fb_conf, fb_why)[0] == "cat_punch_fist":
+            fb_delay = t_fb - fb_start
+            break
+        t_fb += dt_fb
+    assert fb_delay is not None and fb_delay <= 0.35, f"16:9 fist bump activation delayed: {fb_delay}"
+    print(f"[PASS] 16:9 front-facing fist bump regressions (30 FPS delay {fb_delay:.2f}s) verified!")
+
+    # Guard 4c-sexies: Single C-curved half-heart hand (🫶 half) must NOT trigger closed_fist or thumbs_down!
+    hh_down = [(0.42, 0.62, 0.0)] * 21
+    hh_down[0] = (0.36, 0.66, 0.0)
+    hh_down[1] = (0.39, 0.68, 0.0)
+    hh_down[2] = (0.42, 0.70, 0.0)
+    hh_down[3] = (0.45, 0.75, 0.0)
+    hh_down[4] = (0.48, 0.80, 0.0)
+    for bi, dy in ((5, -0.02), (9, -0.01), (13, 0.00), (17, 0.02)):
+        hh_down[bi] = (0.42, 0.56 + dy, 0.0)
+        hh_down[bi + 1] = (0.45, 0.50 + dy, -0.02)
+        hh_down[bi + 2] = (0.48, 0.52 + dy, -0.02)
+        hh_down[bi + 3] = (0.49, 0.58 + dy, -0.01)
+
+    hh_horiz = list(hh_down)
+    hh_horiz[2] = (0.42, 0.69, 0.0)
+    hh_horiz[3] = (0.46, 0.71, 0.0)
+    hh_horiz[4] = (0.50, 0.73, 0.0)
+
+    hh_tight = list(hh_down)
+    hh_tight[3] = (0.45, 0.72, -0.01)
+    hh_tight[4] = (0.48, 0.74, -0.01)
+    for bi, dy in ((5, -0.02), (9, -0.01), (13, 0.00), (17, 0.02)):
+        hh_tight[bi] = (0.42, 0.57 + dy, 0.0)
+        hh_tight[bi + 1] = (0.45, 0.53 + dy, -0.02)
+        hh_tight[bi + 2] = (0.48, 0.56 + dy, -0.02)
+        hh_tight[bi + 3] = (0.48, 0.61 + dy, -0.01)
+
+    hh_clf = HaGridHandGestureClassifier(model_path=BASE_DIR / "models" / "hagridv2_landmarks.onnx", num_threads=1)
+    assert hh_clf.is_ready
+    for hh_name, hh_lms in (("hh_down", hh_down), ("hh_horiz", hh_horiz), ("hh_tight", hh_tight)):
+        hh_pred = hh_clf.predict(hh_lms, aspect_ratio=ar_16_9)
+        hh_hf_ml = extract_hand_features(hh_lms, handedness="Left", ml_gesture=hh_pred.label, ml_gesture_score=hh_pred.score, ml_gesture_scores=hh_pred.scores, aspect_ratio=ar_16_9)
+        hh_hf_ng = extract_hand_features(hh_lms, handedness="Left", ml_gesture="no_gesture", ml_gesture_score=0.60, ml_gesture_scores={"no_gesture": 0.60}, aspect_ratio=ar_16_9)
+        for mode_tag, hh_hf in ((f"{hh_pred.label} {hh_pred.score:.2f}", hh_hf_ml), ("no_gesture 0.60", hh_hf_ng)):
+            assert (not hh_hf.is_closed_fist) and (not hh_hf.is_thumbs_down) and (not hh_hf.is_index_only), (
+                f"Half-heart {hh_name} ({mode_tag}) false trigger: "
+                f"fist={hh_hf.is_closed_fist}, td={hh_hf.is_thumbs_down}, idx={hh_hf.is_index_only}"
+            )
+            assert classify_meme(FrameSignals(face=face_16_9, hands=[hh_hf], aspect_ratio=ar_16_9), baseline=base, pack_id="cat")[0] is None
+            assert classify_meme(FrameSignals(face=face_16_9, hands=[hh_hf], aspect_ratio=ar_16_9), baseline=base, pack_id="classic")[0] is None
+    hh_clf.close()
+
+    # Confirm genuine 16:9 thumbs-down still triggers cat_thumbs_down & thumbs_down_cat
+    td_16_9_hf = extract_hand_features(td_lms, handedness="Right", ml_gesture="dislike", ml_gesture_score=0.90, ml_gesture_scores={"dislike": 0.90}, aspect_ratio=ar_16_9)
+    assert td_16_9_hf.is_thumbs_down and not td_16_9_hf.is_closed_fist and not td_16_9_hf.is_index_only
+    assert classify_meme(FrameSignals(face=face_16_9, hands=[td_16_9_hf], aspect_ratio=ar_16_9), baseline=base, pack_id="cat")[0] == "cat_thumbs_down"
+    assert classify_meme(FrameSignals(face=face_16_9, hands=[td_16_9_hf], aspect_ratio=ar_16_9), baseline=base, pack_id="classic")[0] == "thumbs_down_cat"
+    print("[PASS] Half-heart anti-fist & anti-dislike regressions (16:9) verified!")
+
     # Guard 4d: Upgraded 6-7 Motion Tracker (cupped palms-up, Pose blur fallback, instant smoother, anti-false-positive!)
     # (i) Cupped/relaxed palms-up (is_open_palm=False) with 1-hand motion blur mid-pump -> fast lock via MemeSmoother!
     t67 = SixSevenMotionTracker()
