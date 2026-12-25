@@ -204,22 +204,31 @@ def _verify_pack_assets() -> tuple[int, list[str]]:
     missing: list[str] = []
     if not PACKS_DIR.exists():
         return 0, ["packs/"]
+
+    def _resolve_asset(pack_dir: Path, raw_file: str) -> Path:
+        clean = raw_file.strip().replace("\\", "/")
+        return (BASE_DIR / clean) if clean.startswith("packs/") else (pack_dir / clean.lstrip("./"))
+
     for manifest_p in sorted(PACKS_DIR.glob("*/manifest.json")):
+        pack_dir = manifest_p.parent
         try:
             data = json.loads(manifest_p.read_text(encoding="utf-8"))
         except Exception:
             missing.append(str(manifest_p.relative_to(BASE_DIR)))
             continue
+        if not isinstance(data, dict) or not data.get("id") or not data.get("memes"):
+            missing.append(str(manifest_p.relative_to(BASE_DIR)))
+            continue
         idle = data.get("idle")
         if isinstance(idle, dict) and idle.get("file"):
             total_assets += 1
-            if not (BASE_DIR / idle["file"]).exists():
-                missing.append(idle["file"])
+            if not _resolve_asset(pack_dir, str(idle["file"])).exists():
+                missing.append(str(idle["file"]))
         for m in data.get("memes", []):
             if isinstance(m, dict) and m.get("file"):
                 total_assets += 1
-                if not (BASE_DIR / m["file"]).exists():
-                    missing.append(m["file"])
+                if not _resolve_asset(pack_dir, str(m["file"])).exists():
+                    missing.append(str(m["file"]))
     return total_assets, missing
 
 
@@ -244,6 +253,7 @@ def ensure_assets(py: Path):
     if missing_assets or total_assets == 0:
         raise RuntimeError(f"Missing {len(missing_assets)} images in packs/: {missing_assets[:6]}")
     print(f"[ok] All {total_assets} meme images are ready in packs/")
+    run_cmd([str(py), "-m", "meme_filter.pack_engine.validator"])
 
 
 def main() -> int:

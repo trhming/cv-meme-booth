@@ -57,6 +57,7 @@ Pick a pack in Web Booth or press **K** on the OpenCV desktop. Each pack has its
 - **Classic** (`classic`) includes 21 gestures, poses and object interactions — Absolute Cinema, Shocked Black Guy, Trade Offer, Shaq Timeout, Gareth Bale Heart, Wakanda Forever, Khaby Lame, 6-7 Kid, Disappointed Cricket Fan, Thinking Monkey, Shushing, Roll Safe, Thumbs Up Cat, Thumbs Down Cat, Peace Out, Success Kid, Leo Pointing, Erm Actually, I'm Gonna Stop You Right There, One Does Not Simply and Hide the Pain Harold. The six expression memes are The Rock Eyebrow, Monkey Puppet, Surprised Pikachu, IShowSpeed Trying Not to Laugh, Megamind and Chill Guy.
 - **Thinking Monkey** (`thinking_monkey`) features the Barbary macaque from Gibraltar. Hold up a cup or a phone, or try Absolute Cinema, Shy/Polite, Thinking, Shushing, Idea, Thumbs Up, Peace Out or Middle Finger. The seven expressions are Angry (also triggered by crossed arms), Shocked, Winking, Demonic, Tongue Out, Side-Eye and Trying Not to Laugh. Staring Monkey appears when no pose is active.
 - **First use** — Sit naturally with your hands down and select **Calibrate 2s** or press **B** on the desktop. The booth highlights the calibration control until you have a baseline.
+- **Custom meme packs** — Drop a self-contained folder into `packs/<pack_id>/` following [Pack Spec v2](docs/PACK_SPEC.md). Packs can be pure JSON (using the built-in trigger library and optional YOLO COCO objects) or add an optional `rules.py` plugin — no edits to external files required.
 
 ### Detection and personal training
 

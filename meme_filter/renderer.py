@@ -18,7 +18,7 @@ from meme_filter.detector import (
     summarize_debug_gesture_ascii,
     summarize_debug_gestures,
 )
-from meme_filter.packs import DEFAULT_PACK_ID, PackSpec, load_pack
+from meme_filter.pack_engine import DEFAULT_PACK_ID, PackSpec, load_pack
 from meme_filter.zine_draw import (
     COL_COBALT,
     COL_DOT,
@@ -202,6 +202,20 @@ def draw_debug_on_cam(frame_bgr: np.ndarray, result: DetectionResult, show_phone
             cv2.rectangle(out, (x1, y1), (x2, y2), (20, 20, 20), 4 if held else 2)
             cv2.rectangle(out, (x1, y1), (x2, y2), col, 2 if held else 1)
             lbl = f"HELD PHONE {phone.score:.0%}" if held else f"desk phone {phone.score:.0%}"
+            cv2.putText(out, lbl, (x1, max(22, y1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, col, 2, cv2.LINE_AA)
+
+    extra_held = getattr(sig, "objects_held", {}) or {}
+    for kind, boxes in (getattr(sig, "objects", {}) or {}).items():
+        for obj in boxes:
+            x1 = max(0, min(w - 1, int(obj.x1 * w)))
+            y1 = max(0, min(h - 1, int(obj.y1 * h)))
+            x2 = max(0, min(w - 1, int(obj.x2 * w)))
+            y2 = max(0, min(h - 1, int(obj.y2 * h)))
+            held = bool(getattr(obj, "is_held", False) or (len(boxes) == 1 and extra_held.get(kind, False)))
+            col = (61, 128, 21) if held else (160, 160, 160)
+            cv2.rectangle(out, (x1, y1), (x2, y2), (20, 20, 20), 4 if held else 2)
+            cv2.rectangle(out, (x1, y1), (x2, y2), col, 2 if held else 1)
+            lbl = f"HELD {kind.upper()} {obj.score:.0%}" if held else f"desk {kind} {obj.score:.0%}"
             cv2.putText(out, lbl, (x1, max(22, y1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, col, 2, cv2.LINE_AA)
 
     g_banner = summarize_debug_gesture_ascii(result)
@@ -480,6 +494,14 @@ class MemeRenderer:
         if self.pack.uses_phone:
             n_phones = len(getattr(sig, "phones", []))
             row1.append(tr("Phones: {}", n_phones) + (tr(" (held)") if getattr(sig, "phone_is_held", False) else ""))
+        extra_objs = getattr(sig, "objects", {}) or {}
+        extra_held = getattr(sig, "objects_held", {}) or {}
+        for obj_name in getattr(self.pack, "yolo_objects", ()):
+            if obj_name in ("cup", "phone"):
+                continue
+            boxes = extra_objs.get(obj_name, [])
+            if boxes:
+                row1.append(f"{obj_name}: {len(boxes)}" + (tr(" (held)") if extra_held.get(obj_name, False) else ""))
         row1.append(tr("Raw: {} ({:.0%})", result.raw_meme_id or '—', result.confidence))
         row2 = [
             tr("Emotion: {}", emo_txt) + (tr(" [speaking]") if getattr(sig, "is_talking", False) else ""),

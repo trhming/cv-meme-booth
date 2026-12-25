@@ -27,9 +27,11 @@
 - `hand_gesture_ml.py`: `HaGRIDv2` 34-class landmark ResMLP classifier (`models/hagridv2_landmarks.onnx`).
 - `yolo_cup.py`: YOLO11n ONNX detector for held cups and cell phones.
 - `personal_model.py`: per-pack 2s `NEUTRAL` calibration and 512-dim AU embedding few-shot learning, persisted in `profiles/<pack>_profile.json`.
-- `packs/`:
-  - `__init__.py`: `PackSpec` registry (`PACK_ORDER`, `load_pack()`, `list_packs()`, `normalize_pack_id()`, `resolve_profile_path()`).
-  - `classic.py` & `thinking_monkey.py`: per-pack rule classifiers, `FACE_MEME_IDS`, `HAND_MEME_GESTURE_LABELS`, and debug label formatters.
+- `pack_engine/`:
+  - `__init__.py`: pack-agnostic auto-discovery & `PackSpec` registry (`discover_pack_ids()`, `load_pack()`, `list_packs()`, `normalize_pack_id()`, `resolve_profile_path()`).
+  - `triggers.py`: canonical reusable trigger library & 6-tier declarative classifier engine.
+  - `_shared.py`: shared 3D face-plane geometry, `Absolute Cinema` detector, and debug summary helpers.
+  - `validator.py`: Pack Spec v2 validator & CLI (`python -m meme_filter.pack_engine.validator`).
 - `renderer.py`: `MemeRenderer`, `AnimatedMedia` (`.gif`/`.webp`/`.mp4`/`.webm`), zine-style OpenCV/Pillow compositing, and `draw_debug_on_cam()`.
 - `photobooth_strip.py`: `PhotoStripSession` and `compose_four_cut_strip()` (4-cut vertical `640×1920` PNG strip saved to `snapshots/strip_*.png`).
 - `camera_sources.py`: local V4L2/webcam discovery & open, IP/RTSP URL streams, HTTPS `PhoneCameraServer` (`/phone` with self-signed certs in `certs/`), and `AndroidUsbCamManager` (`scrcpy` + `v4l2loopback`, paired with `scripts/android_usb_cam.sh`).
@@ -112,9 +114,9 @@ On Windows, substitute `.venv\Scripts\python.exe` for `.venv/bin/python`.
 ### Meme Packs
 
 - Keep metadata in `packs/<pack_id>/manifest.json` and media in `packs/<pack_id>/assets/`. Provide both `pose_en` and `pose_vi`. Keep `category_id` and `name_en` stable across language changes.
-- Register new packs in `meme_filter/packs/__init__.py` using `PACK_ORDER`, `_PACK_MODULES`, and `_PACK_CLASSIFIERS`. Update pack lists, expected counts, and detection cases in `tests/test_detector.py`.
+- Packs are auto-discovered from `packs/*/manifest.json` (sorted by `order`, aliases resolved from manifest). Follow `docs/PACK_SPEC.md`: pure-JSON packs run on `meme_filter/pack_engine/triggers.py`, and optional `packs/<pack_id>/rules.py` plugins augment or override rules.
 - Keep personal profiles isolated in `profiles/<pack_id>_profile.json`.
-- When changing manifests or media, check every referenced meme and idle file with `_verify_pack_assets()` in `run.py`. The launcher runs this check during `--setup-only`. The fast suite covers selected assets.
+- When changing manifests or media, run `.venv/bin/python -m meme_filter.pack_engine.validator` (also invoked by `run.py --setup-only`) and check `_verify_pack_assets()` in `run.py`.
 
 ### Performance and Platform Support
 

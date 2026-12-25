@@ -39,8 +39,7 @@ from meme_filter.hand_gesture_ml import (
     format_hagrid_label,
     hagrid_group_score,
 )
-from meme_filter.packs import DEFAULT_PACK_ID, PackSpec, load_pack, normalize_pack_id, resolve_profile_path
-from meme_filter.packs.classic import HAND_MEME_GESTURE_LABELS as CLASSIC_HAND_GESTURE_LABELS
+from meme_filter.pack_engine import DEFAULT_PACK_ID, PackSpec, load_pack, normalize_pack_id, resolve_profile_path
 from meme_filter.personal_model import (
     FACE_MEME_IDS,
     NEUTRAL_CLASS,
@@ -51,6 +50,7 @@ from meme_filter.yolo_cup import YoloCupBox, YoloCupDetector
 
 # Backward-compatible aliases
 CupBox = YoloCupBox
+CLASSIC_HAND_GESTURE_LABELS: dict[str, str] = load_pack(DEFAULT_PACK_ID).hand_gesture_labels
 HAND_MEME_GESTURE_LABELS = CLASSIC_HAND_GESTURE_LABELS
 
 # MediaPipe FaceLandmarker key indices (478-point mesh)
@@ -168,6 +168,8 @@ class FrameSignals:
     cup_is_held: bool = False
     phones: list[CupBox] = field(default_factory=list)
     phone_is_held: bool = False
+    objects: dict[str, list[CupBox]] = field(default_factory=dict)
+    objects_held: dict[str, bool] = field(default_factory=dict)
     six_seven_score: float = 0.0
     eyes_closed_duration: float = 0.0
     face_expr: FaceExpressionSignals | None = None
@@ -209,17 +211,25 @@ def describe_hand_gesture(hand: HandFeatures) -> str:
     return format_hagrid_label(hand.ml_gesture, hand.ml_gesture_score)
 
 
-def summarize_debug_gestures(result: DetectionResult, pack_id: str | None = None) -> tuple[str, bool]:
+def summarize_debug_gestures(
+    result: DetectionResult,
+    pack_id: str | None = None,
+    base_dir: Path | str | None = None,
+) -> tuple[str, bool]:
     """Summarize active hand/object/arm meme gestures in native HaGRIDv2 snake_case for the active pack."""
-    pid = normalize_pack_id(pack_id or result.pack_id)
-    spec = load_pack(pid)
+    pid = normalize_pack_id(pack_id or result.pack_id, base_dir=base_dir)
+    spec = load_pack(pid, base_dir=base_dir)
     return spec.summarize_debug_gestures_fn(result)
 
 
-def summarize_debug_gesture_ascii(result: DetectionResult, pack_id: str | None = None) -> str:
+def summarize_debug_gesture_ascii(
+    result: DetectionResult,
+    pack_id: str | None = None,
+    base_dir: Path | str | None = None,
+) -> str:
     """Compact native HaGRIDv2-style gesture badge for OpenCV frame overlay for the active pack."""
-    pid = normalize_pack_id(pack_id or result.pack_id)
-    spec = load_pack(pid)
+    pid = normalize_pack_id(pack_id or result.pack_id, base_dir=base_dir)
+    spec = load_pack(pid, base_dir=base_dir)
     return spec.summarize_debug_gesture_ascii_fn(result)
 
 
@@ -694,9 +704,10 @@ def classify_meme(
     baseline: PersonalBaseline | None = None,
     face_expressions_enabled: bool = True,
     pack_id: str = DEFAULT_PACK_ID,
+    base_dir: Path | str | None = None,
 ) -> tuple[str | None, float, str, list[tuple[str, float, str]]]:
-    """Dispatch frame classification to the requested Meme Pack ('classic' or 'thinking_monkey')."""
-    spec = load_pack(pack_id)
+    """Dispatch frame classification to the requested Meme Pack."""
+    spec = load_pack(pack_id, base_dir=base_dir)
     return spec.classify_fn(signals, baseline=baseline, face_expressions_enabled=face_expressions_enabled)
 
 
@@ -1057,6 +1068,9 @@ class MemeDetector:
         self._last_phones: list[CupBox] = []
         self._last_phone_time = 0.0
         self._phone_streak = 0
+        self._last_extra_objs: dict[str, list[CupBox]] = {}
+        self._last_extra_obj_time: dict[str, float] = {}
+        self._extra_obj_streak: dict[str, int] = {}
         self._last_face_expr: FaceExpressionSignals | None = None
         self._last_face_expr_p2: FaceExpressionSignals | None = None
         self._eyes_closed_since: float | None = None
@@ -1155,6 +1169,9 @@ class MemeDetector:
         self._last_phones = []
         self._last_phone_time = 0.0
         self._phone_streak = 0
+        self._last_extra_objs = {}
+        self._last_extra_obj_time = {}
+        self._extra_obj_streak = {}
         self._last_face_expr = None
         self._last_face_expr_p2 = None
         self._eyes_closed_since = None
@@ -1278,7 +1295,12 @@ class MemeDetector:
             fut_hand = self._pool.submit(self.hand_landmarker.detect, mp_img)
             fut_pose = self._pool.submit(self.pose_landmarker.detect, mp_img)
 
-        def _update_obj_cache(detected_cups: list[CupBox], detected_phones: list[CupBox], force: bool = False):
+        def _update_obj_cache(
+            detected_cups: list[CupBox],
+            detected_phones: list[CupBox],
+            detected_extras: dict[str, list[CupBox]] | None = None,
+            force: bool = False,
+        ):
             if detected_cups:
                 self._cup_streak += 1
                 if force or self._cup_streak >= 2:
@@ -1299,6 +1321,28 @@ class MemeDetector:
                 if (now - self._last_phone_time) > self.cup_persist_sec:
                     self._last_phones = []
 
+            if detected_extras:
+                for kind, boxes in detected_extras.items():
+                    if boxes:
+                        self._extra_obj_streak[kind] = self._extra_obj_streak.get(kind, 0) + 1
+                        if force or self._extra_obj_streak[kind] >= 2:
+                            self._last_extra_objs[kind] = boxes
+                            self._last_extra_obj_time[kind] = now
+                    else:
+                        self._extra_obj_streak[kind] = 0
+                        if (now - self._last_extra_obj_time.get(kind, 0.0)) > self.cup_persist_sec:
+                            self._last_extra_objs[kind] = []
+
+        extra_objects = tuple(
+            o for o in getattr(self.pack, "yolo_objects", ()) if o not in ("cup", "phone")
+        )
+
+        def _detect_objects_for_pack(frame_bgr: np.ndarray):
+            if extra_objects:
+                return self.cup_detector.detect_all_objects(frame_bgr, extra_objects=extra_objects)
+            cups_r, phones_r = self.cup_detector.detect_objects(frame_bgr)
+            return cups_r, phones_r, {}
+
         sync_cup_fut = None
         if force_cup_check or not self.video_mode:
             if run_cup:
@@ -1307,22 +1351,27 @@ class MemeDetector:
                     if w_img > 640
                     else bgr_frame
                 )
-                sync_cup_fut = self._bg_pool.submit(self.cup_detector.detect_objects, cup_bgr)
+                sync_cup_fut = self._bg_pool.submit(_detect_objects_for_pack, cup_bgr)
         else:
             if self._bg_cup_fut is not None and self._bg_cup_fut.done():
                 try:
-                    det_cups, det_phones = self._bg_cup_fut.result()
+                    det_res = self._bg_cup_fut.result()
+                    if len(det_res) == 3:
+                        det_cups, det_phones, det_extras = det_res
+                    else:
+                        det_cups, det_phones = det_res
+                        det_extras = {}
                 except Exception:
-                    det_cups, det_phones = [], []
+                    det_cups, det_phones, det_extras = [], [], {}
                 self._bg_cup_fut = None
-                _update_obj_cache(det_cups, det_phones, force=False)
+                _update_obj_cache(det_cups, det_phones, det_extras, force=False)
             if run_cup and self._bg_cup_fut is None:
                 cup_bgr = (
                     cv2.resize(bgr_frame, (640, max(1, int(h_img * 640.0 / w_img))), interpolation=cv2.INTER_AREA)
                     if w_img > 640
                     else bgr_frame.copy()
                 )
-                self._bg_cup_fut = self._bg_pool.submit(self.cup_detector.detect_objects, cup_bgr)
+                self._bg_cup_fut = self._bg_pool.submit(_detect_objects_for_pack, cup_bgr)
 
         # 1. Face(s) + 52 Blendshapes
         faces_all: list[FaceFeatures] = []
@@ -1370,13 +1419,24 @@ class MemeDetector:
                     )
                 )
 
-        # 4. YOLO11n Cup & Cell Phone detection
+        # 4. YOLO11n Cup, Cell Phone & optional pack-declared COCO objects
         if sync_cup_fut is not None:
-            det_cups, det_phones = sync_cup_fut.result()
-            _update_obj_cache(det_cups, det_phones, force=force_cup_check)
+            det_res = sync_cup_fut.result()
+            if len(det_res) == 3:
+                det_cups, det_phones, det_extras = det_res
+            else:
+                det_cups, det_phones = det_res
+                det_extras = {}
+            _update_obj_cache(det_cups, det_phones, det_extras, force=force_cup_check)
 
         active_cups = self._last_cups if (now - self._last_cup_time) <= self.cup_persist_sec else []
         active_phones = self._last_phones if (now - self._last_phone_time) <= self.cup_persist_sec else []
+        active_extras: dict[str, list[CupBox]] = {
+            kind: boxes
+            for kind in extra_objects
+            if (boxes := self._last_extra_objs.get(kind))
+            and (now - self._last_extra_obj_time.get(kind, 0.0)) <= self.cup_persist_sec
+        }
 
         # Split detected signals into 1 or 2 people (left-to-right P1, P2)
         bundles = split_signals_by_person(
@@ -1385,6 +1445,35 @@ class MemeDetector:
         face_feat, hands_feat, pose_feat, p1_cups, p1_phones = bundles[0]
         held_cup = is_cup_held(p1_cups, hands_feat, pose_feat)
         held_phone = is_cup_held(p1_phones, hands_feat, pose_feat)
+
+        p1_objects: dict[str, list[CupBox]] = {}
+        p2_objects: dict[str, list[CupBox]] = {}
+        for kind, boxes in active_extras.items():
+            if len(bundles) >= 2 and bundles[0][0] is not None and bundles[1][0] is not None:
+                f1_b, h1_b, p1_b = bundles[0][0], bundles[0][1], bundles[0][2]
+                f2_b, h2_b, p2_b = bundles[1][0], bundles[1][1], bundles[1][2]
+                b1, b2 = [], []
+                for box in boxes:
+                    near1 = any(_hand_near_box(h, box) for h in h1_b) or _pose_wrist_near_box(p1_b, box)
+                    near2 = any(_hand_near_box(h, box) for h in h2_b) or _pose_wrist_near_box(p2_b, box)
+                    if near1 and not near2:
+                        b1.append(box)
+                    elif near2 and not near1:
+                        b2.append(box)
+                    else:
+                        bx = (box.x1 + box.x2) * 0.5
+                        if abs(bx - f1_b.center[0]) <= abs(bx - f2_b.center[0]):
+                            b1.append(box)
+                        else:
+                            b2.append(box)
+                if b1:
+                    p1_objects[kind] = b1
+                if b2:
+                    p2_objects[kind] = b2
+            else:
+                p1_objects[kind] = list(boxes)
+        p1_objects_held = {k: is_cup_held(v, hands_feat, pose_feat) for k, v in p1_objects.items()}
+
         eyes_closed_dur = self._update_eyes_closed("_eyes_closed_since", face_feat, now)
 
         # 5. Dynamic 6-7 motion tracker + Speech/Jaw-Motion rejection gate (Person 1)
@@ -1432,6 +1521,7 @@ class MemeDetector:
                 cadence_mod=max(2, self.face_expr_every),
                 cadence_rem=0,
             )
+            p2_objects_held = {k: is_cup_held(v, h2, p2) for k, v in p2_objects.items()}
             self._last_p2_signals = FrameSignals(
                 face=f2,
                 hands=h2,
@@ -1440,6 +1530,8 @@ class MemeDetector:
                 cup_is_held=held_cup2,
                 phones=ph2,
                 phone_is_held=held_phone2,
+                objects=p2_objects,
+                objects_held=p2_objects_held,
                 six_seven_score=six_seven_2,
                 eyes_closed_duration=eyes_closed_dur2,
                 face_expr=p2_face_expr,
@@ -1462,6 +1554,8 @@ class MemeDetector:
             cup_is_held=held_cup,
             phones=p1_phones,
             phone_is_held=held_phone,
+            objects=p1_objects,
+            objects_held=p1_objects_held,
             six_seven_score=six_seven_score,
             eyes_closed_duration=eyes_closed_dur,
             face_expr=p1_face_expr,

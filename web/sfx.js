@@ -136,12 +136,12 @@
       return false;
     }
 
-    playMeme(packId, memeId) {
+    playMeme(packId, memeId, profileHint) {
       if (!this.enabled || !memeId) return;
       const now = performance.now();
       if (now - this._lastPlayAt < this.cooldownMs) return;
       this._lastPlayAt = now;
-      const profile = SOUND_PROFILE_BY_MEME[memeId] || "pop";
+      const profile = profileHint || SOUND_PROFILE_BY_MEME[memeId] || "pop";
       this._tryCustomClip(packId, memeId).then((playedCustom) => {
         if (!playedCustom) this.playSynth(profile);
       });

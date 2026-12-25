@@ -263,21 +263,31 @@
     filterChips.innerHTML = "";
 
     const presentCats = [];
+    const catDisplayMap = {};
     catalog.forEach((m) => {
-      if (m.category_id && !presentCats.includes(m.category_id)) presentCats.push(m.category_id);
+      if (m.category_id && !presentCats.includes(m.category_id)) {
+        presentCats.push(m.category_id);
+        catDisplayMap[m.category_id] = m.category || m.category_id;
+      }
     });
+
+    const catTabLabel = (cat) => {
+      if (CATEGORY_SHORT_LABELS[cat]) return t(CATEGORY_SHORT_LABELS[cat]);
+      const display = catDisplayMap[cat];
+      return display && display !== cat ? display : t(cat);
+    };
 
     const tabs = [{ key: "all", label: t("All ({})", catalog.length) }];
     PRIMARY_CATEGORIES.forEach((cat) => {
       if (presentCats.includes(cat)) {
-        tabs.push({ key: cat, label: t(CATEGORY_SHORT_LABELS[cat] || cat) });
+        tabs.push({ key: cat, label: catTabLabel(cat) });
       }
     });
 
     const extraCats = presentCats.filter((c) => !PRIMARY_CATEGORIES.includes(c));
     if (extraCats.length === 1) {
       const cat = extraCats[0];
-      tabs.push({ key: cat, label: t(CATEGORY_SHORT_LABELS[cat] || cat) });
+      tabs.push({ key: cat, label: catTabLabel(cat) });
     } else if (extraCats.length > 1) {
       tabs.push({ key: "other", label: t("Body & cup") });
     }
@@ -1347,7 +1357,7 @@
       }
 
       if (shownId !== lastShownMemeId && window.MemeSfx) {
-        window.MemeSfx.playMeme(activePackId, shownId);
+        window.MemeSfx.playMeme(activePackId, shownId, info.sfx_profile);
       }
 
       memeTitle.textContent = info.name;

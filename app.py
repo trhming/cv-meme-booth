@@ -42,7 +42,7 @@ from meme_filter.camera_sources import (
     open_url_camera,
 )
 from meme_filter.detector import DetectionResult, FrameSignals, MemeDetector, summarize_debug_gestures
-from meme_filter.packs import DEFAULT_PACK_ID, PACK_ORDER, list_packs, normalize_pack_id
+from meme_filter.pack_engine import DEFAULT_PACK_ID, discover_pack_ids, list_packs, normalize_pack_id
 from meme_filter.personal_model import NEUTRAL_CLASS
 from meme_filter.photobooth_strip import PhotoStripSession, StripShot, compose_four_cut_strip
 from meme_filter.renderer import ENGINE_LABELS, MODE_LABELS, MemeRenderer, draw_debug_on_cam
@@ -155,7 +155,7 @@ def save_cv_fps(path: Path, fps: int) -> None:
 def parse_args(argv: list[str] | None = None, *, default_cv_fps: int = 0) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Meme Booth Multi-Pack CV Studio (Classic 21 + Thinking Monkey 17+1)")
     p.add_argument("--lang", choices=LANGUAGES, default=DEFAULT_LANGUAGE, help="Initial UI language (default: %(default)s)")
-    p.add_argument("--pack", default=DEFAULT_PACK_ID, help="Initial meme pack: classic or thinking_monkey (default: classic)")
+    p.add_argument("--pack", default=DEFAULT_PACK_ID, help="Initial meme pack ID from packs/ (default: classic)")
     p.add_argument("--camera", type=int, default=0, help="Webcam device index (default: 0)")
     p.add_argument("--camera-url", default="", help="Initial HTTP MJPEG / RTSP camera URL (Mode A)")
     p.add_argument("--width", type=int, default=1280, help="Capture width (default: 1280)")
@@ -911,6 +911,14 @@ def main() -> int:
                 web_server.set_catalog(renderer.catalog)
             set_toast(tr("Language: English"))
 
+    def _next_pack_id(current_id: str) -> str:
+        order = discover_pack_ids(BASE_DIR)
+        if not order:
+            return current_id
+        if current_id in order:
+            return order[(order.index(current_id) + 1) % len(order)]
+        return order[0]
+
     def switch_pack(new_pack_id: str):
         pid = normalize_pack_id(new_pack_id)
         with cv_worker.det_lock:
@@ -939,8 +947,7 @@ def main() -> int:
                 switch_language(value)
             elif key == "pack":
                 if value == "cycle":
-                    nxt = PACK_ORDER[(PACK_ORDER.index(detector.pack_id) + 1) % len(PACK_ORDER)]
-                    switch_pack(nxt)
+                    switch_pack(_next_pack_id(detector.pack_id))
                 else:
                     switch_pack(value)
             elif key == "mode" and value in MODES:
@@ -1626,8 +1633,7 @@ def main() -> int:
                 elif key in (ord("l"), ord("L")):
                     switch_language("en" if get_language() == "vi" else "vi")
                 elif key in (ord("k"), ord("K")):
-                    nxt_p = PACK_ORDER[(PACK_ORDER.index(detector.pack_id) + 1) % len(PACK_ORDER)]
-                    switch_pack(nxt_p)
+                    switch_pack(_next_pack_id(detector.pack_id))
                 elif key in (ord("b"), ord("B")):
                     start_calibration()
                 elif key in (ord("t"), ord("T")):

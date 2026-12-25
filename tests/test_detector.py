@@ -38,10 +38,7 @@ from meme_filter.detector import (  # noqa: E402
 from meme_filter.face_expression import FaceExpressionSignals  # noqa: E402
 from meme_filter.hand_gesture_ml import HAGRID_CLASSES, HaGridHandGestureClassifier  # noqa: E402
 from meme_filter.i18n import get_language, set_language, tr  # noqa: E402
-from meme_filter.packs import list_packs, load_pack  # noqa: E402
-from meme_filter.packs.thinking_monkey import (  # noqa: E402
-    HAND_MEME_GESTURE_LABELS as MONKEY_HAND_LABELS,
-)
+from meme_filter.pack_engine import list_packs, load_pack  # noqa: E402
 from meme_filter.personal_model import (  # noqa: E402
     NEUTRAL_CLASS,
     PersonalBaseline,
@@ -513,6 +510,7 @@ def run_unit_tests():
     packs_meta = list_packs(BASE_DIR)
     assert [p["id"] for p in packs_meta] == ["classic", "thinking_monkey"]
     tm_spec = load_pack("thinking_monkey", BASE_DIR)
+    MONKEY_HAND_LABELS = tm_spec.hand_gesture_labels
     assert len(tm_spec.memes) == 17 and tm_spec.idle is not None and tm_spec.uses_phone is True
     tm_expected = {m["id"] for m in tm_spec.memes}
 
@@ -1770,6 +1768,294 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
         print("[PASS] Multi-Pack hot-switch + Desktop First-Run Calibration stamp + Thinking Monkey Staring Idle verified!")
 
 
+def test_pack_spec_and_declarative_engine():
+    from meme_filter.pack_engine import (
+        discover_pack_ids,
+        normalize_pack_id,
+        validate_all_packs,
+        validate_pack,
+    )
+    from meme_filter.yolo_cup import (
+        YOLO_OBJECT_GROUPS,
+        is_valid_yolo_object,
+        normalize_yolo_object_name,
+    )
+
+    # 1. Built-in packs validate cleanly & both run 100% Pure JSON (no rules.py needed!)
+    errs = validate_all_packs(BASE_DIR, smoke_test=True)
+    assert not errs, f"Built-in pack validation failed: {errs}"
+    assert discover_pack_ids(BASE_DIR)[:2] == ["classic", "thinking_monkey"]
+    assert load_pack("classic", BASE_DIR).has_custom_rules is False
+    assert load_pack("thinking_monkey", BASE_DIR).has_custom_rules is False
+    assert normalize_pack_id("monkey", BASE_DIR) == "thinking_monkey"
+    assert normalize_pack_id("default", BASE_DIR) == "classic"
+
+    # 2. YOLO COCO helpers
+    assert normalize_yolo_object_name("Cell Phone") == "phone"
+    assert normalize_yolo_object_name("wine_glass") == "cup"
+    assert normalize_yolo_object_name("Banana") == "banana"
+    assert is_valid_yolo_object("banana") and is_valid_yolo_object("cat") and not is_valid_yolo_object("unicorn_laser")
+    assert "banana" in YOLO_OBJECT_GROUPS and len(YOLO_OBJECT_GROUPS["cup"]) == 2
+
+    # 3. Pure-JSON 3rd pack dropped into a temp directory (zero edits to repo files!)
+    def _write_png(path: Path, color=(40, 120, 220)):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        arr = np.full((64, 64, 3), color, dtype=np.uint8)
+        assert cv2.imwrite(str(path), arr)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_root = Path(tmp)
+        cat_dir = tmp_root / "packs" / "demo_cat"
+        for fname in ("rock.png", "call.png", "gun.png", "banana.png", "blep.png", "idle.png"):
+            _write_png(cat_dir / "assets" / fname)
+
+        cat_manifest = {
+            "schema_version": 2,
+            "id": "demo_cat",
+            "order": 30,
+            "aliases": ["cat"],
+            "name": "Demo Cat Pack",
+            "name_vi": "Bộ Mèo Demo",
+            "short_name": "Cat · 5",
+            "brand_name": "Cat Booth",
+            "description": "Zero-code pure JSON pack",
+            "description_vi": "Bộ thuần JSON không cần code",
+            "yolo_objects": ["cup", "banana"],
+            "idle_message_en": "Cat waiting...",
+            "idle_message_vi": "Mèo đang chờ...",
+            "idle": {
+                "id": "cat_idle",
+                "name": "Idle Cat",
+                "category": "Default",
+                "pose_en": "Do a pose",
+                "pose_vi": "Tạo dáng đi",
+                "file": "assets/idle.png",
+            },
+            "memes": [
+                {
+                    "id": "cat_rock",
+                    "name": "Rock Cat",
+                    "name_vi": "Mèo Rock",
+                    "category": "Cat Hands",
+                    "category_vi": "Tay Mèo",
+                    "kind": "hand",
+                    "sfx_profile": "boom",
+                    "pose_en": "Rock on",
+                    "pose_vi": "Giơ sừng rock",
+                    "file": "assets/rock.png",
+                    "triggers": ["rock_on"],
+                },
+                {
+                    "id": "cat_call",
+                    "name": "Call Cat",
+                    "category": "Cat Hands",
+                    "category_vi": "Tay Mèo",
+                    "kind": "hand",
+                    "sfx_profile": "ding",
+                    "pose_en": "Call me",
+                    "pose_vi": "Gọi cho mèo",
+                    "file": "assets/call.png",
+                    "triggers": ["call_me"],
+                },
+                {
+                    "id": "cat_gun",
+                    "name": "Gun Cat",
+                    "category": "Cat Hands",
+                    "category_vi": "Tay Mèo",
+                    "kind": "hand",
+                    "sfx_profile": "pop",
+                    "pose_en": "Finger gun",
+                    "pose_vi": "Bắn súng tay",
+                    "file": "assets/gun.png",
+                    "triggers": ["finger_gun"],
+                },
+                {
+                    "id": "cat_banana",
+                    "name": "Banana Cat",
+                    "category": "Objects",
+                    "category_vi": "Đồ Vật",
+                    "kind": "object",
+                    "sfx_profile": "bruh",
+                    "pose_en": "Hold a banana",
+                    "pose_vi": "Cầm chuối",
+                    "file": "assets/banana.png",
+                    "triggers": [{"id": "holding_object", "params": {"object": "banana"}, "debug_label": "holding_banana"}],
+                },
+                {
+                    "id": "cat_blep",
+                    "name": "Blep Cat",
+                    "category": "Facial expression",
+                    "category_vi": "Biểu cảm",
+                    "kind": "face",
+                    "sfx_profile": "pop",
+                    "pose_en": "Stick tongue out",
+                    "pose_vi": "Lè lưỡi",
+                    "file": "assets/blep.png",
+                    "triggers": ["tongue_out"],
+                },
+            ],
+        }
+        (cat_dir / "manifest.json").write_text(json.dumps(cat_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        assert validate_pack(cat_dir, base_dir=tmp_root, smoke_test=True) == []
+        assert discover_pack_ids(tmp_root) == ["demo_cat"]
+        assert normalize_pack_id("cat", tmp_root) == "demo_cat"
+
+        orig_lang = get_language()
+        try:
+            set_language("vi")
+            cat_vi = load_pack("demo_cat", base_dir=tmp_root)
+            assert cat_vi.name == "Bộ Mèo Demo"
+            assert cat_vi.description == "Bộ thuần JSON không cần code"
+            assert cat_vi.memes[0]["name"] == "Mèo Rock"
+            assert cat_vi.memes[0]["category"] == "Tay Mèo"
+            assert cat_vi.memes[0]["category_id"] == "Cat Hands"
+            assert cat_vi.idle_message == "Mèo đang chờ..."
+            assert cat_vi.yolo_objects == ("cup", "banana")
+            set_language("en")
+            cat_en = load_pack("demo_cat", base_dir=tmp_root)
+            assert cat_en.name == "Demo Cat Pack"
+            assert cat_en.memes[0]["name"] == "Rock Cat"
+            assert cat_en.memes[0]["file"] == "packs/demo_cat/assets/rock.png"
+        finally:
+            set_language(orig_lang)
+
+        # Trigger checks on pure-JSON pack
+        base = PersonalBaseline()
+        face = make_face()
+        assert classify_meme(FrameSignals(face=face, hands=[make_hand(ml_gesture="rock", ml_gesture_score=0.88)]), baseline=base, pack_id="demo_cat", base_dir=tmp_root)[0] == "cat_rock"
+        assert classify_meme(FrameSignals(face=face, hands=[make_hand(ml_gesture="call", ml_gesture_score=0.88)]), baseline=base, pack_id="demo_cat", base_dir=tmp_root)[0] == "cat_call"
+        assert classify_meme(FrameSignals(face=face, hands=[make_hand(ml_gesture="three_gun", ml_gesture_score=0.88)]), baseline=base, pack_id="demo_cat", base_dir=tmp_root)[0] == "cat_gun"
+        held_banana = FrameSignals(
+            face=face,
+            hands=[make_hand(palm=(0.50, 0.70))],
+            objects={"banana": [CupBox(0.45, 0.60, 0.56, 0.80, score=0.84, label="banana", kind="banana")]},
+            objects_held={"banana": True},
+        )
+        assert classify_meme(held_banana, baseline=base, pack_id="demo_cat", base_dir=tmp_root)[0] == "cat_banana"
+        desk_banana = FrameSignals(
+            face=face,
+            hands=[],
+            objects={"banana": [CupBox(0.82, 0.72, 0.94, 0.92, score=0.88, label="banana", kind="banana")]},
+            objects_held={"banana": False},
+        )
+        assert classify_meme(desk_banana, baseline=base, pack_id="demo_cat", base_dir=tmp_root)[0] is None
+        blep = FrameSignals(
+            face=make_face(blendshapes={"jawOpen": 0.25}),
+            face_expr=make_fx(tongue_out_score=0.92, mouth_dark_frac=0.12, has_tongue=True),
+        )
+        assert classify_meme(blep, baseline=base, pack_id="demo_cat", base_dir=tmp_root)[0] == "cat_blep"
+
+        # Renderer loads & renders pure-JSON 3rd pack cleanly
+        cat_ren = MemeRenderer(base_dir=tmp_root, pack_id="demo_cat")
+        assert len(cat_ren.images) == 5 and cat_ren.idle_image is not None
+        frame = np.zeros((360, 640, 3), dtype=np.uint8)
+        rendered = cat_ren.render(frame, DetectionResult("cat_rock", "cat_rock", 0.9, "Rock", FrameSignals(), pack_id="demo_cat"), mode="split", debug=True)
+        assert rendered.shape[0] > 0
+
+        # 4. Hybrid custom `rules.py` plugin augmenting declarative triggers
+        plugin_dir = tmp_root / "packs" / "custom_plugin"
+        _write_png(plugin_dir / "assets" / "puff.png")
+        _write_png(plugin_dir / "assets" / "ok.png")
+        (plugin_dir / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": 2,
+                    "id": "custom_plugin",
+                    "order": 40,
+                    "aliases": ["cat"],  # intentional duplicate alias to verify cross-pack check
+                    "name": "Custom Plugin",
+                    "short_name": "Plugin · 2",
+                    "description": "Hybrid rules.py test",
+                    "memes": [
+                        {
+                            "id": "puff",
+                            "name": "Puff",
+                            "category": "Facial expression",
+                            "kind": "face",
+                            "sfx_profile": "pop",
+                            "pose_en": "Puff cheeks",
+                            "pose_vi": "Phồng má",
+                            "file": "assets/puff.png",
+                            "triggers": [],
+                        },
+                        {
+                            "id": "ok_cat",
+                            "name": "OK",
+                            "category": "One hand",
+                            "kind": "hand",
+                            "sfx_profile": "ding",
+                            "pose_en": "Thumbs up",
+                            "pose_vi": "Giơ ngón cái",
+                            "file": "assets/ok.png",
+                            "triggers": ["thumbs_up"],
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        (plugin_dir / "rules.py").write_text(
+            "def classify(signals, baseline=None, face_expressions_enabled=True, declarative_classify=None):\n"
+            "    if signals.face and signals.face.blendshapes.get('cheekPuff', 0.0) >= 0.6:\n"
+            "        return 'puff', 0.91, 'cheekPuff', [('puff', 0.91, 'cheekPuff')]\n"
+            "    return declarative_classify(signals, baseline=baseline, face_expressions_enabled=face_expressions_enabled)\n",
+            encoding="utf-8",
+        )
+        assert validate_pack(plugin_dir, base_dir=tmp_root, smoke_test=True) == []
+        spec_p = load_pack("custom_plugin", base_dir=tmp_root)
+        assert spec_p.has_custom_rules is True
+        assert classify_meme(FrameSignals(face=make_face(blendshapes={"cheekPuff": 0.8})), baseline=base, pack_id="custom_plugin", base_dir=tmp_root)[0] == "puff"
+        assert classify_meme(FrameSignals(face=face, hands=[make_hand(is_thumbs_up=True, ml_gesture="like", ml_gesture_score=0.92)]), baseline=base, pack_id="custom_plugin", base_dir=tmp_root)[0] == "ok_cat"
+
+        all_errs = validate_all_packs(tmp_root, smoke_test=False)
+        flat_errs = [e for errs in all_errs.values() for e in errs]
+        assert any("alias 'cat' conflicts with pack" in e for e in flat_errs), f"Expected alias conflict error, got {all_errs}"
+
+        # 5. Validator rejects invalid triggers, missing assets, traversal & bad sfx_profile
+        bad_dir = tmp_root / "packs" / "bad_pack"
+        bad_dir.mkdir(parents=True, exist_ok=True)
+        (bad_dir / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "id": "bad_pack",
+                    "name": "Bad",
+                    "short_name": "Bad",
+                    "description": "Invalid test",
+                    "memes": [
+                        {
+                            "id": "m1",
+                            "name": "M1",
+                            "category": "One hand",
+                            "pose_en": "Pose",
+                            "pose_vi": "Dáng",
+                            "sfx_profile": "laser_beam",
+                            "file": "../demo_cat/assets/rock.png",
+                            "triggers": ["nonexistent_trigger"],
+                        },
+                        {
+                            "id": "m2",
+                            "name": "M2",
+                            "category": "One hand",
+                            "pose_en": "Pose",
+                            "pose_vi": "Dáng",
+                            "file": "assets/missing.png",
+                            "triggers": ["thumbs_up"],
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        bad_errs = "\n".join(validate_pack(bad_dir, base_dir=tmp_root, smoke_test=False))
+        assert "path traversal" in bad_errs
+        assert "nonexistent_trigger" in bad_errs
+        assert "laser_beam" in bad_errs
+        assert "missing.png" in bad_errs
+
+    print("[PASS] Pack Spec v2 auto-discovery, pure-JSON 3rd pack, custom rules.py plugin & validator verified!")
+
+
 if __name__ == "__main__":
     import argparse
 
@@ -1778,6 +2064,7 @@ if __name__ == "__main__":
     cli = ap.parse_args()
 
     run_unit_tests()
+    test_pack_spec_and_declarative_engine()
     test_android_usb_selection()
     test_classic_pikachu()
     test_auto_capture()

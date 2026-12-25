@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 
 from meme_filter.i18n import browser_script
-from meme_filter.packs import list_packs, load_pack
+from meme_filter.pack_engine import list_packs, load_pack
 
 
 mimetypes.add_type("image/webp", ".webp")

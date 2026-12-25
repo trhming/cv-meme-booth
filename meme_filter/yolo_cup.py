@@ -1,7 +1,8 @@
-"""Fast CPU YOLO11n / YOLOv8n ONNX detector for held cups, mugs & smartphones (COCO classes 40, 41, 67)."""
+"""Fast CPU YOLO11n / YOLOv8n ONNX detector for held COCO objects (default: cups, wine glasses & smartphones)."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,7 +12,20 @@ import onnxruntime as ort
 
 from meme_filter.onnx_utils import make_onnx_session_options
 
-# Standard COCO 80-class indices
+# Exact COCO 80-class taxonomy matching Ultralytics YOLO11n / YOLOv8n outputs
+COCO_CLASS_NAMES: tuple[str, ...] = (
+    "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat", "traffic light",
+    "fire hydrant", "stop sign", "parking meter", "bench", "bird", "cat", "dog", "horse", "sheep", "cow",
+    "elephant", "bear", "zebra", "giraffe", "backpack", "umbrella", "handbag", "tie", "suitcase", "frisbee",
+    "skis", "snowboard", "sports ball", "kite", "baseball bat", "baseball glove", "skateboard", "surfboard",
+    "tennis racket", "bottle", "wine glass", "cup", "fork", "knife", "spoon", "bowl", "banana", "apple",
+    "sandwich", "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "chair", "couch",
+    "potted plant", "bed", "dining table", "toilet", "tv", "laptop", "mouse", "remote", "keyboard",
+    "cell phone", "microwave", "oven", "toaster", "sink", "refrigerator", "book", "clock", "vase",
+    "scissors", "teddy bear", "hair drier", "toothbrush",
+)
+
+# Standard COCO 80-class indices for built-in defaults
 COCO_WINE_GLASS = 40
 COCO_CUP = 41
 COCO_CELL_PHONE = 67
@@ -21,6 +35,39 @@ TARGET_CLASS_MAP: dict[int, tuple[str, str]] = {
     COCO_CUP: ("cup", "cup"),
     COCO_CELL_PHONE: ("cell phone", "phone"),
 }
+
+YOLO_OBJECT_GROUPS: dict[str, tuple[int, ...]] = {
+    name: (idx,) for idx, name in enumerate(COCO_CLASS_NAMES)
+}
+YOLO_OBJECT_GROUPS["cup"] = (COCO_WINE_GLASS, COCO_CUP)
+YOLO_OBJECT_GROUPS["phone"] = (COCO_CELL_PHONE,)
+
+_YOLO_ALIASES: dict[str, str] = {
+    "cell phone": "phone",
+    "cell_phone": "phone",
+    "smartphone": "phone",
+    "wine glass": "cup",
+    "wine_glass": "cup",
+    "mug": "cup",
+}
+
+
+def normalize_yolo_object_name(name: str) -> str:
+    """Normalize a pack-declared YOLO COCO object name (maps aliases like 'cell phone' -> 'phone')."""
+    raw = str(name or "").strip().lower()
+    raw_space = raw.replace("_", " ")
+    if raw in _YOLO_ALIASES:
+        return _YOLO_ALIASES[raw]
+    if raw_space in _YOLO_ALIASES:
+        return _YOLO_ALIASES[raw_space]
+    if raw_space in YOLO_OBJECT_GROUPS:
+        return raw_space
+    return raw
+
+
+def is_valid_yolo_object(name: str) -> bool:
+    """Return True if `name` maps to a supported COCO object class or semantic group."""
+    return normalize_yolo_object_name(name) in YOLO_OBJECT_GROUPS
 
 
 @dataclass
@@ -100,8 +147,12 @@ class YoloCupDetector:
         self.input_name = inp.name
         self.input_size = int(inp.shape[2]) if isinstance(inp.shape[2], int) else 640
 
-    def detect_objects(self, bgr: np.ndarray) -> tuple[list[YoloCupBox], list[YoloCupBox]]:
-        """Detect cups/wine glasses AND cell phones in a single YOLO11n ONNX pass."""
+    def detect_all_objects(
+        self,
+        bgr: np.ndarray,
+        extra_objects: Sequence[str] = (),
+    ) -> tuple[list[YoloCupBox], list[YoloCupBox], dict[str, list[YoloCupBox]]]:
+        """Detect cups/wine glasses, cell phones, and optional pack-declared COCO classes in 1 ONNX pass."""
         h_orig, w_orig = bgr.shape[:2]
         padded, scale, pad_x, pad_y = _letterbox(bgr, self.input_size)
 
@@ -111,7 +162,11 @@ class YoloCupDetector:
         out = self.session.run(None, {self.input_name: blob})[0]
         preds = out[0].T  # [8400, 84]
 
-        def _extract_group(class_ids: list[int], thr: float) -> list[YoloCupBox]:
+        def _extract_group(
+            class_ids: list[int],
+            thr: float,
+            override_kind: str | None = None,
+        ) -> list[YoloCupBox]:
             cls_scores = np.stack([preds[:, 4 + cid] for cid in class_ids], axis=1)
             best_col = np.argmax(cls_scores, axis=1)
             best_scores = cls_scores[np.arange(len(preds)), best_col]
@@ -144,7 +199,11 @@ class YoloCupDetector:
                 if (nx2 - nx1) < 0.028 or (ny2 - ny1) < 0.038:
                     continue
                 cid = class_ids[int(sel_cols[idx])]
-                lbl, kind = TARGET_CLASS_MAP[cid]
+                if override_kind is not None:
+                    lbl = COCO_CLASS_NAMES[cid] if 0 <= cid < len(COCO_CLASS_NAMES) else override_kind
+                    kind = override_kind
+                else:
+                    lbl, kind = TARGET_CLASS_MAP[cid]
                 items.append(
                     YoloCupBox(
                         x1=nx1,
@@ -161,6 +220,20 @@ class YoloCupDetector:
 
         cups = _extract_group([COCO_CUP, COCO_WINE_GLASS], self.score_threshold)
         phones = _extract_group([COCO_CELL_PHONE], self.phone_threshold)
+        extras: dict[str, list[YoloCupBox]] = {}
+        for raw_name in extra_objects:
+            norm_name = normalize_yolo_object_name(raw_name)
+            if norm_name in ("cup", "phone") or norm_name in extras:
+                continue
+            cids = YOLO_OBJECT_GROUPS.get(norm_name)
+            if not cids:
+                continue
+            extras[norm_name] = _extract_group(list(cids), self.score_threshold, override_kind=norm_name)
+        return cups, phones, extras
+
+    def detect_objects(self, bgr: np.ndarray) -> tuple[list[YoloCupBox], list[YoloCupBox]]:
+        """Detect cups/wine glasses AND cell phones in a single YOLO11n ONNX pass."""
+        cups, phones, _ = self.detect_all_objects(bgr, extra_objects=())
         return cups, phones
 
     def detect(self, bgr: np.ndarray) -> list[YoloCupBox]:
