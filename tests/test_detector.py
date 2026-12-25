@@ -588,6 +588,7 @@ def run_unit_tests():
     assert decoded_qr == qr_url, f"QR decode mismatch: {decoded_qr!r} != {qr_url!r}"
 
     # 6b. Local cameras, Multi-Distro Linux Detector (Arch/CachyOS/Manjaro, Ubuntu/Debian, Fedora, RHEL/Rocky, openSUSE, Void, Alpine)
+    from app import should_mirror_frame
     from meme_filter.camera_sources import MIN_SCRCPY_VERSION, _parse_scrcpy_version, detect_linux_distro_plan
     cams = list_local_cameras()
     assert isinstance(cams, list)
@@ -598,6 +599,13 @@ def run_unit_tests():
     assert _parse_scrcpy_version("scrcpy 2.4 <https://github.com/Genymobile/scrcpy>") < MIN_SCRCPY_VERSION
     assert _parse_scrcpy_version("scrcpy 2.5 <https://github.com/Genymobile/scrcpy>") >= MIN_SCRCPY_VERSION
     assert _parse_scrcpy_version("scrcpy 3.1 <https://github.com/Genymobile/scrcpy>") == (3, 1)
+    # Mirror behavior: standard webcam mirrors by default; Android USB & rear phone cam skip flip; explicit override wins
+    assert should_mirror_frame(None, no_mirror_flag=False, is_android_usb=False) is True
+    assert should_mirror_frame(None, no_mirror_flag=True, is_android_usb=False) is False
+    assert should_mirror_frame(None, no_mirror_flag=False, is_android_usb=True) is False
+    assert should_mirror_frame(None, no_mirror_flag=False, is_android_usb=False, is_rear_camera=True) is False
+    assert should_mirror_frame(True, no_mirror_flag=True, is_android_usb=True, is_rear_camera=True) is True
+    assert should_mirror_frame(False, no_mirror_flag=False, is_android_usb=False) is False
 
     no_which = lambda _name: None
     p_cachy = detect_linux_distro_plan('ID=cachyos\nID_LIKE=arch\nPRETTY_NAME="CachyOS"', which_fn=no_which, kernel_release="7.4.0-2-cachyos", headers_exist=False)
@@ -654,13 +662,17 @@ def run_unit_tests():
             req_f = urllib.request.Request(
                 f"{base_p}/phone/frame",
                 data=jpg_bytes,
-                headers={"Content-Type": "image/jpeg"},
+                headers={
+                    "Content-Type": "image/jpeg",
+                    "X-Camera-Facing": "environment",
+                },
                 method="POST",
             )
             with urllib.request.urlopen(req_f, timeout=5, context=ctx) as r:
                 resp_f = json.loads(r.read().decode("utf-8"))
                 assert r.status == 200 and resp_f["ok"] is True and resp_f["active_meme_name"] == "Absolute Cinema"
             assert psrv.is_connected() is True
+            assert psrv.facing == "environment"
             got_frame = psrv.get_latest_frame()
             assert got_frame is not None and got_frame.shape[0] > 100
         finally:
@@ -1179,6 +1191,7 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                 ("/", b"vcamPopover"),
                 ("/", b"btnOptions"),
                 ("/", b"optionsPopover"),
+                ("/", b"btnMirror"),
                 ("/", b"fpsReadout"),
                 ("/", b'data-cv-fps="0"'),
                 ("/app.js", b"cv_fps_limit"),

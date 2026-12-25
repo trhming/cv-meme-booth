@@ -151,6 +151,7 @@
   const pillTwoPeople = document.getElementById("pillTwoPeople");
   const lblTwoPeople = document.getElementById("lblTwoPeople");
   const pillDebug = document.getElementById("pillDebug");
+  const pillMirror = document.getElementById("pillMirror");
   const pillAutoCapture = document.getElementById("pillAutoCapture");
 
   const captureControl = document.getElementById("captureControl");
@@ -164,6 +165,7 @@
   const btnTwoPeople = document.getElementById("btnTwoPeople");
   const btnSfx = document.getElementById("btnSfx");
   const btnDebug = document.getElementById("btnDebug");
+  const btnMirror = document.getElementById("btnMirror");
   const btnCalib = document.getElementById("btnCalib");
   const btnStrip = document.getElementById("btnStrip");
   const btnSnap = document.getElementById("btnSnap");
@@ -915,6 +917,7 @@
     });
   }
   btnDebug.addEventListener("click", () => sendControl("toggle", "debug"));
+  if (btnMirror) btnMirror.addEventListener("click", () => sendControl("toggle", "mirror"));
   btnCalib.addEventListener("click", () => {
     closeOptionsPopover();
     sendControl("calibrate", "1");
@@ -1083,6 +1086,12 @@
     btnDebug.setAttribute("aria-pressed", String(dbgOn));
     if (pillDebug) pillDebug.textContent = dbgOn ? t("ON") : t("OFF");
     debugChips.classList.toggle("hidden", !dbgOn);
+
+    if (btnMirror && typeof state.mirror === "boolean") {
+      btnMirror.classList.toggle("active", state.mirror);
+      btnMirror.setAttribute("aria-pressed", String(state.mirror));
+      if (pillMirror) pillMirror.textContent = state.mirror ? t("ON") : t("OFF");
+    }
 
     if (typeof state.face_expressions === "boolean") {
       btnFaceExpr.classList.toggle("active", state.face_expressions);

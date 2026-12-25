@@ -83,6 +83,26 @@ def on_off(enabled: bool) -> str:
     return tr("ON") if enabled else tr("OFF")
 
 
+def should_mirror_frame(
+    mirror_override: bool | None,
+    no_mirror_flag: bool,
+    is_android_usb: bool,
+    is_rear_camera: bool = False,
+) -> bool:
+    """Return whether to horizontally flip the incoming camera frame.
+
+    Standard webcams and front phone cameras mirror by default unless `--no-mirror`
+    is passed. Android USB (`scrcpy`) and rear phone cameras (`environment`) skip
+    automatic mirroring so text and left/right orientation stay natural.
+    An explicit user toggle (`mirror_override`) always takes precedence.
+    """
+    if mirror_override is not None:
+        return bool(mirror_override)
+    if no_mirror_flag or is_android_usb or is_rear_camera:
+        return False
+    return True
+
+
 def load_cv_fps(path: Path) -> int:
     """The interactive preset is shared by all packs and both interfaces."""
     try:
@@ -416,9 +436,14 @@ def main() -> int:
     cur_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or args.height
 
     local_cams_cache = list_local_cameras(active_index=init_cam_index)
+    init_is_android_usb = False
     for c in local_cams_cache:
         if c["id"] == init_source_id:
-            init_source_label = f"Cam {c['index']}"
+            if "android usb" in c.get("name", "").lower():
+                init_is_android_usb = True
+                init_source_label = "Android USB"
+            else:
+                init_source_label = f"Cam {c['index']}"
             break
 
     state: dict = {
@@ -442,6 +467,8 @@ def main() -> int:
         "source_id": init_source_id,
         "source_label": init_source_label,
         "local_index": init_cam_index,
+        "is_android_usb": init_is_android_usb,
+        "mirror_override": None,
         "last_url": args.camera_url,
         "pending_source": None,
         "local_cameras": local_cams_cache,
@@ -460,6 +487,7 @@ def main() -> int:
     strip_session = PhotoStripSession(total_shots=4, countdown_sec=5.0, flash_sec=0.22)
     cam_fps_times: deque[float] = deque(maxlen=25)
     last_phone_ts: float = 0.0
+    last_phone_facing: str = "user"
 
     android_usb = AndroidUsbCamManager()
 
@@ -542,6 +570,20 @@ def main() -> int:
     def toggle_auto_capture():
         state["auto_capture"] = not state["auto_capture"]
         set_toast(tr("Hold a pose for 3 seconds to take a photo.") if state["auto_capture"] else tr("Auto capture off"))
+
+    def is_mirror_enabled() -> bool:
+        is_rear_phone = state["source_id"] == "phone_web" and phone_server.facing == "environment"
+        return should_mirror_frame(
+            state["mirror_override"],
+            args.no_mirror,
+            state["is_android_usb"],
+            is_rear_camera=is_rear_phone,
+        )
+
+    def toggle_mirror():
+        nxt = not is_mirror_enabled()
+        state["mirror_override"] = nxt
+        set_toast(tr("Mirror camera: {}", on_off(nxt)))
 
     def set_cv_fps(fps: int):
         # Serialize concurrent changes from multiple Web Booth tabs.
@@ -714,6 +756,8 @@ def main() -> int:
             elif key == "toggle":
                 if value == "auto_capture":
                     toggle_auto_capture()
+                elif value == "mirror":
+                    toggle_mirror()
                 elif value == "two_people":
                     toggle_two_people()
                 elif value == "debug":
@@ -857,6 +901,7 @@ def main() -> int:
                 "calibrated": detector.personal.baseline.calibrated,
                 "trained_count": len(detector.personal.trained_meme_ids()),
                 "debug": state["debug"],
+                "mirror": is_mirror_enabled(),
                 "face_expressions": detector.face_expressions_enabled,
                 "camera_source": state["source_id"],
                 "camera_label": state["source_label"],
@@ -897,7 +942,7 @@ def main() -> int:
             "  [M] Change layout (split / PiP / full screen)  |  [F] Toggle facial expressions\n"
             "  [R] Change resolution  |  [B] Calibrate for 2s  |  [C] Switch cameras\n"
             "  [A] Toggle auto capture (hold a pose for 3s)  |  [4] 4-cut strip  |  [2] 2-person mode\n"
-            "  [V] Virtual cam  |  [I] Detection FPS  |  [S] Capture  |  [Q] Quit\n"
+            "  [V] Virtual cam  |  [I] Detection FPS  |  [H] Mirror  |  [S] Capture  |  [Q] Quit\n"
             "  [T] Teach a pose ([ / ], SPACE, X)  |  [P] Engine  |  [D] Debug\n"
         )
 
@@ -926,6 +971,8 @@ def main() -> int:
                     state["source_id"] = "phone_web"
                     state["source_label"] = tr("Phone · Web QR")
                     state["local_index"] = None
+                    state["is_android_usb"] = False
+                    state["mirror_override"] = None
                     cv_worker.reset()
                     cam_fps_times.clear()
                     set_toast(tr("Switched to phone camera. Scan the QR code and start streaming on your phone."), 4.0)
@@ -937,11 +984,14 @@ def main() -> int:
                         state["source_id"] = pending_src
                         state["local_index"] = new_idx
                         cam_entry = next((c for c in state["local_cameras"] if c["id"] == pending_src), None)
-                        short_nm = f"Cam {new_idx}" if cam_entry is None else (
-                            "Android USB" if (android_usb.is_running() and android_usb.status().get("active_index") == new_idx)
-                            else f"Cam {new_idx}"
+                        is_usb_cam = bool(
+                            (android_usb.is_running() and android_usb.status().get("active_index") == new_idx)
+                            or (cam_entry is not None and "android usb" in cam_entry.get("name", "").lower())
                         )
+                        short_nm = "Android USB" if is_usb_cam else f"Cam {new_idx}"
                         state["source_label"] = short_nm
+                        state["is_android_usb"] = is_usb_cam
+                        state["mirror_override"] = None
                         cv_worker.reset()
                         cam_fps_times.clear()
                         set_toast(tr("Switched to {}", cam_entry['name'] if cam_entry else short_nm), 3.0)
@@ -959,6 +1009,8 @@ def main() -> int:
                         state["source_id"] = pending_src
                         state["source_label"] = "IP Camera"
                         state["local_index"] = None
+                        state["is_android_usb"] = False
+                        state["mirror_override"] = None
                         cv_worker.reset()
                         cam_fps_times.clear()
                         set_toast(tr("Connected to IP camera: {}", url_v), 3.5)
@@ -1049,6 +1101,7 @@ def main() -> int:
                                 "mode": MODES[state["mode_idx"]],
                                 "engine": detector.detection_mode,
                                 "debug": state["debug"],
+                                "mirror": is_mirror_enabled(),
                                 "calibrated": detector.personal.baseline.calibrated,
                                 "trained_counts": {k: len(v) for k, v in detector.personal.samples.items()},
                                 "job": None,
@@ -1073,6 +1126,10 @@ def main() -> int:
                 if cur_phone_ts == last_phone_ts:
                     time.sleep(0.012)
                     continue
+                cur_phone_facing = phone_server.facing
+                if cur_phone_facing != last_phone_facing:
+                    last_phone_facing = cur_phone_facing
+                    state["mirror_override"] = None
                 last_phone_ts = cur_phone_ts
             else:
                 if cap is None:
@@ -1085,7 +1142,8 @@ def main() -> int:
 
             state["cur_res"] = (frame.shape[1], frame.shape[0])
 
-            if not args.no_mirror:
+            mirror_active = is_mirror_enabled()
+            if mirror_active:
                 frame = cv2.flip(frame, 1)
 
             now = time.monotonic()
@@ -1218,7 +1276,7 @@ def main() -> int:
                 v_mode = MODES[state["mode_idx"]] if virtual_cam.mode == "auto" else virtual_cam.mode
                 v_dbg = virtual_cam.show_debug
                 v_flip = virtual_cam.flip_output
-                v_unmirror = not args.no_mirror
+                v_unmirror = mirror_active
                 v_frame = frame.copy()
                 v_res = result
                 v_manual = manual_id
@@ -1291,6 +1349,7 @@ def main() -> int:
                         "mode": MODES[state["mode_idx"]],
                         "engine": detector.detection_mode,
                         "debug": state["debug"],
+                        "mirror": mirror_active,
                         "calibrated": detector.personal.baseline.calibrated,
                         "trained_counts": trained_counts,
                         "job": banner_overlay,
@@ -1368,6 +1427,8 @@ def main() -> int:
                     break
                 elif key in (ord("a"), ord("A")):
                     toggle_auto_capture()
+                elif key in (ord("h"), ord("H")):
+                    toggle_mirror()
                 elif key == ord("4"):
                     toggle_photo_strip("toggle")
                 elif key == ord("2"):

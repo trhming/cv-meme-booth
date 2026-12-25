@@ -415,6 +415,7 @@ class PhoneCameraServer:
 
         self._lock = threading.Lock()
         self._latest_bgr: np.ndarray | None = None
+        self._latest_facing: str = "user"
         self._last_frame_ts: float = 0.0
         self._frame_times: deque[float] = deque(maxlen=20)
 
@@ -496,9 +497,12 @@ class PhoneCameraServer:
                 if bgr is None:
                     self._send(HTTPStatus.BAD_REQUEST, b'{"error":"invalid jpeg"}', "application/json")
                     return
+                facing_hdr = (self.headers.get("X-Camera-Facing") or "user").strip().lower()
+                facing = "environment" if facing_hdr in ("environment", "back", "rear") else "user"
                 now = time.monotonic()
                 with parent._lock:
                     parent._latest_bgr = bgr
+                    parent._latest_facing = facing
                     parent._last_frame_ts = now
                     parent._frame_times.append(now)
 
@@ -561,6 +565,11 @@ class PhoneCameraServer:
             except Exception:
                 pass
             self._server = None
+
+    @property
+    def facing(self) -> str:
+        with self._lock:
+            return self._latest_facing
 
     def get_latest_frame(self, max_age_sec: float = 2.5) -> np.ndarray | None:
         now = time.monotonic()

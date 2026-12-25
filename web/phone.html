@@ -305,7 +305,10 @@
               try {
                 const res = await fetch("/phone/frame", {
                   method: "POST",
-                  headers: { "Content-Type": "image/jpeg" },
+                  headers: {
+                    "Content-Type": "image/jpeg",
+                    "X-Camera-Facing": facingMode,
+                  },
                   body: blob,
                 });
                 if (res.ok) {

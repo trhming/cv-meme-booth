@@ -448,5 +448,8 @@
   "Hold a pose for 3s for hands-free shot": "Giữ yên 3 giây để chụp rảnh tay",
   "EmotiEffLib + LibreFace AU face memes": "Biểu cảm mặt (EmotiEffLib + LibreFace AU)",
   "Detect 2 faces & 4 hands simultaneously": "Nhận diện 2 khuôn mặt & 4 bàn tay cùng lúc",
-  "Landmarks, gestures & AI telemetry": "Khung xương, cử chỉ & thông số AI"
+  "Landmarks, gestures & AI telemetry": "Khung xương, cử chỉ & thông số AI",
+  "Mirror camera": "Lật gương camera",
+  "Flip camera feed horizontally": "Đảo trái–phải khung hình camera",
+  "Mirror camera: {}": "Lật gương camera: {}"
 }
