@@ -911,15 +911,34 @@ def run_unit_tests():
                 assert b"btnPhoneRotate" in body and b"btnPhoneFlipH" in body and b"btnPhoneFlipV" in body
             with urllib.request.urlopen(f"{base_p}/i18n.js", timeout=3, context=ctx) as r:
                 assert b"Stream camera to PC" in r.read()
-            req_pctrl = urllib.request.Request(
-                f"{base_p}/phone/control",
-                data=json.dumps({"key": "rotate", "value": "cw"}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req_pctrl, timeout=3, context=ctx) as r:
-                resp_pc = json.loads(r.read().decode("utf-8"))
-                assert r.status == 200 and resp_pc["ok"] is True and resp_pc["rotation"] == 90
+            from concurrent.futures import ThreadPoolExecutor
+            from urllib.error import HTTPError
+
+            def phone_post(route, session="", data=b"", **headers):
+                if session:
+                    headers["X-Stream-Id"] = session
+                request = urllib.request.Request(f"{base_p}/phone/{route}", data=data, headers=headers)
+                try:
+                    with urllib.request.urlopen(request, timeout=5, context=ctx) as response:
+                        return response.status, json.load(response)
+                except HTTPError as error:
+                    with error:
+                        return error.code, json.load(error)
+
+            # Even simultaneous starts from two tabs on the same host have a single winner.
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = sorted(pool.map(phone_post, ["start", "start"]))
+            assert [code for code, _ in results] == [200, 409]
+            owner = results[0][1]["stream_id"]
+            assert owner and psrv.info()["stream_active"] and owner not in json.dumps(psrv.info())
+            with urllib.request.urlopen(f"{base_p}/phone/status", timeout=3, context=ctx) as response:
+                status = json.load(response)
+                assert status["stream_active"] and owner not in json.dumps(status)
+            control = json.dumps({"key": "rotate", "value": "cw"}).encode()
+            assert phone_post("control", "", control)[0] == 409
+            assert phone_post("control", "other", control)[0] == 409
+            code, resp_pc = phone_post("control", owner, control)
+            assert code == 200 and resp_pc["ok"] and resp_pc["rotation"] == 90
             assert phone_ctrl_log == [("rotate", "cw")]
             if pinfo["https"]:
                 # Plain HTTP hit on HTTPS port should return 302 redirect cleanly (no TCP RST / SO_ERROR)
@@ -931,39 +950,45 @@ def run_unit_tests():
                     assert b"302 Found" in raw_resp and b"https://" in raw_resp, f"Expected 302 HTTPS redirect, got {raw_resp!r}"
 
             jpg_bytes = (BASE_DIR / "packs" / "classic" / "assets" / "absolute_cinema.jpg").read_bytes()
-            req_f = urllib.request.Request(
-                f"{base_p}/phone/frame",
-                data=jpg_bytes,
-                headers={
+            def send_frame(session, seq, facing="user"):
+                return phone_post("frame", session, jpg_bytes, **{
                     "Content-Type": "image/jpeg",
-                    "X-Camera-Facing": "environment",
-                    "X-Frame-Seq": "5",
-                    "X-Stream-Id": "stream-1",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(req_f, timeout=5, context=ctx) as r:
-                resp_f = json.loads(r.read().decode("utf-8"))
-                assert r.status == 200 and resp_f["ok"] is True and resp_f["active_meme_name"] == "Absolute Cinema"
-            assert psrv.is_connected() is True
-            assert psrv.facing == "environment"
-            # Out-of-order late frame (seq 3 < 5 in same stream) must NOT overwrite facing/frame
-            req_old = urllib.request.Request(
-                f"{base_p}/phone/frame",
-                data=jpg_bytes,
-                headers={
-                    "Content-Type": "image/jpeg",
-                    "X-Camera-Facing": "user",
-                    "X-Frame-Seq": "3",
-                    "X-Stream-Id": "stream-1",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(req_old, timeout=5, context=ctx) as r:
-                assert r.status == 200
-            assert psrv.facing == "environment"
-            got_frame = psrv.get_latest_frame()
-            assert got_frame is not None and got_frame.shape[0] > 100
+                    "X-Camera-Facing": facing,
+                    "X-Frame-Seq": str(seq),
+                })
+
+            code, resp_f = send_frame(owner, 5, "environment")
+            assert code == 200 and resp_f["ok"] and resp_f["active_meme_name"] == "Absolute Cinema"
+            assert psrv.is_connected() and psrv.facing == "environment"
+            assert send_frame(owner, 3)[0] == 200  # Late frame cannot overwrite the latest one.
+            assert send_frame("other", 10)[0] == 409
+            assert send_frame("", 10)[0] == 409
+            assert phone_post("stop", "other")[0] == 409
+            assert psrv.facing == "environment" and psrv.get_latest_frame().shape[0] > 100
+            assert phone_post("stop", owner)[0] == 200
+            assert not psrv.is_connected() and psrv.get_latest_frame() is None
+            assert send_frame(owner, 6)[0] == 409
+
+            second = phone_post("start")[1]["stream_id"]
+            assert second != owner and send_frame(second, 1)[0] == 200
+            assert phone_post("stop", owner)[0] == 409
+            assert phone_post("control", owner, control)[0] == 409
+            assert send_frame(owner, 7, "environment")[0] == 409
+            assert psrv.facing == "user" and psrv.phone_fps() == 0
+            psrv.disconnect()
+            assert psrv.running and psrv.url == pinfo["url"] and not psrv.info()["stream_active"]
+            assert send_frame(second, 2)[0] == 409
+            assert phone_post("control", second, control)[0] == 409
+
+            # Simulate an interrupted connection, without sleeping in the test suite.
+            third = phone_post("start")[1]["stream_id"]
+            assert send_frame(third, 1)[0] == 200
+            with psrv._lock:
+                psrv._expires_at -= psrv.STREAM_TIMEOUT
+            assert phone_post("start")[0] == 200
+            assert not psrv.is_connected() and send_frame(third, 2)[0] == 409
+            assert phone_ctrl_log == [("rotate", "cw")]
+            print("[PASS] Exclusive phone streaming, controls, handoff, disconnect and timeout verified.")
         finally:
             if idle_sock is not None:
                 idle_sock.close()

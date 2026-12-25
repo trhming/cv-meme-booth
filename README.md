@@ -175,6 +175,15 @@ python3 run.py --setup-only                         # Install dependencies, down
 
 ### Phone camera tips
 
+**Switch phones without changing the QR code**
+
+Only one phone can stream and control rotation or flipping at a time. If a second phone tries to stream, it sees a busy message.
+
+1. Tap **Stop streaming** on the first phone. Alternatively, open the camera picker on the PC, select **Phone · Web QR** and click **Disconnect phone**. This keeps the QR server running.
+2. On the second phone, scan the same QR code or use the page you already opened. Tap **Stream camera to PC**.
+
+If the first phone loses its connection, the booth releases the camera after 2.5 seconds without a new frame. Tap **Stream camera to PC** again to reconnect.
+
 **Option B (QR code)** — Connect the phone and computer to the same Wi-Fi. If UFW blocks the connection, replace `<PHONE_IP>` with the phone's IP address on that network. If you changed `--phone-port`, replace `8766` with the port in the `/phone` address beside the QR code.
 
 ```bash

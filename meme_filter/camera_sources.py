@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import secrets
 import shlex
 import shutil
 import socket
@@ -411,6 +412,8 @@ class PhoneCameraServer:
     can stream its camera to Meme Booth via `/phone` + QR code without installing an app.
     """
 
+    STREAM_TIMEOUT = 2.5
+
     def __init__(
         self,
         port: int = 8766,
@@ -427,12 +430,14 @@ class PhoneCameraServer:
         self._status_provider = status_provider
         self._control_handler = control_handler
 
-        self._lock = threading.Lock()
+        # Orientation controls can read facing while holding the session lock.
+        self._lock = threading.RLock()
         self._frame_cond = threading.Condition(self._lock)
         self._latest_bgr: np.ndarray | None = None
         self._latest_facing: str = "user"
         self._last_frame_ts: float = 0.0
-        self._last_stream_id: str = ""
+        self._stream_id = ""
+        self._expires_at = 0.0
         self._last_seq: int = 0
         self._frame_times: deque[float] = deque(maxlen=20)
 
@@ -447,6 +452,26 @@ class PhoneCameraServer:
     @property
     def running(self) -> bool:
         return self._server is not None
+
+    def _active_stream_locked(self) -> str:
+        if self._stream_id and time.monotonic() >= self._expires_at:
+            self._clear_stream_locked()
+        return self._stream_id
+
+    def _clear_stream_locked(self):
+        self._stream_id = ""
+        self._expires_at = 0.0
+        self._last_seq = 0
+        self._latest_bgr = None
+        self._latest_facing = "user"
+        self._last_frame_ts = 0.0
+        self._frame_times.clear()
+        self._frame_cond.notify_all()
+
+    def disconnect(self):
+        """Revoke the current stream without changing the QR code."""
+        with self._frame_cond:
+            self._clear_stream_locked()
 
     def start(self) -> dict[str, Any]:
         if self._server is not None:
@@ -492,6 +517,8 @@ class PhoneCameraServer:
                     return
                 if path == "/phone/status":
                     st = parent._status_provider() if parent._status_provider else {}
+                    with parent._lock:
+                        st = {**st, "stream_active": bool(parent._active_stream_locked())}
                     self._send(
                         HTTPStatus.OK,
                         json.dumps(st, ensure_ascii=False).encode("utf-8"),
@@ -500,8 +527,32 @@ class PhoneCameraServer:
                     return
                 self._send(HTTPStatus.NOT_FOUND, b"Not Found", "text/plain")
 
+            def _conflict(self):
+                self._send(HTTPStatus.CONFLICT, b'{"ok":false}', "application/json")
+
             def do_POST(self):
                 path = self.path.split("?", 1)[0]
+                stream_id = self.headers.get("X-Stream-Id", "")
+                if path in ("/phone/start", "/phone/stop"):
+                    if self.headers.get("Content-Length", "0") != "0":
+                        self.send_error(HTTPStatus.BAD_REQUEST)
+                        return
+                    with parent._frame_cond:
+                        active = parent._active_stream_locked()
+                        if path == "/phone/start" and not active and self.server is parent._server:
+                            parent._stream_id = secrets.token_urlsafe(24)
+                            parent._expires_at = time.monotonic() + parent.STREAM_TIMEOUT
+                            result = {"stream_id": parent._stream_id}
+                        elif path == "/phone/stop" and active and stream_id == active:
+                            parent._clear_stream_locked()
+                            result = {"ok": True}
+                        else:
+                            result = None
+                    if result is None:
+                        self._conflict()
+                    else:
+                        self._send(HTTPStatus.OK, json.dumps(result).encode(), "application/json")
+                    return
                 if path == "/phone/control":
                     length = int(self.headers.get("Content-Length", "0"))
                     if length <= 0 or length > 16_384:
@@ -510,13 +561,19 @@ class PhoneCameraServer:
                     raw = self.rfile.read(length)
                     try:
                         payload = json.loads(raw.decode("utf-8"))
-                        if parent._control_handler is None:
-                            resp = {"error": "Phone controls unavailable"}
-                        else:
-                            resp = parent._control_handler(
-                                str(payload.get("key", "")),
-                                str(payload.get("value", "")),
-                            )
+                        with parent._lock:
+                            if not stream_id or stream_id != parent._active_stream_locked():
+                                resp = None
+                            elif parent._control_handler is None:
+                                resp = {"error": "Phone controls unavailable"}
+                            else:
+                                resp = parent._control_handler(
+                                    str(payload.get("key", "")),
+                                    str(payload.get("value", "")),
+                                )
+                        if resp is None:
+                            self._conflict()
+                            return
                     except Exception as e:
                         resp = {"error": str(e)}
                     self._send(
@@ -533,6 +590,11 @@ class PhoneCameraServer:
                     self._send(HTTPStatus.BAD_REQUEST, b'{"error":"invalid frame size"}', "application/json")
                     return
                 raw = self.rfile.read(length)
+                with parent._lock:
+                    authorized = stream_id and stream_id == parent._active_stream_locked()
+                if not authorized:
+                    self._conflict()
+                    return
                 arr = np.frombuffer(raw, dtype=np.uint8)
                 bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
                 if bgr is None:
@@ -540,26 +602,26 @@ class PhoneCameraServer:
                     return
                 facing_hdr = (self.headers.get("X-Camera-Facing") or "user").strip().lower()
                 facing = "environment" if facing_hdr in ("environment", "back", "rear") else "user"
-                stream_id = (self.headers.get("X-Stream-Id") or "").strip()
                 try:
                     seq = int(self.headers.get("X-Frame-Seq") or "0")
                 except ValueError:
                     seq = 0
 
-                now = time.monotonic()
                 with parent._frame_cond:
-                    # Drop out-of-order late frames when pipelining uploads over Wi-Fi.
-                    same_stream = bool(stream_id) and stream_id == parent._last_stream_id
-                    out_of_order = same_stream and seq > 0 and seq < parent._last_seq
-                    if not out_of_order:
+                    # A disconnect or handoff can occur during JPEG decoding.
+                    authorized = stream_id == parent._active_stream_locked()
+                    if authorized and seq > parent._last_seq:
+                        now = time.monotonic()
                         parent._latest_bgr = bgr
                         parent._latest_facing = facing
                         parent._last_frame_ts = now
-                        if stream_id:
-                            parent._last_stream_id = stream_id
+                        parent._expires_at = now + parent.STREAM_TIMEOUT
                         parent._last_seq = seq
                         parent._frame_times.append(now)
                         parent._frame_cond.notify_all()
+                if not authorized:
+                    self._conflict()
+                    return
 
                 st = parent._status_provider() if parent._status_provider else {}
                 resp = {
@@ -621,8 +683,6 @@ class PhoneCameraServer:
         return self.info()
 
     def stop(self):
-        with self._frame_cond:
-            self._frame_cond.notify_all()
         if self._server is not None:
             try:
                 self._server.shutdown()
@@ -630,6 +690,7 @@ class PhoneCameraServer:
             except Exception:
                 pass
             self._server = None
+        self.disconnect()
 
     @property
     def facing(self) -> str:
@@ -642,20 +703,20 @@ class PhoneCameraServer:
             if self._last_frame_ts == last_ts:
                 self._frame_cond.wait(timeout=timeout)
             now = time.monotonic()
-            if self._latest_bgr is None or (now - self._last_frame_ts) > 2.5:
+            if self._latest_bgr is None or (now - self._last_frame_ts) > self.STREAM_TIMEOUT:
                 return None, self._last_frame_ts, self._latest_facing
             if self._last_frame_ts == last_ts:
                 return None, last_ts, self._latest_facing
             return self._latest_bgr.copy(), self._last_frame_ts, self._latest_facing
 
-    def get_latest_frame(self, max_age_sec: float = 2.5) -> np.ndarray | None:
+    def get_latest_frame(self, max_age_sec: float = STREAM_TIMEOUT) -> np.ndarray | None:
         now = time.monotonic()
         with self._lock:
             if self._latest_bgr is None or (now - self._last_frame_ts) > max_age_sec:
                 return None
             return self._latest_bgr.copy()
 
-    def is_connected(self, max_age_sec: float = 2.5) -> bool:
+    def is_connected(self, max_age_sec: float = STREAM_TIMEOUT) -> bool:
         with self._lock:
             return self._latest_bgr is not None and (time.monotonic() - self._last_frame_ts) <= max_age_sec
 
@@ -667,7 +728,10 @@ class PhoneCameraServer:
             return (len(self._frame_times) - 1) / dt if dt > 1e-3 else 0.0
 
     def info(self) -> dict[str, Any]:
+        with self._lock:
+            active = bool(self._active_stream_locked())
         return {
+            "stream_active": active,
             "running": self.running,
             "https": self.use_https,
             "url": self.url,

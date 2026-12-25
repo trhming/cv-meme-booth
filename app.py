@@ -1064,6 +1064,9 @@ def main() -> int:
                         set_toast(tr("Phone camera server started at {}", info['url']), 3.5)
                     except Exception as e:
                         set_toast(tr("Could not start the phone camera server: {}", e), 4.0)
+                elif value == "disconnect":
+                    phone_server.disconnect()
+                    set_toast(tr("Phone disconnected"))
                 elif value == "stop":
                     phone_server.stop()
                     if state["source_id"] == "phone_web":

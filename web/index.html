@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="/styles.css?v=29" />
   <script defer src="/i18n.js"></script>
   <script defer src="/sfx.js?v=25"></script>
-  <script defer src="/app.js?v=32"></script>
+  <script defer src="/app.js?v=33"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -84,6 +84,7 @@
                 <div class="qr-box" id="phoneQrBox" data-i18n>Generating QR code...</div>
                 <div class="phone-meta">
                   <span class="phone-badge" id="phoneConnBadge" data-i18n>Waiting for phone</span>
+                  <button type="button" class="zine-btn zine-btn-sm hidden" id="btnDisconnectPhone" data-i18n>Disconnect phone</button>
                   <div class="phone-url" id="phoneUrlText">—</div>
                   <div class="res-pop-hint">
                     <span data-i18n>Scan with an iPhone or Android on the same Wi-Fi with VPN/WARP off. For the local certificate, choose</span> <strong data-i18n>Advanced → Proceed</strong>.

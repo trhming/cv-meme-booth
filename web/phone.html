@@ -134,6 +134,7 @@
       box-shadow: 2px 2px 0 var(--ink);
       cursor: pointer;
     }
+    .btn:disabled { opacity: 0.6; cursor: default; }
     .btn:active { transform: translate(2px, 2px); box-shadow: none; }
     .btn.active { background: var(--lemon); color: var(--ink); }
     .btn-sm { padding: 8px 8px; font-size: 0.8rem; }
@@ -217,6 +218,8 @@
       const memeBanner = document.getElementById("memeBanner");
 
       let stream = null;
+      let streamId = "";
+      let frameSeq = 0;
       let running = false;
       let runToken = 0;
       let wakeLock = null;
@@ -232,6 +235,7 @@
       let boothState = {};
 
       function renderOrientation() {
+        btnPhoneRotate.disabled = btnPhoneFlipH.disabled = btnPhoneFlipV.disabled = !running;
         const rot = Number(boothState.rotation || 0);
         btnPhoneRotate.textContent = rot ? t("Rotate ({}°)", rot) : t("Rotate 90°");
         btnPhoneRotate.classList.toggle("active", rot !== 0);
@@ -251,19 +255,33 @@
         renderOrientation();
       }
 
+      function showBusy() {
+        stopStream();
+        showErr("Another phone is streaming. Wait for it to disconnect, then try again.");
+      }
+
+      function handleDisconnect() {
+        stopStream();
+        showErr("Disconnected from the PC. Tap Stream camera to PC to reconnect.");
+      }
+
       async function sendPhoneControl(key, value) {
+        if (!running || !streamId) return;
+        const myRun = runToken;
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 3000);
         try {
           const res = await fetch("/phone/control", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", "X-Stream-Id": streamId },
             body: JSON.stringify({ key, value }),
             signal: ctrl.signal,
           });
+          if (myRun !== runToken) return;
+          if (res.status === 409) return handleDisconnect();
           if (!res.ok) return;
           const data = await res.json();
-          if (data && !data.error) {
+          if (myRun === runToken && data && !data.error) {
             boothState = { ...boothState, ...data };
             renderOrientation();
           }
@@ -308,7 +326,18 @@
         wakeLock = null;
       }
 
-      function stopStream() {
+      function releaseStream(id) {
+        fetch("/phone/stop", {
+          method: "POST", headers: { "X-Stream-Id": id }, keepalive: true,
+        }).catch(() => {}); // The server also expires idle streams.
+      }
+
+      function stopStream(restarting = false) {
+        if (!restarting && streamId) {
+          releaseStream(streamId);
+          streamId = "";
+        }
+        setStarting(false);
         running = false;
         runToken += 1;
         for (const ctrl of activeControllers) {
@@ -341,16 +370,43 @@
         return [Math.max(1, Math.round(vw * scale)), Math.max(1, Math.round(vh * scale))];
       }
 
+      function setStarting(value) {
+        btnToggle.disabled = value;
+        btnFlip.disabled = value;
+        resSel.disabled = value;
+      }
+
+      async function sessionRequest(path, method) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+        try {
+          const response = await fetch(path, { method, cache: "no-store", signal: controller.signal });
+          if (response.status === 409) return { stream_active: true };
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          return await response.json();
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
       async function startStream() {
         showErr("");
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           showErr("Camera access requires HTTPS. Open the https:// link from the QR code on your PC.");
           return;
         }
-        stopStream();
+        // Keep the session and sequence counter while switching lenses or quality.
+        stopStream(true);
+        setStarting(true);
         const myRun = ++runToken;
         const [w, h] = resSel.value.split("x").map(Number);
         try {
+          // Check before prompting for camera access. Only /start claims the stream.
+          if (!streamId) {
+            const info = await sessionRequest("/phone/status", "GET");
+            if (myRun !== runToken) return;
+            if (info.stream_active) return showBusy();
+          }
           const nextStream = await navigator.mediaDevices.getUserMedia({
             video: {
               facingMode,
@@ -374,6 +430,18 @@
           video.srcObject = stream;
           video.classList.toggle("mirror", facingMode === "user");
           await video.play();
+          if (myRun !== runToken) return;
+          if (!streamId) {
+            const data = await sessionRequest("/phone/start", "POST");
+            if (myRun !== runToken) {
+              if (data.stream_id) releaseStream(data.stream_id);
+              return;
+            }
+            if (!data.stream_id) return showBusy();
+            streamId = data.stream_id;
+            frameSeq = 0;
+          }
+          setStarting(false);
           running = true;
           sentCount = 0;
           fpsWindowStart = performance.now();
@@ -384,16 +452,16 @@
           renderLabels();
           pumpLoop(myRun, w, h);
         } catch (e) {
+          if (myRun !== runToken) return;
+          stopStream();
           showErr("Could not open phone camera: {}", e?.message || e);
         }
       }
 
       async function pumpLoop(myRun, targetW, targetH) {
-        const streamId = String(Date.now());
         const targetIntervalMs = 33; // ~30 FPS pacing
         const maxInFlight = 2; // overlap canvas.toBlob() with Wi-Fi upload for 30 FPS
         const uploadTimeoutMs = 2500; // abort stalled Wi-Fi uploads instead of exhausting browser sockets
-        let frameSeq = 0;
         let inFlight = 0;
         let slotWaiter = null;
         let sourceW = 0;
@@ -423,7 +491,12 @@
             body: blob,
             signal: ctrl.signal,
           })
-            .then((res) => (res.ok ? res.json() : null))
+            .then((res) => {
+              if (myRun !== runToken) return;
+              if (res.status === 409) return handleDisconnect();
+              if (!res.ok) throw new Error("HTTP " + res.status);
+              return res.json();
+            })
             .then((data) => {
               if (!data || !running || myRun !== runToken) return;
               if (retrying) {
@@ -488,6 +561,7 @@
         }
       }
 
+      window.addEventListener("pagehide", () => stopStream());
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible" && running) {
           acquireWakeLock();
@@ -506,10 +580,11 @@
       resSel.addEventListener("change", () => {
         if (running) startStream();
       });
+      renderOrientation();
       fetch("/phone/status")
         .then((r) => (r.ok ? r.json() : null))
         .then((st) => {
-          if (st) {
+          if (st && !running) {
             boothState = { ...boothState, ...st };
             renderOrientation();
           }

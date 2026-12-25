@@ -88,6 +88,7 @@
   const phoneConnBadge = document.getElementById("phoneConnBadge");
   const phoneUrlText = document.getElementById("phoneUrlText");
   const btnUsePhoneWeb = document.getElementById("btnUsePhoneWeb");
+  const btnDisconnectPhone = document.getElementById("btnDisconnectPhone");
   const btnStopPhoneSrv = document.getElementById("btnStopPhoneSrv");
   const camUrlInput = document.getElementById("camUrlInput");
   const btnConnectUrl = document.getElementById("btnConnectUrl");
@@ -416,6 +417,7 @@
       phoneQrBox.textContent = t("Phone server off");
       phoneUrlText.textContent = t("Click this tab or the button below to enable HTTPS /phone");
     }
+    btnDisconnectPhone.classList.toggle("hidden", !ph.stream_active);
     phoneConnBadge.classList.toggle("connected", Boolean(ph.connected));
     phoneConnBadge.textContent = ph.connected ? t("Connected · {} fps", ph.phone_fps || 0) : (ph.running ? t("Waiting for QR scan...") : t("Off"));
 
@@ -531,6 +533,11 @@
 
   btnUsePhoneWeb.addEventListener("click", async () => {
     const resp = await sendControl("camera_source", "phone_web");
+    if (resp && resp.cameras) renderCamerasInfo(resp.cameras);
+  });
+
+  btnDisconnectPhone.addEventListener("click", async () => {
+    const resp = await sendControl("phone_server", "disconnect");
     if (resp && resp.cameras) renderCamerasInfo(resp.cameras);
   });
 

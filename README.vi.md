@@ -164,6 +164,15 @@ python3 run.py --setup-only                         # Cài thư viện, tải mo
 
 ### Mẹo dùng Camera Điện Thoại
 
+**Đổi điện thoại mà không cần tạo lại mã QR**
+
+Mỗi lần chỉ một điện thoại được phát hình và điều khiển xoay, lật. Nếu máy thứ hai bấm phát, máy đó sẽ nhận thông báo đang có điện thoại khác sử dụng.
+
+1. Bấm **Dừng phát camera** trên điện thoại thứ nhất. Bạn cũng có thể mở menu camera trên PC, chọn **ĐT · QR Web** rồi bấm **Ngắt kết nối điện thoại**. Mã QR vẫn dùng được.
+2. Trên điện thoại thứ hai, quét cùng mã QR hoặc dùng trang đã mở rồi bấm **Bật & phát camera về PC**.
+
+Nếu máy thứ nhất mất mạng, sau 2,5 giây không nhận được hình mới, PC sẽ cho phép máy khác kết nối. Để kết nối lại, bấm **Bật & phát camera về PC**.
+
 - **Cách B (QR Web)** — Kết nối điện thoại và máy tính vào cùng mạng Wi-Fi. Nếu UFW chặn kết nối, thay `<PHONE_IP>` bằng địa chỉ IP của điện thoại trên mạng Wi-Fi này. Nếu bạn đã đổi `--phone-port`, thay `8766` bằng cổng trong địa chỉ `/phone` cạnh mã QR.
 
   ```bash

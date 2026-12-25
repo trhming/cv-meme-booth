@@ -10,6 +10,10 @@ const presets = [...html.matchAll(/<option value="(\d+)x(\d+)"/g)];
 assert.ok(presets.length >= 3);
 
 async function checkStream(preset, frames) {
+  let busy = true;
+  let cameraRequests = 0;
+  let stopped = 0;
+  const requests = [];
   const elements = {};
   const document = {
     addEventListener() {},
@@ -31,11 +35,23 @@ async function checkStream(preset, frames) {
   let encode;
   canvas.toBlob = callback => { encode = callback; };
   vm.runInNewContext(script, {
-    document, performance, AbortController, setTimeout: queueMicrotask, clearTimeout,
-    navigator: { mediaDevices: { getUserMedia: async () => ({ getVideoTracks: () => [] }) } },
-    fetch: async () => ({ ok: false }),
-    i18n: { selector: document.getElementById("langSelect"), captureNotice() {}, t: (_, w, h) => `${w}x${h}` },
+    document, window: document, performance, AbortController, setTimeout: queueMicrotask, clearTimeout,
+    navigator: { mediaDevices: { getUserMedia: async () => {
+      cameraRequests++;
+      return { getVideoTracks: () => [], getTracks: () => [{ stop() { stopped++; } }] };
+    } } },
+    fetch: async (url, options) => {
+      if (url === "/phone/status") return { ok: true, json: async () => ({ stream_active: busy }) };
+      requests.push([url, options.headers?.["X-Stream-Id"]]);
+      if (url === "/phone/frame") return { status: 409 };
+      return { ok: true, json: async () => ({ stream_id: "test" }) };
+    },
+    i18n: { selector: document.getElementById("langSelect"), captureNotice() {}, t: (msg, w, h) => h ? `${w}x${h}` : msg },
   });
+  await elements.btnToggle.click();
+  assert.equal(cameraRequests, 0);
+  assert.match(elements.errBox.textContent, /Another phone/);
+  busy = false;
   for (const [vw, vh, w, h] of frames) {
     video.videoWidth = vw;
     video.videoHeight = vh;
@@ -50,6 +66,19 @@ async function checkStream(preset, frames) {
     assert.deepEqual([canvas.width, canvas.height], [w, h], preset);
     assert.equal(elements.statusText.textContent, `${w}x${h}`);
   }
+  await elements.btnPhoneRotate.click();
+  select.change();
+  await new Promise(setImmediate);
+  assert.equal(cameraRequests, 2);
+  assert.equal(stopped, 1);
+  encode({}); // Simulate PC disconnect on the next upload.
+  await new Promise(setImmediate);
+  assert.equal(stopped, 2);
+  assert.match(elements.errBox.textContent, /Disconnected/);
+  assert.deepEqual(requests, [
+    ["/phone/start", undefined], ["/phone/control", "test"],
+    ["/phone/frame", "test"], ["/phone/stop", "test"],
+  ]);
 }
 
 (async () => {
@@ -60,5 +89,5 @@ async function checkStream(preset, frames) {
     ]);
   }
   await checkStream("1280x720", [[960, 1280, 720, 960], [480, 640, 480, 640]]);
-  console.log("[PASS] Phone stream presets, rotation, aspect ratio and status labels");
+  console.log("[PASS] Phone stream presets, rotation, aspect ratio, busy state and disconnect");
 })();
