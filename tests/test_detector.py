@@ -620,7 +620,70 @@ def run_unit_tests():
         face_expr=make_fx(emotions={"Surprise": 0.85, "Fear": 0.10, "Neutral": 0.02, "Happiness": 0.01}, arousal=0.75, au_presence={1: 0.90, 2: 0.88}, au_intensity={5: 2.1, 25: 1.5, 26: 1.2}, tongue_out_score=0.99, mouth_dark_frac=0.62, has_tongue=True),
     )
     assert classify_meme(cat_dark_shock, baseline=base, pack_id="cat")[0] == "cat_huh_pop"
-    print("[PASS] All 29/29 Cat Pack pure-JSON rules & #13 remap verified!")
+
+    # Low crossed-arms regression (16:9 frame, wrists lower chest / upper belly, tucked vis=0.38)
+    low_crossed = FrameSignals(
+        face=face,
+        aspect_ratio=16.0 / 9.0,
+        pose=make_pose({
+            11: (0.38, 0.50, 0.92),
+            12: (0.62, 0.50, 0.92),
+            13: (0.33, 0.76, 0.85),
+            14: (0.67, 0.76, 0.85),
+            15: (0.58, 0.86, 0.38),
+            16: (0.42, 0.88, 0.38),
+        }),
+    )
+    assert classify_meme(low_crossed, baseline=base, pack_id="cat")[0] == "cat_crossed_arms"
+    assert classify_meme(low_crossed, baseline=base, pack_id="classic")[0] == "wakanda_forever"
+    assert classify_meme(low_crossed, baseline=base, pack_id="thinking_monkey")[0] == "monkey_angry"
+
+    # False-positive rejections for low crossed-arms
+    low_hands_on_hips = FrameSignals(
+        face=face,
+        aspect_ratio=16.0 / 9.0,
+        pose=make_pose({11: (0.40, 0.45, 0.9), 12: (0.60, 0.45, 0.9), 13: (0.26, 0.62, 0.9), 14: (0.74, 0.62, 0.9), 15: (0.42, 0.72, 0.9), 16: (0.58, 0.72, 0.9), 23: (0.43, 0.76, 0.9), 24: (0.57, 0.76, 0.9)}),
+    )
+    assert classify_meme(low_hands_on_hips, baseline=base, pack_id="cat")[0] == "cat_hands_on_hips"
+    low_uncrossed_rest = FrameSignals(
+        face=face,
+        aspect_ratio=16.0 / 9.0,
+        pose=make_pose({11: (0.38, 0.50, 0.92), 12: (0.62, 0.50, 0.92), 13: (0.34, 0.76, 0.85), 14: (0.66, 0.76, 0.85), 15: (0.36, 0.88, 0.40), 16: (0.64, 0.88, 0.40)}),
+    )
+    assert classify_meme(low_uncrossed_rest, baseline=base, pack_id="cat")[0] is None
+    offscreen_crossed = FrameSignals(
+        face=face,
+        aspect_ratio=16.0 / 9.0,
+        pose=make_pose({11: (0.38, 0.50, 0.92), 12: (0.62, 0.50, 0.92), 13: (0.33, 0.76, 0.85), 14: (0.67, 0.76, 0.85), 15: (0.58, 1.18, 0.20), 16: (0.42, 1.18, 0.20)}),
+    )
+    assert classify_meme(offscreen_crossed, baseline=base, pack_id="cat")[0] is None
+
+    # MemeSmoother transition test at 30 FPS: rest -> 1-frame glitch (ignored) -> sustained low crossed arms
+    smoother = MemeSmoother()
+    t = 10.0
+    dt = 1.0 / 30.0
+    for _ in range(5):
+        act, _, _, _, _ = smoother.update(t, None, 0.0, "")
+        assert act is None
+        t += dt
+    lc_id, lc_conf, lc_why, _ = classify_meme(low_crossed, baseline=base, pack_id="cat")
+    assert lc_id == "cat_crossed_arms"
+    act, _, _, _, _ = smoother.update(t, lc_id, lc_conf, lc_why)
+    assert act is None, "1-frame crossed-arms glitch must not activate"
+    t += dt
+    act, _, _, _, _ = smoother.update(t, None, 0.0, "")
+    assert act is None
+    t += dt
+    t_start = t
+    activated_at = None
+    for _ in range(18):
+        act, _, _, _, _ = smoother.update(t, lc_id, lc_conf, lc_why)
+        if act == "cat_crossed_arms":
+            activated_at = t - t_start
+            break
+        t += dt
+    assert activated_at is not None and activated_at <= 0.35, f"Low crossed-arms activation delayed: {activated_at}"
+    print(f"[PASS] All 29/29 Cat Pack pure-JSON rules, #13 remap, low crossed-arms regressions (30 FPS delay {activated_at:.2f}s) verified!")
 
     # Dark hollow shocked O-mouth guard: even if face-lens ONNX outputs high tongue score on wide-open dark mouth,
     # monkey_shocked must win and monkey_tongue_out must NOT false-trigger!

@@ -312,9 +312,12 @@ class TriggerContext:
         if pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:
             ls_c, rs_c = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
             lw_c, rw_c = pose.landmarks[POSE_LEFT_WRIST], pose.landmarks[POSE_RIGHT_WRIST]
-            if all(p[2] > 0.55 for p in (ls_c, rs_c, lw_c, rw_c)):
+            shoulders_ok = ls_c[2] > 0.55 and rs_c[2] > 0.55
+            wrists_ok = lw_c[2] > 0.30 and rw_c[2] > 0.30 and lw_c[1] <= 1.08 and rw_c[1] <= 1.08
+            if shoulders_ok and wrists_ok:
                 sw_c = max(abs(ls_c[0] - rs_c[0]), 0.10)
-                ctx.pose_wrists_crossed = (lw_c[0] - rw_c[0]) * (ls_c[0] - rs_c[0]) < -0.04 * sw_c
+                cross_margin = -0.04 if (lw_c[2] > 0.55 and rw_c[2] > 0.55) else -0.08
+                ctx.pose_wrists_crossed = (lw_c[0] - rw_c[0]) * (ls_c[0] - rs_c[0]) < cross_margin * sw_c
 
         if face is not None and not ctx.pose_wrists_crossed:
             d_fw = geom.d_fw
@@ -370,9 +373,12 @@ def detect_arms_crossed_pose(signals: "FrameSignals") -> bool:
     if pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:
         ls, rs = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
         lw, rw = pose.landmarks[POSE_LEFT_WRIST], pose.landmarks[POSE_RIGHT_WRIST]
-        if all(p[2] > 0.58 for p in (ls, rs, lw, rw)):
+        shoulders_ok = ls[2] > 0.55 and rs[2] > 0.55
+        wrists_ok = lw[2] > 0.35 and rw[2] > 0.35 and lw[1] <= 1.08 and rw[1] <= 1.08
+        if shoulders_ok and wrists_ok:
             sw = max(abs(ls[0] - rs[0]), 0.10)
-            return (lw[0] - rw[0]) * (ls[0] - rs[0]) < -0.05 * sw
+            cross_margin = -0.05 if (lw[2] > 0.55 and rw[2] > 0.55) else -0.08
+            return (lw[0] - rw[0]) * (ls[0] - rs[0]) < cross_margin * sw
     return False
 
 
@@ -495,19 +501,21 @@ def _trig_wakanda_xsign(ctx: TriggerContext, _params: dict[str, Any]) -> tuple[f
         sw = max(abs(ls[0] - rs[0]), 0.10)
         sh_y = (ls[1] + rs[1]) * 0.5
         top_y_lim = min(sh_y - sw * 0.55, face.forehead[1]) if face is not None else (sh_y - sw * 0.55)
+        aspect_scale = max(1.0, min(ctx.geom.aspect, 1.85))
+        bot_y_lim = min(1.08, sh_y + sw * max(1.50, aspect_scale * 1.25))
         wrists_x_band = (
-            top_y_lim <= lw[1] <= sh_y + sw * 1.15
-            and top_y_lim <= rw[1] <= sh_y + sw * 1.15
+            top_y_lim <= lw[1] <= bot_y_lim
+            and top_y_lim <= rw[1] <= bot_y_lim
         )
-        elbows_visible = (le[2] > 0.55 and re[2] > 0.55)
+        elbows_visible = (le[2] > 0.45 and re[2] > 0.45)
         elbows_ok = (
-            (le[1] > ls[1] + 0.04 and re[1] > rs[1] + 0.04 and lw[1] <= le[1] + 0.10 and rw[1] <= re[1] + 0.10)
+            (le[1] > ls[1] + 0.04 and re[1] > rs[1] + 0.04 and lw[1] <= le[1] + 0.16 and rw[1] <= re[1] + 0.16)
             if elbows_visible
             else True
         )
         wrists_near_torso = (
-            min(ls[0], rs[0]) - sw * 0.30 <= lw[0] <= max(ls[0], rs[0]) + sw * 0.30
-            and min(ls[0], rs[0]) - sw * 0.30 <= rw[0] <= max(ls[0], rs[0]) + sw * 0.30
+            min(ls[0], rs[0]) - sw * 0.42 <= lw[0] <= max(ls[0], rs[0]) + sw * 0.42
+            and min(ls[0], rs[0]) - sw * 0.42 <= rw[0] <= max(ls[0], rs[0]) + sw * 0.42
         )
         if wrists_x_band and elbows_ok and wrists_near_torso:
             ctx.wakanda_hit = True
@@ -742,17 +750,22 @@ def _trig_arms_crossed(ctx: TriggerContext, _params: dict[str, Any]) -> tuple[fl
     ls, rs = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
     le, re = pose.landmarks[POSE_LEFT_ELBOW], pose.landmarks[POSE_RIGHT_ELBOW]
     lw, rw = pose.landmarks[POSE_LEFT_WRIST], pose.landmarks[POSE_RIGHT_WRIST]
-    if not all(p[2] > 0.58 for p in (ls, rs, le, re, lw, rw)):
+    if not (ls[2] > 0.55 and rs[2] > 0.55 and le[2] > 0.45 and re[2] > 0.45 and lw[2] > 0.35 and rw[2] > 0.35):
+        return None
+    if lw[1] > 1.08 or rw[1] > 1.08:
         return None
     sw = max(abs(ls[0] - rs[0]), 0.10)
     sh_y = (ls[1] + rs[1]) * 0.5
-    crossed = (lw[0] - rw[0]) * (ls[0] - rs[0]) < -0.05 * sw
+    aspect_scale = max(1.0, min(ctx.geom.aspect, 1.85))
+    bot_y_lim = min(1.08, sh_y + sw * max(1.50, aspect_scale * 1.25))
+    cross_margin = -0.05 if (lw[2] > 0.55 and rw[2] > 0.55) else -0.08
+    crossed = (lw[0] - rw[0]) * (ls[0] - rs[0]) < cross_margin * sw
     wrists_chest_band = (
-        sh_y + 0.04 <= lw[1] <= sh_y + sw * 1.15
-        and sh_y + 0.04 <= rw[1] <= sh_y + sw * 1.15
+        sh_y + 0.04 <= lw[1] <= bot_y_lim
+        and sh_y + 0.04 <= rw[1] <= bot_y_lim
     )
     elbows_below_shoulders = le[1] > ls[1] + 0.08 and re[1] > rs[1] + 0.08
-    wrists_above_elbows = lw[1] <= le[1] + 0.06 and rw[1] <= re[1] + 0.06
+    wrists_above_elbows = lw[1] <= le[1] + 0.16 and rw[1] <= re[1] + 0.16
     if crossed and wrists_chest_band and elbows_below_shoulders and wrists_above_elbows and ctx.smile_delta < 0.25:
         return 0.88, tr("Arms crossed (Pose Full)")
     return None
