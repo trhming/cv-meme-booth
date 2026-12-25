@@ -106,6 +106,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--virtual-cam-mode", choices=VCAM_MODES, default="auto", help="Virtual Camera layout mode (default: auto)")
     p.add_argument("--virtual-cam-flip", action="store_true", help="Flip Virtual Camera output horizontally")
     p.add_argument("--two-people", action="store_true", help="Enable simultaneous 2-person detection (up to 2 faces & 4 hands)")
+    p.add_argument("--cv-fps", type=float, default=18.0, help="Target AI inference rate in Hz (default: 18; 0 = unlimited, display stays 30 FPS)")
     return p.parse_args(argv)
 
 
@@ -217,8 +218,10 @@ class AsyncCVWorker:
     frame-skip quantization down to 15 FPS) while running AI detection continuously at max speed.
     """
 
-    def __init__(self, detector: MemeDetector):
+    def __init__(self, detector: MemeDetector, target_fps: float = 18.0):
         self.detector = detector
+        self._min_interval = (1.0 / target_fps) if target_fps and target_fps > 0 else 0.0
+        self._last_run_ts: float = 0.0
         self._lock = threading.Lock()
         self._cond = threading.Condition(self._lock)
         self.det_lock = threading.Lock()
@@ -267,6 +270,15 @@ class AsyncCVWorker:
 
     def _run(self) -> None:
         while True:
+            if self._min_interval > 0.0:
+                while self._running:
+                    rem = self._min_interval - (time.monotonic() - self._last_run_ts)
+                    if rem <= 0.002:
+                        break
+                    with self._cond:
+                        self._cond.wait(timeout=rem)
+                if not self._running:
+                    return
             with self._cond:
                 while self._running and self._pending is None:
                     self._cond.wait(timeout=0.25)
@@ -275,6 +287,7 @@ class AsyncCVWorker:
                 item = self._pending
                 self._pending = None
             frame_bgr, ts = item
+            self._last_run_ts = time.monotonic()
             try:
                 with self.det_lock:
                     res = self.detector.process_frame(frame_bgr, now=ts)
@@ -412,7 +425,7 @@ def main() -> int:
         "latest_strip_name": "",
     }
 
-    cv_worker = AsyncCVWorker(detector)
+    cv_worker = AsyncCVWorker(detector, target_fps=args.cv_fps)
     auto_capture = AutoCapture()
     strip_session = PhotoStripSession(total_shots=4, countdown_sec=5.0, flash_sec=0.22)
     cam_fps_times: deque[float] = deque(maxlen=25)

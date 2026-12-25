@@ -91,6 +91,11 @@ class YoloCupDetector:
         opts.intra_op_num_threads = num_threads
         opts.inter_op_num_threads = 1
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        for k in ("session.intra_op.allow_spinning", "session.inter_op.allow_spinning"):
+            try:
+                opts.add_session_config_entry(k, "0")
+            except Exception:
+                pass
 
         self.session = ort.InferenceSession(
             str(self.model_path),

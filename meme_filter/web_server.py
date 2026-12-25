@@ -58,6 +58,9 @@ class WebStreamServer:
         self._frame_cond = threading.Condition(self._lock)
         self._frame_seq: int = 0
         self._latest_cam_jpg: bytes | None = None
+        self._latest_cam_bgr: np.ndarray | None = None
+        self._latest_quality: int = 82
+        self._mjpeg_clients: int = 0
         self._latest_state_json: str = "{}"
         self._running = False
         self._server: ThreadingHTTPServer | None = None
@@ -68,11 +71,18 @@ class WebStreamServer:
             self.catalog = list(catalog)
 
     def update_cam_frame(self, bgr_frame: np.ndarray, quality: int = 82):
+        with self._lock:
+            need_encode = self._mjpeg_clients > 0 or self._latest_cam_jpg is None
+            if not need_encode:
+                self._latest_cam_bgr = bgr_frame
+                self._latest_quality = quality
+                return
         ok, buf = cv2.imencode(".jpg", bgr_frame, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
         if ok:
             raw = buf.tobytes()
             with self._frame_cond:
                 self._latest_cam_jpg = raw
+                self._latest_cam_bgr = None
                 self._frame_seq += 1
                 self._frame_cond.notify_all()
 
@@ -249,6 +259,18 @@ class WebStreamServer:
                     self.end_headers()
                     last_seq = -1
                     sent_count = 0
+                    with parent._lock:
+                        parent._mjpeg_clients += 1
+                        pending_bgr = parent._latest_cam_bgr
+                        pending_q = parent._latest_quality
+                        parent._latest_cam_bgr = None
+                    if pending_bgr is not None:
+                        ok, buf = cv2.imencode(".jpg", pending_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), pending_q])
+                        if ok:
+                            with parent._frame_cond:
+                                parent._latest_cam_jpg = buf.tobytes()
+                                parent._frame_seq += 1
+                                parent._frame_cond.notify_all()
                     try:
                         # Leading boundary; trailing `\r\n--FRAME\r\n` closes each MIME part cleanly.
                         self.wfile.write(b"--FRAME\r\n")
@@ -272,6 +294,9 @@ class WebStreamServer:
                             sent_count += 1
                     except (BrokenPipeError, ConnectionResetError, OSError):
                         return
+                    finally:
+                        with parent._lock:
+                            parent._mjpeg_clients = max(0, parent._mjpeg_clients - 1)
                     return
 
                 self.send_error(HTTPStatus.NOT_FOUND)
