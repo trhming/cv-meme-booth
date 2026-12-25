@@ -508,7 +508,7 @@ def run_unit_tests():
 
     # Thinking Monkey Pack (17 non-overlapping variants + Staring Monkey Idle + Arms_Crossed Pose)
     packs_meta = list_packs(BASE_DIR)
-    assert [p["id"] for p in packs_meta] == ["classic", "thinking_monkey"]
+    assert [p["id"] for p in packs_meta] == ["classic", "thinking_monkey", "cat"]
     tm_spec = load_pack("thinking_monkey", BASE_DIR)
     MONKEY_HAND_LABELS = tm_spec.hand_gesture_labels
     assert len(tm_spec.memes) == 17 and tm_spec.idle is not None and tm_spec.uses_phone is True
@@ -559,6 +559,68 @@ def run_unit_tests():
 
     desk_phone = FrameSignals(face=face, hands=[], phones=[CupBox(0.80, 0.72, 0.92, 0.95, score=0.88, label="cell phone", kind="phone")], phone_is_held=False)
     assert classify_meme(desk_phone, baseline=base, pack_id="thinking_monkey")[0] is None
+
+    # Cat Pack (29 pure-JSON viral cat memes + Zazu Idle + custom GIF/SFX)
+    from meme_filter.pack_engine import normalize_pack_id as _norm_pid
+    cat_spec = load_pack("cat", BASE_DIR)
+    assert len(cat_spec.memes) == 29 and cat_spec.idle is not None and cat_spec.uses_phone is True
+    assert cat_spec.has_custom_rules is False and cat_spec.idle["id"] == "cat_idle_zazu"
+    for alias in ("cats", "meo", "cat_booth"):
+        assert _norm_pid(alias, BASE_DIR) == "cat", f"Alias {alias!r} did not resolve to 'cat'"
+    CAT_HAND_LABELS = cat_spec.hand_gesture_labels
+    cat_expected = {m["id"] for m in cat_spec.memes}
+    cat_cases = [
+        ("cat_holding_cup", FrameSignals(face=face, hands=[make_hand(palm=(0.48, 0.72), is_closed_fist=True)], cups=[CupBox(0.42, 0.62, 0.58, 0.84, score=0.78, label="cup", kind="cup")], cup_is_held=True)),
+        ("cat_holding_phone", FrameSignals(face=face, hands=[make_hand(palm=(0.56, 0.70), is_closed_fist=True)], phones=[CupBox(0.50, 0.56, 0.64, 0.82, score=0.81, label="cell phone", kind="phone")], phone_is_held=True)),
+        ("cat_oiia_spinning", FrameSignals(face=face, hands=[make_hand(palm=(0.30, 0.60), is_open_palm=True), make_hand(palm=(0.70, 0.50), is_open_palm=True)], six_seven_score=0.86)),
+        ("cat_absolute_cinema", FrameSignals(face=face, hands=[make_hand(palm=(0.16, 0.36), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.91), make_hand(palm=(0.84, 0.36), is_open_palm=True, ml_gesture="stop", ml_gesture_score=0.89)])),
+        ("cat_hands_on_head", FrameSignals(face=face, hands=[make_hand(palm=(0.35, 0.42), is_open_palm=True), make_hand(palm=(0.65, 0.42), is_open_palm=True)])),
+        ("cat_hand_heart", FrameSignals(face=face, hands=[make_hand(palm=(0.44, 0.64), wrist=(0.38, 0.70), index_tip=(0.50, 0.59), thumb_tip=(0.50, 0.66), ml_gesture="hand_heart", ml_gesture_score=0.91), make_hand(palm=(0.56, 0.64), wrist=(0.62, 0.70), index_tip=(0.50, 0.59), thumb_tip=(0.50, 0.66), ml_gesture="hand_heart", ml_gesture_score=0.90)])),
+        ("cat_praying_polite", FrameSignals(face=face, hands=[make_hand(palm=(0.47, 0.68), middle_tip=(0.49, 0.57), is_open_palm=True, ml_gesture="holy", ml_gesture_score=0.87), make_hand(palm=(0.53, 0.68), middle_tip=(0.51, 0.57), is_open_palm=True, ml_gesture="holy", ml_gesture_score=0.87)])),
+        ("cat_crossed_arms", FrameSignals(face=face, hands=[make_hand(palm=(0.47, 0.64), is_closed_fist=True, ml_gesture="xsign", ml_gesture_score=0.90), make_hand(palm=(0.53, 0.64), is_closed_fist=True, ml_gesture="xsign", ml_gesture_score=0.88)])),
+        ("cat_shrug_palms", FrameSignals(face=face, hands=[make_hand(palm=(0.30, 0.74), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.88), make_hand(palm=(0.70, 0.74), is_open_palm=True, ml_gesture="palm", ml_gesture_score=0.88)])),
+        ("cat_hands_on_hips", FrameSignals(face=face, pose=make_pose({11: (0.40, 0.45, 0.9), 12: (0.60, 0.45, 0.9), 13: (0.26, 0.62, 0.9), 14: (0.74, 0.62, 0.9), 15: (0.42, 0.72, 0.9), 16: (0.58, 0.72, 0.9), 23: (0.43, 0.76, 0.9), 24: (0.57, 0.76, 0.9)}))),
+        ("cat_thinking", FrameSignals(face=face, hands=[make_hand(palm=(0.56, 0.60), index_tip=(0.54, 0.53), index_angle_deg=55.0, is_index_only=True)])),
+        ("cat_shushing_mewing", FrameSignals(face=face, hands=[make_hand(palm=(0.50, 0.66), index_tip=(0.50, 0.52), index_angle_deg=6.0, index_pointing_up=True, is_index_only=True, ml_gesture="mute", ml_gesture_score=0.92)])),
+        ("cat_roll_safe", FrameSignals(face=face, hands=[make_hand(palm=(0.22, 0.58), index_tip=(0.22, 0.40), index_angle_deg=8.0, index_pointing_up=True, is_index_only=True, ml_gesture="one", ml_gesture_score=0.93)])),
+        ("cat_thumbs_up", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.62), is_thumbs_up=True, ml_gesture="like", ml_gesture_score=0.95)])),
+        ("cat_thumbs_down", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.62), is_thumbs_down=True, ml_gesture="dislike", ml_gesture_score=0.93)])),
+        ("cat_pointing_laughing", FrameSignals(face=face, hands=[make_hand(palm=(0.20, 0.55), index_tip=(0.15, 0.45), is_index_only=True, ml_gesture="point", ml_gesture_score=0.89)])),
+        ("cat_peace_out", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.58), is_peace_sign=True, ml_gesture="peace", ml_gesture_score=0.94)])),
+        ("cat_punch_fist", FrameSignals(face=face, hands=[make_hand(palm=(0.32, 0.65), is_closed_fist=True, ml_gesture="fist", ml_gesture_score=0.92)])),
+        ("cat_stop_palm", FrameSignals(face=face, hands=[make_hand(palm=(0.22, 0.56), wrist=(0.22, 0.64), middle_tip=(0.22, 0.40), index_angle_deg=10.0, is_open_palm=True, ml_gesture="stop", ml_gesture_score=0.92)])),
+        ("cat_ok", FrameSignals(face=face, hands=[make_hand(palm=(0.30, 0.62), is_ok_pinch=True, pinch_ratio=0.20, ml_gesture="ok", ml_gesture_score=0.91)])),
+        ("cat_rock_on", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.58), ml_gesture="rock", ml_gesture_score=0.91)])),
+        ("cat_call_me", FrameSignals(face=face, hands=[make_hand(palm=(0.25, 0.58), ml_gesture="call", ml_gesture_score=0.90)])),
+        ("cat_middle_finger", FrameSignals(face=face, hands=[make_hand(palm=(0.28, 0.58), is_middle_only=True, ml_gesture="middle_finger", ml_gesture_score=0.94)])),
+        ("cat_tongue_rigby", FrameSignals(face=make_face(blendshapes={"jawOpen": 0.25}), face_expr=make_fx(emotions={"Happiness": 0.35, "Neutral": 0.30}, tongue_out_score=0.95, mouth_dark_frac=0.14, has_tongue=True))),
+        ("cat_evil_larry", FrameSignals(face=make_face(height=0.42, pitch_deg=-5.0, blendshapes={"browInnerUp": 0.45, "browOuterUpLeft": 0.40, "browOuterUpRight": 0.42, "jawOpen": 0.02}), face_expr=make_fx(emotions={"Contempt": 0.35, "Neutral": 0.40}, au_presence={1: 0.72, 2: 0.68}))),
+        ("cat_huh_pop", FrameSignals(face=make_face(blendshapes={"jawOpen": 0.52, "browInnerUp": 0.62, "browOuterUpLeft": 0.55, "browOuterUpRight": 0.55}), face_expr=make_fx(emotions={"Surprise": 0.82, "Fear": 0.10, "Neutral": 0.03, "Happiness": 0.01}, arousal=0.72, au_presence={1: 0.90, 2: 0.88}, au_intensity={5: 2.1, 25: 1.5, 26: 1.2}))),
+        ("cat_side_eye", FrameSignals(face=make_face(yaw_deg=4.0, iris_gaze_x=0.35, blendshapes={"eyeLookOutRight": 0.68, "eyeLookInLeft": 0.62, "jawOpen": 0.02}), face_expr=make_fx(emotions={"Neutral": 0.65, "Happiness": 0.05}))),
+        ("cat_trying_not_to_laugh", FrameSignals(face=make_face(blendshapes={"eyeBlinkLeft": 0.78, "eyeBlinkRight": 0.72, "eyeSquintLeft": 0.65, "eyeSquintRight": 0.60, "mouthPucker": 0.52, "jawOpen": 0.0}), eyes_closed_duration=0.45, face_expr=make_fx(emotions={"Disgust": 0.45, "Happiness": 0.18, "Neutral": 0.08}, au_presence={6: 0.62, 7: 0.94, 12: 0.65, 24: 0.52}))),
+        ("cat_winking_rizz", FrameSignals(face=make_face(blendshapes={"eyeBlinkLeft": 0.82, "eyeBlinkRight": 0.08, "mouthSmileLeft": 0.25, "jawOpen": 0.01}), face_expr=make_fx(emotions={"Happiness": 0.40, "Neutral": 0.35}))),
+    ]
+    cat_covered = set()
+    for expected_id, sig in cat_cases:
+        got_id, conf, reason, cands = classify_meme(sig, baseline=base, face_expressions_enabled=True, pack_id="cat")
+        assert got_id == expected_id, f"[cat] Expected {expected_id!r}, got {got_id!r} ({reason})"
+        dbg_res = DetectionResult(active_meme_id=got_id, raw_meme_id=got_id, confidence=conf, reason=reason, signals=sig, candidates=cands, pack_id="cat")
+        dbg_txt, dbg_act = summarize_debug_gestures(dbg_res)
+        if expected_id in CAT_HAND_LABELS:
+            assert dbg_act and CAT_HAND_LABELS[expected_id] in dbg_txt
+            assert CAT_HAND_LABELS[expected_id] in summarize_debug_gesture_ascii(dbg_res)
+        else:
+            assert not dbg_act and dbg_txt == "—"
+        cat_covered.add(got_id)
+    assert cat_covered == cat_expected
+    # Desk phone rejected & dark shock O-mouth guard triggers cat_huh_pop (not tongue out)
+    assert classify_meme(desk_phone, baseline=base, pack_id="cat")[0] is None
+    cat_dark_shock = FrameSignals(
+        face=make_face(blendshapes={"jawOpen": 0.56, "browInnerUp": 0.62, "browOuterUpLeft": 0.55, "browOuterUpRight": 0.55}),
+        face_expr=make_fx(emotions={"Surprise": 0.85, "Fear": 0.10, "Neutral": 0.02, "Happiness": 0.01}, arousal=0.75, au_presence={1: 0.90, 2: 0.88}, au_intensity={5: 2.1, 25: 1.5, 26: 1.2}, tongue_out_score=0.99, mouth_dark_frac=0.62, has_tongue=True),
+    )
+    assert classify_meme(cat_dark_shock, baseline=base, pack_id="cat")[0] == "cat_huh_pop"
+    print("[PASS] All 29/29 Cat Pack pure-JSON rules & #13 remap verified!")
 
     # Dark hollow shocked O-mouth guard: even if face-lens ONNX outputs high tongue score on wide-open dark mouth,
     # monkey_shocked must win and monkey_tongue_out must NOT false-trigger!
@@ -1164,7 +1226,7 @@ def test_languages():
 
     original = get_language()
     try:
-        for pack_id in ("classic", "thinking_monkey"):
+        for pack_id in ("classic", "thinking_monkey", "cat"):
             set_language("vi")
             renderer = MemeRenderer(base_dir=BASE_DIR, pack_id=pack_id)
             images = renderer.images
@@ -1637,14 +1699,20 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                 ("/app.js", b"MemeSfx"),
                 ("/api/virtual_cam", b"Meme Booth Cam"),
                 ("/api/packs", b"thinking_monkey"),
+                ("/api/packs", b'"cat"'),
                 ("/api/catalog", b"the_rock_eyebrow"),
                 ("/api/catalog?pack=thinking_monkey", b"monkey_holding_phone"),
+                ("/api/catalog?pack=cat", b"cat_oiia_spinning"),
                 ("/api/state", b"the_rock_eyebrow"),
                 ("/packs/classic/assets/the_rock_eyebrow.png", b"\x89PNG"),
                 ("/packs/classic/assets/peace_out.gif", b"GIF89a"),
                 ("/packs/classic/assets/six_seven_kid.gif", b"GIF89a"),
                 ("/packs/classic/sfx/six_seven_kid.mp3", b""),
                 ("/packs/thinking_monkey/assets/monkey_staring.jpg", b"\xff\xd8"),
+                ("/packs/cat/assets/cat_idle_zazu.jpg", b"\xff\xd8"),
+                ("/packs/cat/assets/cat_oiia_spinning.gif", b"GIF89a"),
+                ("/packs/cat/sfx/cat_oiia_spinning.mp3", b""),
+                ("/packs/cat/sfx/cat_huh_pop.mp3", b""),
                 ("/memes/the_rock_eyebrow.png", b"\x89PNG"),
                 ("/snapshots/strip_test.png", b"\x89PNG"),
             ]:
@@ -1652,9 +1720,10 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                     body = r.read()
                     assert r.status == 200 and len(body) > 16 and (not must_contain or must_contain in body), f"Route {route} failed"
             # Verify HEAD probe for custom pack SFX (used by web/sfx.js)
-            head_req = urllib.request.Request(f"http://127.0.0.1:{port}/packs/classic/sfx/six_seven_kid.mp3", method="HEAD")
-            with urllib.request.urlopen(head_req, timeout=5) as hr:
-                assert hr.status == 200 and hr.headers.get("Content-Type", "").startswith("audio/")
+            for sfx_route in ("/packs/classic/sfx/six_seven_kid.mp3", "/packs/cat/sfx/cat_oiia_spinning.mp3"):
+                head_req = urllib.request.Request(f"http://127.0.0.1:{port}{sfx_route}", method="HEAD")
+                with urllib.request.urlopen(head_req, timeout=5) as hr:
+                    assert hr.status == 200 and hr.headers.get("Content-Type", "").startswith("audio/")
             srv.update_cam_frame(np.zeros((240, 320, 3), dtype=np.uint8))
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/cam.mjpg", timeout=5) as r:
                 chunk = r.read(64)

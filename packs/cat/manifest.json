@@ -1,0 +1,718 @@
+{
+  "schema_version": 2,
+  "id": "cat",
+  "order": 30,
+  "aliases": [
+    "cats",
+    "meo",
+    "cat_booth"
+  ],
+  "name": "Cat Pack (29+1)",
+  "name_vi": "Bộ Mèo (29+1)",
+  "short_name": "Cat · 29",
+  "brand_name": "Cat Booth",
+  "description": "29 viral cat gestures, poses, held objects and easy expressions plus Zazu when idle",
+  "description_vi": "29 meme mèo viral (vật thể, chuyển động, cử chỉ tay, cơ thể & 6 biểu cảm mặt dễ tạo) cùng Zazu mặc định",
+  "uses_phone": true,
+  "yolo_objects": [
+    "cup",
+    "phone"
+  ],
+  "idle_message_en": "Zazu Cat (waiting for a gesture, cup, phone or expression)...",
+  "idle_message_vi": "Mèo Zazu (đang chờ tạo dáng / cầm ly / cầm ĐT / biểu cảm)...",
+  "idle": {
+    "id": "cat_idle_zazu",
+    "name": "Zazu (1000-Yard Stare)",
+    "name_vi": "Zazu (Nhìn xa xăm)",
+    "category": "Default",
+    "pose_vi": "Tạo dáng tay, cầm ly/điện thoại hoặc làm 6 biểu cảm dễ để kích hoạt 29 meme mèo!",
+    "pose_en": "Make a gesture, hold up a cup or phone, or try one of 6 easy expressions to trigger 29 cat memes.",
+    "file": "packs/cat/assets/cat_idle_zazu.jpg",
+    "width": 640,
+    "height": 643
+  },
+  "memes": [
+    {
+      "id": "cat_holding_cup",
+      "name": "Coffee / Sipping Tea Cat",
+      "name_vi": "Mèo Cà Phê",
+      "category": "Objects (YOLO)",
+      "kind": "object",
+      "sfx_profile": "bruh",
+      "debug_label": "holding_cup",
+      "triggers": [
+        "holding_cup"
+      ],
+      "rank": "Classic Cat Reaction",
+      "rank_vi": "Reaction mèo kinh điển",
+      "pose_vi": "Cầm ly / cốc nước giơ lên trước camera (YOLO bắt ly đang cầm)",
+      "pose_en": "Hold a cup or glass up to the camera so YOLO can see it in your hand.",
+      "cv_signals": [
+        "holding_cup"
+      ],
+      "file": "packs/cat/assets/cat_holding_cup.jpg",
+      "width": 664,
+      "height": 720
+    },
+    {
+      "id": "cat_holding_phone",
+      "name": "Doomscrolling / Phone Cat",
+      "name_vi": "Mèo Lướt Điện Thoại",
+      "category": "Objects (YOLO)",
+      "kind": "object",
+      "sfx_profile": "pop",
+      "debug_label": "holding_phone",
+      "triggers": [
+        "holding_phone"
+      ],
+      "rank": "Viral TikTok Cat",
+      "rank_vi": "Meme lướt TikTok đêm",
+      "pose_vi": "Cầm điện thoại giơ lên trước camera (YOLO bắt điện thoại đang cầm)",
+      "pose_en": "Hold a phone up to the camera so YOLO can see it in your hand.",
+      "cv_signals": [
+        "holding_phone"
+      ],
+      "file": "packs/cat/assets/cat_holding_phone.jpg",
+      "width": 360,
+      "height": 360
+    },
+    {
+      "id": "cat_oiia_spinning",
+      "name": "OIIA OIIA Spinning Cat",
+      "name_vi": "Mèo Xoay OIIA OIIA",
+      "category": "Hand movement",
+      "kind": "hand",
+      "sfx_profile": "six_seven",
+      "debug_label": "six_seven",
+      "triggers": [
+        "six_seven_motion"
+      ],
+      "rank": "Viral 2024-2026 (Ethel)",
+      "rank_vi": "Top trend 2024-2026 (Ethel)",
+      "pose_vi": "Giơ 2 lòng bàn tay ngửa nhấp lên–xuống luân phiên",
+      "pose_en": "Hold both palms up and alternately move them up and down.",
+      "cv_signals": [
+        "two_open_palms_alternating"
+      ],
+      "file": "packs/cat/assets/cat_oiia_spinning.gif",
+      "width": 200,
+      "height": 200
+    },
+    {
+      "id": "cat_absolute_cinema",
+      "name": "Absolute Cinemeow",
+      "name_vi": "Absolute Cinemeow",
+      "category": "Two hands",
+      "kind": "hand",
+      "sfx_profile": "boom",
+      "debug_label": "hands_up",
+      "triggers": [
+        {
+          "id": "absolute_cinema",
+          "params": {
+            "block_near_head": true
+          }
+        }
+      ],
+      "rank": "Viral Cat Reaction",
+      "rank_vi": "Reaction mèo siêu viral",
+      "pose_vi": "Giơ 2 tay cao ngang vai/đầu, dang rộng, xòe lòng bàn tay",
+      "pose_en": "Raise both hands to shoulder or head height, spread them apart and open your palms.",
+      "cv_signals": [
+        "hands_both_raised",
+        "open_palms"
+      ],
+      "file": "packs/cat/assets/cat_absolute_cinema.jpg",
+      "width": 498,
+      "height": 474
+    },
+    {
+      "id": "cat_hands_on_head",
+      "name": "Shocked / Aaaaa Stress Cat",
+      "name_vi": "Mèo Ôm Đầu Stress",
+      "category": "Hands + head",
+      "kind": "hand",
+      "sfx_profile": "shock",
+      "debug_label": "hands_on_head",
+      "triggers": [
+        "hands_on_head"
+      ],
+      "rank": "Viral 2025-2026",
+      "rank_vi": "Biểu tượng bất lực 2025-2026",
+      "pose_vi": "Đưa 2 tay ôm sát 2 bên đầu (có thể há miệng thêm)",
+      "pose_en": "Put both hands on the sides of your head. Try opening your mouth too.",
+      "cv_signals": [
+        "hands_on_head"
+      ],
+      "file": "packs/cat/assets/cat_hands_on_head.jpg",
+      "width": 719,
+      "height": 614
+    },
+    {
+      "id": "cat_hand_heart",
+      "name": "Cat Sending Heart",
+      "name_vi": "Mèo Thả Tim Hai Tay",
+      "category": "Two hands",
+      "kind": "hand",
+      "sfx_profile": "ding",
+      "debug_label": "hand_heart",
+      "triggers": [
+        "two_hand_heart"
+      ],
+      "rank": "Viral Reaction",
+      "rank_vi": "Reaction dễ thương",
+      "pose_vi": "Chụm 2 bàn tay cong lại ghép thành hình trái tim trước ngực",
+      "pose_en": "Curve both hands together in front of your chest to form a heart.",
+      "cv_signals": [
+        "two_hand_heart"
+      ],
+      "file": "packs/cat/assets/cat_hand_heart.jpg",
+      "width": 401,
+      "height": 498
+    },
+    {
+      "id": "cat_praying_polite",
+      "name": "Begging / Praying Cat",
+      "name_vi": "Mèo Chắp Tay Cầu Nguyện",
+      "category": "Two hands",
+      "kind": "hand",
+      "sfx_profile": "pop",
+      "debug_label": "holy",
+      "triggers": [
+        "hands_clasped"
+      ],
+      "rank": "Viral Reaction",
+      "rank_vi": "Meme xin xỏ / cầu nguyện",
+      "pose_vi": "Chắp 2 bàn tay sát vào nhau trước ngực",
+      "pose_en": "Press your palms together in front of your chest.",
+      "cv_signals": [
+        "hands_clasped_together"
+      ],
+      "file": "packs/cat/assets/cat_praying_polite.jpg",
+      "width": 660,
+      "height": 990
+    },
+    {
+      "id": "cat_crossed_arms",
+      "name": "Crossed-Arms Grumpy Cat",
+      "name_vi": "Mèo Khoanh Tay Khó Ở",
+      "category": "Two hands",
+      "kind": "hand",
+      "sfx_profile": "boom",
+      "debug_label": "xsign",
+      "triggers": [
+        "wakanda_xsign"
+      ],
+      "rank": "Viral Reaction",
+      "rank_vi": "Thái độ khó ở / bất mãn",
+      "pose_vi": "Bắt chéo 2 tay thành hình chữ X trước ngực",
+      "pose_en": "Cross both arms or hands into an X over your chest.",
+      "cv_signals": [
+        "arms_crossed_xsign"
+      ],
+      "file": "packs/cat/assets/cat_crossed_arms.jpg",
+      "width": 683,
+      "height": 1024
+    },
+    {
+      "id": "cat_shrug_palms",
+      "name": "Shrugging / \"Idk\" Cat",
+      "name_vi": "Mèo Nhún Vai \"Chịu Thua\"",
+      "category": "Two hands",
+      "kind": "hand",
+      "sfx_profile": "pop",
+      "debug_label": "palms_low",
+      "triggers": [
+        "both_palms_open_low"
+      ],
+      "rank": "Viral TikTok Pose",
+      "rank_vi": "Bản mèo của Khaby Lame",
+      "pose_vi": "Xòe 2 lòng bàn tay thấp dưới cằm hướng về trước",
+      "pose_en": "Open both palms below your chin and face them forward.",
+      "cv_signals": [
+        "both_palms_open_low"
+      ],
+      "file": "packs/cat/assets/cat_shrug_palms.jpg",
+      "width": 225,
+      "height": 225
+    },
+    {
+      "id": "cat_hands_on_hips",
+      "name": "Buff / Hands-on-Hips Cat",
+      "name_vi": "Mèo Lực Sĩ Chống Hông",
+      "category": "Full body",
+      "kind": "body",
+      "sfx_profile": "bruh",
+      "debug_label": "hands_on_hips",
+      "triggers": [
+        "hands_on_hips"
+      ],
+      "rank": "Classic Cat Meme",
+      "rank_vi": "Meme mèo lực sĩ kinh điển",
+      "pose_vi": "Chống 2 tay lên hông (khuỷu tay cong rộng ra 2 bên)",
+      "pose_en": "Put your hands on your hips with your elbows out.",
+      "cv_signals": [
+        "hands_on_hips"
+      ],
+      "file": "packs/cat/assets/cat_hands_on_hips.jpg",
+      "width": 900,
+      "height": 900
+    },
+    {
+      "id": "cat_thinking",
+      "name": "Pondering / Thinking Cat",
+      "name_vi": "Mèo Suy Tư",
+      "category": "Hand + face",
+      "kind": "hand",
+      "sfx_profile": "ding",
+      "debug_label": "finger_on_chin",
+      "triggers": [
+        "index_near_mouth_or_chin"
+      ],
+      "rank": "Viral Reaction",
+      "rank_vi": "Bản mèo Thinking Monkey",
+      "pose_vi": "Đặt ngón trỏ nghiêng/ngang chạm khóe miệng hoặc cằm",
+      "pose_en": "Rest your index finger at an angle against the corner of your mouth or your chin.",
+      "cv_signals": [
+        "index_finger_near_mouth"
+      ],
+      "file": "packs/cat/assets/cat_thinking.jpg",
+      "width": 498,
+      "height": 329
+    },
+    {
+      "id": "cat_shushing_mewing",
+      "name": "Mewing / Shushing Cat",
+      "name_vi": "Mèo Mewing / Suỵt",
+      "category": "Hand + face",
+      "kind": "hand",
+      "sfx_profile": "shush",
+      "debug_label": "mute",
+      "triggers": [
+        "shush_finger_on_lips"
+      ],
+      "rank": "Viral TikTok Trend",
+      "rank_vi": "Trend Mewing / suỵt TikTok",
+      "pose_vi": "Đặt ngón trỏ dựng thẳng đứng ngay giữa môi (suỵt)",
+      "pose_en": "Hold your index finger vertically against the center of your lips.",
+      "cv_signals": [
+        "shush_finger_on_lips"
+      ],
+      "file": "packs/cat/assets/cat_shushing_mewing.jpg",
+      "width": 220,
+      "height": 220
+    },
+    {
+      "id": "cat_roll_safe",
+      "name": "\"Erm, Actually\" / Smart Cat",
+      "name_vi": "Mèo Thông Thái \"Thực Ra Là\"",
+      "category": "One hand",
+      "kind": "hand",
+      "sfx_profile": "ding",
+      "debug_label": "one",
+      "triggers": [
+        {
+          "id": "index_pointing_up",
+          "params": {
+            "strict_erm": true
+          }
+        }
+      ],
+      "rank": "Viral Reaction",
+      "rank_vi": "Bản mèo Nerd Emoji",
+      "pose_vi": "Giơ 1 ngón trỏ chỉ thẳng lên trời (xa mặt)",
+      "pose_en": "Raise one index finger straight up, away from your face.",
+      "cv_signals": [
+        "index_pointing_up"
+      ],
+      "file": "packs/cat/assets/cat_roll_safe.jpg",
+      "width": 750,
+      "height": 735
+    },
+    {
+      "id": "cat_thumbs_up",
+      "name": "Thumbs Up Cat",
+      "name_vi": "Mèo Giơ Ngón Cái (Like)",
+      "category": "One hand",
+      "kind": "hand",
+      "sfx_profile": "ding",
+      "debug_label": "like",
+      "triggers": [
+        "thumbs_up"
+      ],
+      "rank": "Viral Cat Reaction",
+      "rank_vi": "Reaction mèo huyền thoại",
+      "pose_vi": "Giơ ngón cái hướng thẳng lên (Thumbs Up)",
+      "pose_en": "Point your thumb straight up.",
+      "cv_signals": [
+        "thumbs_up"
+      ],
+      "file": "packs/cat/assets/cat_thumbs_up.jpg",
+      "width": 736,
+      "height": 736
+    },
+    {
+      "id": "cat_thumbs_down",
+      "name": "Thumbs Down Cat",
+      "name_vi": "Mèo Chê (Dislike)",
+      "category": "One hand",
+      "kind": "hand",
+      "sfx_profile": "bruh",
+      "debug_label": "dislike",
+      "triggers": [
+        "thumbs_down"
+      ],
+      "rank": "Viral Cat Reaction",
+      "rank_vi": "Reaction mèo huyền thoại",
+      "pose_vi": "Giơ ngón cái chỉ thẳng xuống (Thumbs Down)",
+      "pose_en": "Point your thumb straight down.",
+      "cv_signals": [
+        "thumbs_down"
+      ],
+      "file": "packs/cat/assets/cat_thumbs_down.jpg",
+      "width": 498,
+      "height": 488
+    },
+    {
+      "id": "cat_pointing_laughing",
+      "name": "Cat Pointing & Laughing",
+      "name_vi": "Mèo Chỉ Tay Cười Cà Khịa",
+      "category": "One hand",
+      "kind": "hand",
+      "sfx_profile": "pop",
+      "debug_label": "point",
+      "triggers": [
+        "pointing_forward"
+      ],
+      "rank": "Viral X / TikTok",
+      "rank_vi": "Viral cà khịa X / TikTok",
+      "pose_vi": "Chỉ 1 ngón trỏ ra xa mặt về phía trước hoặc sang ngang",
+      "pose_en": "Point forward or to the side, away from your face.",
+      "cv_signals": [
+        "pointing_forward"
+      ],
+      "file": "packs/cat/assets/cat_pointing_laughing.jpg",
+      "width": 1024,
+      "height": 606
+    },
+    {
+      "id": "cat_peace_out",
+      "name": "Peace Out Cat",
+      "name_vi": "Mèo Giơ Chữ V (Peace Out)",
+      "category": "One hand",
+      "kind": "hand",
+      "sfx_profile": "pop",
+      "debug_label": "peace",
+      "triggers": [
+        "peace_sign"
+      ],
+      "rank": "Classic Gesture Meme",
+      "rank_vi": "Meme tay nhựa kinh điển",
+      "pose_vi": "Giơ 2 ngón trỏ + giữa chữ V (Peace Sign)",
+      "pose_en": "Make a V with your index and middle fingers.",
+      "cv_signals": [
+        "peace_sign"
+      ],
+      "file": "packs/cat/assets/cat_peace_out.jpg",
+      "width": 593,
+      "height": 600
+    },
+    {
+      "id": "cat_punch_fist",
+      "name": "Fighting / Punching Cat",
+      "name_vi": "Mèo Tung Cú Đấm",
+      "category": "One hand",
+      "kind": "hand",
+      "sfx_profile": "boom",
+      "debug_label": "fist",
+      "triggers": [
+        "closed_fist"
+      ],
+      "rank": "Viral Reaction",
+      "rank_vi": "Reaction mèo đấm cam",
+      "pose_vi": "Nắm chặt nắm đấm (Fist) giơ lên trước ngực",
+      "pose_en": "Raise a clenched fist in front of your chest.",
+      "cv_signals": [
+        "closed_fist_near_chest"
+      ],
+      "file": "packs/cat/assets/cat_punch_fist.jpg",
+      "width": 735,
+      "height": 813
+    },
+    {
+      "id": "cat_stop_palm",
+      "name": "Stop / \"Hold Up\" Cat",
+      "name_vi": "Mèo Ra Hiệu Dừng Lại",
+      "category": "One hand",
+      "kind": "hand",
+      "sfx_profile": "boom",
+      "debug_label": "stop",
+      "triggers": [
+        "single_stop_palm"
+      ],
+      "rank": "Viral Reaction",
+      "rank_vi": "Reaction khoan đã / dừng lại",
+      "pose_vi": "Giơ 1 bàn tay xòe thẳng lòng bàn tay hướng về camera và giữ yên",
+      "pose_en": "Hold one open palm upright toward the camera and keep it steady.",
+      "cv_signals": [
+        "single_stop_palm"
+      ],
+      "file": "packs/cat/assets/cat_stop_palm.jpg",
+      "width": 441,
+      "height": 311
+    },
+    {
+      "id": "cat_ok",
+      "name": "OK Cat",
+      "name_vi": "Mèo OK",
+      "category": "One hand",
+      "kind": "hand",
+      "sfx_profile": "pop",
+      "debug_label": "ok",
+      "triggers": [
+        "ok_pinch"
+      ],
+      "rank": "Gesture Meme",
+      "rank_vi": "Cử chỉ tay OK",
+      "pose_vi": "Chụm đầu ngón cái + ngón trỏ thành vòng tròn (OK)",
+      "pose_en": "Touch the tips of your thumb and index finger to form an OK sign.",
+      "cv_signals": [
+        "pinch_ok_gesture"
+      ],
+      "file": "packs/cat/assets/cat_ok.jpg",
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": "cat_rock_on",
+      "name": "Rock / Metal Cat",
+      "name_vi": "Mèo Quẩy Rock",
+      "category": "One hand",
+      "kind": "hand",
+      "sfx_profile": "boom",
+      "debug_label": "rock",
+      "triggers": [
+        {
+          "id": "rock_on",
+          "priority": 1
+        }
+      ],
+      "rank": "Classic Cat Meme",
+      "rank_vi": "Mèo chơi guitar điện",
+      "pose_vi": "Giơ ngón trỏ + ngón út (gập ngón giữa & áp út — dấu Rock)",
+      "pose_en": "Raise your index and pinky fingers while curling your middle and ring fingers.",
+      "cv_signals": [
+        "rock_on"
+      ],
+      "file": "packs/cat/assets/cat_rock_on.jpg",
+      "width": 817,
+      "height": 817
+    },
+    {
+      "id": "cat_call_me",
+      "name": "Call Me / Shaka Cat",
+      "name_vi": "Mèo Call Me / Shaka",
+      "category": "One hand",
+      "kind": "hand",
+      "sfx_profile": "pop",
+      "debug_label": "call",
+      "triggers": [
+        {
+          "id": "call_me",
+          "priority": 1
+        }
+      ],
+      "rank": "Viral Reaction",
+      "rank_vi": "Cử chỉ chill / gọi nha",
+      "pose_vi": "Giơ ngón cái + ngón út (gập 3 ngón giữa — dấu Call Me / Shaka)",
+      "pose_en": "Extend your thumb and pinky while curling your three middle fingers.",
+      "cv_signals": [
+        "call_me"
+      ],
+      "file": "packs/cat/assets/cat_call_me.jpg",
+      "width": 220,
+      "height": 240
+    },
+    {
+      "id": "cat_middle_finger",
+      "name": "Middle Finger Cat",
+      "name_vi": "Mèo \"Mỏ Hỗn\" (Ngón Giữa)",
+      "category": "One hand",
+      "kind": "hand",
+      "sfx_profile": "boom",
+      "debug_label": "middle_finger",
+      "triggers": [
+        "middle_finger_up"
+      ],
+      "rank": "Viral Reaction",
+      "rank_vi": "Reaction cà khịa mạnh",
+      "pose_vi": "Giơ ngón giữa hướng thẳng lên (1 hoặc 2 tay)",
+      "pose_en": "Raise your middle finger on one or both hands.",
+      "cv_signals": [
+        "middle_finger_up"
+      ],
+      "file": "packs/cat/assets/cat_middle_finger.jpg",
+      "width": 366,
+      "height": 366
+    },
+    {
+      "id": "cat_tongue_rigby",
+      "name": "Rigby / \"Bleh\" Cat",
+      "name_vi": "Mèo Rigby Lè Lưỡi",
+      "category": "Facial expression",
+      "kind": "face",
+      "sfx_profile": "bruh",
+      "triggers": [
+        "tongue_out"
+      ],
+      "rank": "Viral 2025-2026",
+      "rank_vi": "Siêu viral TikTok 2025-2026",
+      "pose_vi": "Lè lưỡi dài ra trước camera (face-lens ONNX + tongueOut)",
+      "pose_en": "Stick your tongue out toward the camera.",
+      "cv_signals": [
+        "tongue_out"
+      ],
+      "file": "packs/cat/assets/cat_tongue_rigby.jpg",
+      "width": 384,
+      "height": 480
+    },
+    {
+      "id": "cat_evil_larry",
+      "name": "Evil Larry (0.5x Close-Up)",
+      "name_vi": "Evil Larry (Cận Mặt)",
+      "category": "Facial expression",
+      "kind": "face",
+      "sfx_profile": "boom",
+      "triggers": [
+        {
+          "id": "close_zoom_wide_eyes",
+          "params": {
+            "max_pitch_delta": 10.0,
+            "check_au5": true,
+            "block_on_tongue": true
+          }
+        }
+      ],
+      "rank": "Viral 2024-2026",
+      "rank_vi": "Siêu viral cuối 2024-2026",
+      "pose_vi": "Ghé sát mặt vào gần camera + trợn mắt / nhướn mày nhìn thẳng",
+      "pose_en": "Lean close to the camera, widen your eyes or raise your eyebrows and look straight ahead.",
+      "cv_signals": [
+        "close_face_zoom",
+        "wide_eyes_brow_raise"
+      ],
+      "file": "packs/cat/assets/cat_evil_larry.jpg",
+      "width": 498,
+      "height": 485
+    },
+    {
+      "id": "cat_huh_pop",
+      "name": "Huh? Cat (Ben)",
+      "name_vi": "Mèo Huh? (Ben)",
+      "category": "Facial expression",
+      "kind": "face",
+      "sfx_profile": "shock",
+      "triggers": [
+        {
+          "id": "shocked_o_mouth",
+          "params": {
+            "use_round_mouth": true,
+            "block_on_tongue": true
+          }
+        }
+      ],
+      "rank": "Viral Classic",
+      "rank_vi": "Meme quốc dân \"Huh?\"",
+      "pose_vi": "Mở miệng tròn thành chữ O và giữ yên khoảng 1 giây. Có thể nhướn mày thêm.",
+      "pose_en": "Round your open mouth into an O and hold for about a second. Raising your eyebrows is optional.",
+      "cv_signals": [
+        "inner_lip_ratio",
+        "mouth_funnel",
+        "emotion_surprise",
+        "libreface_au5_au26"
+      ],
+      "file": "packs/cat/assets/cat_huh_pop.jpg",
+      "width": 800,
+      "height": 450
+    },
+    {
+      "id": "cat_side_eye",
+      "name": "Side-Eye / Suspicious Cat",
+      "name_vi": "Mèo Liếc Xéo Nghi Ngờ",
+      "category": "Facial expression",
+      "kind": "face",
+      "sfx_profile": "shock",
+      "triggers": [
+        {
+          "id": "extreme_side_eye_gaze",
+          "params": {
+            "block_on_tongue": true
+          }
+        }
+      ],
+      "rank": "Viral KnowYourMeme",
+      "rank_vi": "Bản gốc KnowYourMeme",
+      "pose_vi": "Giữ đầu thẳng nhưng liếc tròng mắt mạnh sang trái hoặc phải",
+      "pose_en": "Keep your head straight and look as far left or right as you can.",
+      "cv_signals": [
+        "extreme_side_eye_gaze"
+      ],
+      "file": "packs/cat/assets/cat_side_eye.jpg",
+      "width": 1024,
+      "height": 573
+    },
+    {
+      "id": "cat_trying_not_to_laugh",
+      "name": "Trying Not to Laugh Cat",
+      "name_vi": "Mèo Nhịn Cười",
+      "category": "Facial expression",
+      "kind": "face",
+      "sfx_profile": "bruh",
+      "triggers": [
+        {
+          "id": "eyes_squint_press_lips",
+          "params": {
+            "block_on_tongue": true
+          }
+        }
+      ],
+      "rank": "Viral Stream Reaction",
+      "rank_vi": "Bản mèo IShowSpeed nhịn cười",
+      "pose_vi": "Nhắm tịt / nheo chặt 2 mắt + bậm chặt môi nhịn cười (AU6/AU7 + AU23/AU24)",
+      "pose_en": "Squint or close both eyes tightly and press your lips together to hold back a laugh (AU6/AU7 + AU23/AU24).",
+      "cv_signals": [
+        "eyes_squint_shut",
+        "libreface_au23_au24"
+      ],
+      "file": "packs/cat/assets/cat_trying_not_to_laugh.jpg",
+      "width": 438,
+      "height": 498
+    },
+    {
+      "id": "cat_winking_rizz",
+      "name": "Winking / Rizz Cat",
+      "name_vi": "Mèo Nháy Mắt (Rizz)",
+      "category": "Facial expression",
+      "kind": "face",
+      "sfx_profile": "pop",
+      "triggers": [
+        {
+          "id": "asymmetric_eye_wink",
+          "params": {
+            "block_on_tongue": true
+          }
+        }
+      ],
+      "rank": "Viral Reaction",
+      "rank_vi": "Biểu cảm nháy mắt thả thính",
+      "pose_vi": "Nháy tịt 1 bên mắt (mắt kia mở bình thường)",
+      "pose_en": "Close one eye tightly while keeping the other eye open.",
+      "cv_signals": [
+        "asymmetric_eye_wink"
+      ],
+      "file": "packs/cat/assets/cat_winking_rizz.jpg",
+      "width": 220,
+      "height": 221
+    }
+  ]
+}

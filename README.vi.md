@@ -53,6 +53,7 @@ Chọn ảnh để xem kích thước đầy đủ. Tên camera và chỉ số F
 - **Kiến trúc Multi-Pack đổi bộ nóng không cần tắt camera (`packs/` + menu chọn bộ trên Web / phím `K` trên Desktop):**
   - **Bộ Cổ Điển (`classic` — 27 meme):** 21 tư thế tay/cơ thể/cầm ly (*Absolute Cinema*, *Shocked Black Guy*, *Trade Offer*, *Shaq Timeout*, *Gareth Bale Heart*, *Wakanda Forever*, *Khaby Lame*, *6-7 Kid*, *Disappointed Cricket Fan*, *Thinking Monkey*, *Shushing*, *Roll Safe*, *Thumbs Up Cat*, *Thumbs Down Cat*, *Peace Out*, *Success Kid*, *Leo Pointing*, *Erm Actually*, *I'm Gonna Stop You Right There*, *One Does Not Simply*, *Hide the Pain Harold*) + 6 biểu cảm mặt (*The Rock Eyebrow*, *Monkey Puppet*, *Surprised Pikachu*, *IShowSpeed Nhịn Cười*, *Megamind*, *Chill Guy*).
   - **Bộ Thinking Monkey (`thinking_monkey` — 17 biến thể + 1 Staring Monkey mặc định):** cùng chú khỉ Barbary macaque trước cảng Gibraltar gồm **cầm Ly & cầm Điện Thoại** (YOLO11n 1 lượt), *Absolute Cinema*, *Shy/Polite*, *Thinking*, *Shushing*, *Idea*, *Thumbs Up*, *Peace Out*, *Middle Finger*, và 7 biểu cảm mặt (*Angry/khoanh tay*, *Shocked*, *Winking*, *Demonic*, *Freaky Tongue Out*, *Side-Eye*, *Trying Not to Laugh*).
+  - **Bộ Mèo (`cat` — 29 meme + 1 Zazu mặc định, thuần JSON Pack Spec v2):** gồm cầm Ly/Điện thoại, *OIIA OIIA Spinning Cat* (`.gif` động nền trong suốt), các dáng 2 tay/toàn thân (*Absolute Cinemeow*, *Stress*, *Heart*, *Praying*, *Crossed-Arms*, *Shrug*, *Buff*), cử chỉ 1 tay (thêm *Rock On* 🤘, *Call Me* 🤙) và 6 biểu cảm mặt dễ tạo (*Rigby Tongue*, *Evil Larry*, *Huh?*, *Side-Eye*, *Trying Not to Laugh*, *Winking*), kèm SFX MP3 riêng cho 5 meme nổi bật.
   - **Nhắc hiệu chuẩn lần đầu (First-Run Calibration Prompt):** Tự tô vàng nút `Hiệu chuẩn 2s` và hiện banner nhắc nhẹ ở đáy khung camera (cùng stamp `[B]` trên Desktop) khi chưa hiệu chuẩn, lưu profile riêng cho từng bộ trong `profiles/<pack>_profile.json`.
   - **Tự tạo bộ meme mới (Pack Spec v2):** Chỉ cần thêm thư mục `packs/<pack_id>/` theo đúng [quy chuẩn Pack Spec v2](docs/PACK_SPEC.md) (thuần JSON với thư viện trigger sẵn có và tùy chọn đồ vật YOLO COCO, hoặc thêm file `rules.py` tùy chọn) — không cần chỉnh sửa các file code bên ngoài.
 - **Nhận diện trên CPU**
@@ -145,6 +146,7 @@ Thay từng mục `<...>`, kể cả hai dấu ngoặc, bằng giá trị trên 
 ```bash
 python3 run.py                                      # Mặc định: mở Web Booth (bộ Classic 27)
 python3 run.py --pack thinking_monkey               # Mở thẳng bộ Thinking Monkey (17+1)
+python3 run.py --pack cat                           # Mở thẳng bộ Mèo (29+1)
 python3 run.py --app                                # Mở cửa sổ App riêng không viền (Chrome/Edge)
 python3 run.py --desktop                            # Mở cửa sổ Desktop OpenCV
 python3 run.py --no-open                            # Chạy server Web không tự mở trình duyệt
