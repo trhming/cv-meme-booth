@@ -1047,86 +1047,82 @@ def main() -> int:
 
             # 3. Acquire next frame from active source (Phone Web Server OR Local/URL VideoCapture)
             if state["source_id"] == "phone_web":
-                frame = phone_server.get_latest_frame()
+                frame, cur_phone_ts, cur_phone_facing = phone_server.wait_for_frame(last_phone_ts, timeout=0.05)
                 if frame is None:
-                    auto_capture.reset()
-                    state["countdown"] = None
-                    state["photo_saved"] = None
-                    placeholder = _make_waiting_frame(
-                        tr("Waiting for phone camera (/phone)..."),
-                        tr("Scan the QR code or open {}", phone_server.url),
-                    )
-                    if web_server is not None:
-                        meme_ids = pack_ctx["meme_ids"]
-                        web_server.update_cam_frame(placeholder, quality=80)
-                        web_server.update_state(
-                            {
-                                "language": get_language(),
-                                "auto_capture": state["auto_capture"],
-                                "countdown": None,
-                                "pack_id": detector.pack_id,
-                                "pack_name": renderer.pack.name,
-                                "pack_short_name": renderer.pack.short_name,
-                                "brand_name": renderer.pack.brand_name,
-                                "uses_phone": renderer.pack.uses_phone,
-                                "idle": renderer.pack.idle,
-                                "active_meme_id": None,
-                                "raw_meme_id": None,
-                                "manual_meme_id": meme_ids[state["manual_idx"]] if 0 <= state["manual_idx"] < len(meme_ids) else None,
-                                "confidence": 0.0,
-                                "reason": tr("Waiting for a phone to connect to {}...", phone_server.url),
-                                "source": "auto",
-                                "hold_progress": 0.0,
-                                "fps": 0.0,
-                                "cv_fps": 0.0,
-                                "cv_fps_limit": state["cv_fps_limit"],
-                                "cam_w": placeholder.shape[1],
-                                "cam_h": placeholder.shape[0],
-                                "res_presets": [f"{w}x{h}" for w, h in RES_PRESETS],
-                                "camera_source": state["source_id"],
-                                "camera_label": state["source_label"],
-                                "phone_connected": False,
-                                "phone_fps": 0.0,
-                                "hands": 0,
-                                "ml_gestures": "—",
-                                "gesture_active": False,
-                                "cups": 0,
-                                "cup_held": False,
-                                "phones": 0,
-                                "phone_held": False,
-                                "face_expressions": detector.face_expressions_enabled,
-                                "top_emotion": "—",
-                                "active_aus": "—",
-                                "is_talking": False,
-                                "mode": MODES[state["mode_idx"]],
-                                "engine": detector.detection_mode,
-                                "debug": state["debug"],
-                                "mirror": is_mirror_enabled(),
-                                "calibrated": detector.personal.baseline.calibrated,
-                                "trained_counts": {k: len(v) for k, v in detector.personal.samples.items()},
-                                "job": None,
-                                "vcam_running": virtual_cam.is_running,
-                                "vcam_fps": round(virtual_cam.output_fps(), 1) if virtual_cam.is_running else 0.0,
-                                "vcam_mode": virtual_cam.mode,
-                                "vcam_debug": virtual_cam.show_debug,
-                                "two_people": state["two_people"],
-                                "people_count": 0,
-                                "secondary_meme_id": None,
-                                "secondary_confidence": 0.0,
-                                "secondary_reason": "",
-                                "strip": strip_session.update(),
-                                "latest_strip_url": state["latest_strip_url"],
-                                "latest_strip_name": state["latest_strip_name"],
-                                "toast": state["toast"] if time.monotonic() < state["toast_until"] else "",
-                            }
+                    if not phone_server.is_connected():
+                        auto_capture.reset()
+                        state["countdown"] = None
+                        state["photo_saved"] = None
+                        placeholder = _make_waiting_frame(
+                            tr("Waiting for phone camera (/phone)..."),
+                            tr("Scan the QR code or open {}", phone_server.url),
                         )
-                    time.sleep(0.08)
+                        if web_server is not None:
+                            meme_ids = pack_ctx["meme_ids"]
+                            web_server.update_cam_frame(placeholder, quality=80)
+                            web_server.update_state(
+                                {
+                                    "language": get_language(),
+                                    "auto_capture": state["auto_capture"],
+                                    "countdown": None,
+                                    "pack_id": detector.pack_id,
+                                    "pack_name": renderer.pack.name,
+                                    "pack_short_name": renderer.pack.short_name,
+                                    "brand_name": renderer.pack.brand_name,
+                                    "uses_phone": renderer.pack.uses_phone,
+                                    "idle": renderer.pack.idle,
+                                    "active_meme_id": None,
+                                    "raw_meme_id": None,
+                                    "manual_meme_id": meme_ids[state["manual_idx"]] if 0 <= state["manual_idx"] < len(meme_ids) else None,
+                                    "confidence": 0.0,
+                                    "reason": tr("Waiting for a phone to connect to {}...", phone_server.url),
+                                    "source": "auto",
+                                    "hold_progress": 0.0,
+                                    "fps": 0.0,
+                                    "cv_fps": 0.0,
+                                    "cv_fps_limit": state["cv_fps_limit"],
+                                    "cam_w": placeholder.shape[1],
+                                    "cam_h": placeholder.shape[0],
+                                    "res_presets": [f"{w}x{h}" for w, h in RES_PRESETS],
+                                    "camera_source": state["source_id"],
+                                    "camera_label": state["source_label"],
+                                    "phone_connected": False,
+                                    "phone_fps": 0.0,
+                                    "hands": 0,
+                                    "ml_gestures": "—",
+                                    "gesture_active": False,
+                                    "cups": 0,
+                                    "cup_held": False,
+                                    "phones": 0,
+                                    "phone_held": False,
+                                    "face_expressions": detector.face_expressions_enabled,
+                                    "top_emotion": "—",
+                                    "active_aus": "—",
+                                    "is_talking": False,
+                                    "mode": MODES[state["mode_idx"]],
+                                    "engine": detector.detection_mode,
+                                    "debug": state["debug"],
+                                    "mirror": is_mirror_enabled(),
+                                    "calibrated": detector.personal.baseline.calibrated,
+                                    "trained_counts": {k: len(v) for k, v in detector.personal.samples.items()},
+                                    "job": None,
+                                    "vcam_running": virtual_cam.is_running,
+                                    "vcam_fps": round(virtual_cam.output_fps(), 1) if virtual_cam.is_running else 0.0,
+                                    "vcam_mode": virtual_cam.mode,
+                                    "vcam_debug": virtual_cam.show_debug,
+                                    "two_people": state["two_people"],
+                                    "people_count": 0,
+                                    "secondary_meme_id": None,
+                                    "secondary_confidence": 0.0,
+                                    "secondary_reason": "",
+                                    "strip": strip_session.update(),
+                                    "latest_strip_url": state["latest_strip_url"],
+                                    "latest_strip_name": state["latest_strip_name"],
+                                    "toast": state["toast"] if time.monotonic() < state["toast_until"] else "",
+                                }
+                            )
+                        time.sleep(0.05)
                     continue
-                cur_phone_ts = phone_server._last_frame_ts
-                if cur_phone_ts == last_phone_ts:
-                    time.sleep(0.012)
-                    continue
-                cur_phone_facing = phone_server.facing
                 if cur_phone_facing != last_phone_facing:
                     last_phone_facing = cur_phone_facing
                     state["mirror_override"] = None

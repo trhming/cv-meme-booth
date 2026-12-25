@@ -665,6 +665,8 @@ def run_unit_tests():
                 headers={
                     "Content-Type": "image/jpeg",
                     "X-Camera-Facing": "environment",
+                    "X-Frame-Seq": "5",
+                    "X-Stream-Id": "stream-1",
                 },
                 method="POST",
             )
@@ -672,6 +674,21 @@ def run_unit_tests():
                 resp_f = json.loads(r.read().decode("utf-8"))
                 assert r.status == 200 and resp_f["ok"] is True and resp_f["active_meme_name"] == "Absolute Cinema"
             assert psrv.is_connected() is True
+            assert psrv.facing == "environment"
+            # Out-of-order late frame (seq 3 < 5 in same stream) must NOT overwrite facing/frame
+            req_old = urllib.request.Request(
+                f"{base_p}/phone/frame",
+                data=jpg_bytes,
+                headers={
+                    "Content-Type": "image/jpeg",
+                    "X-Camera-Facing": "user",
+                    "X-Frame-Seq": "3",
+                    "X-Stream-Id": "stream-1",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req_old, timeout=5, context=ctx) as r:
+                assert r.status == 200
             assert psrv.facing == "environment"
             got_frame = psrv.get_latest_frame()
             assert got_frame is not None and got_frame.shape[0] > 100

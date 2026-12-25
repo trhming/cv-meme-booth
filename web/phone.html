@@ -266,7 +266,12 @@
         const [w, h] = resSel.value.split("x").map(Number);
         try {
           stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode, width: { ideal: w }, height: { ideal: h } },
+            video: {
+              facingMode,
+              width: { ideal: w },
+              height: { ideal: h },
+              frameRate: { ideal: 30, max: 30 },
+            },
             audio: false,
           });
           video.srcObject = stream;
@@ -286,7 +291,70 @@
       }
 
       async function pumpLoop() {
+        const streamId = String(Date.now());
+        const targetIntervalMs = 33; // ~30 FPS pacing
+        const maxInFlight = 2; // overlap canvas.toBlob() with Wi-Fi upload for 30 FPS
+        let frameSeq = 0;
+        let inFlight = 0;
+        let slotWaiter = null;
+
+        const notifySlot = () => {
+          if (slotWaiter) {
+            const fn = slotWaiter;
+            slotWaiter = null;
+            fn();
+          }
+        };
+
+        const uploadBlob = (blob, seq, facing) => {
+          inFlight++;
+          fetch("/phone/frame", {
+            method: "POST",
+            headers: {
+              "Content-Type": "image/jpeg",
+              "X-Camera-Facing": facing,
+              "X-Frame-Seq": String(seq),
+              "X-Stream-Id": streamId,
+            },
+            body: blob,
+          })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+              if (!data || !running) return;
+              if (retrying) {
+                retrying = false;
+                renderLabels();
+              }
+              boothState = data;
+              renderBanner();
+              sentCount++;
+              const dt = (performance.now() - fpsWindowStart) / 1000;
+              if (dt >= 0.8) {
+                fpsTag.textContent = `${Math.round(sentCount / dt)} fps`;
+                sentCount = 0;
+                fpsWindowStart = performance.now();
+              }
+            })
+            .catch(() => {
+              if (running) {
+                retrying = true;
+                renderLabels();
+              }
+            })
+            .finally(() => {
+              inFlight = Math.max(0, inFlight - 1);
+              notifySlot();
+            });
+        };
+
         while (running) {
+          if (inFlight >= maxInFlight) {
+            await new Promise((resolve) => {
+              slotWaiter = resolve;
+              setTimeout(notifySlot, 120);
+            });
+            if (!running) break;
+          }
           const t0 = performance.now();
           const vw = video.videoWidth;
           const vh = video.videoHeight;
@@ -300,42 +368,17 @@
               canvas.height = ch;
             }
             ctx.drawImage(video, 0, 0, cw, ch);
-            const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.78));
+            const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.72));
             if (blob && running) {
-              try {
-                const res = await fetch("/phone/frame", {
-                  method: "POST",
-                  headers: {
-                    "Content-Type": "image/jpeg",
-                    "X-Camera-Facing": facingMode,
-                  },
-                  body: blob,
-                });
-                if (res.ok) {
-                  const data = await res.json();
-                  if (retrying) {
-                    retrying = false;
-                    renderLabels();
-                  }
-                  boothState = data;
-                  renderBanner();
-                  sentCount++;
-                  const dt = (performance.now() - fpsWindowStart) / 1000;
-                  if (dt >= 0.8) {
-                    fpsTag.textContent = `${Math.round(sentCount / dt)} fps`;
-                    sentCount = 0;
-                    fpsWindowStart = performance.now();
-                  }
-                }
-              } catch (_) {
-                retrying = running;
-                renderLabels();
-              }
+              frameSeq += 1;
+              uploadBlob(blob, frameSeq, facingMode);
             }
           }
           const elapsed = performance.now() - t0;
-          const waitMs = Math.max(8, 42 - elapsed); // ~24 FPS smooth pacing
-          await new Promise((r) => setTimeout(r, waitMs));
+          const waitMs = targetIntervalMs - elapsed;
+          if (waitMs > 1) {
+            await new Promise((r) => setTimeout(r, waitMs));
+          }
         }
       }
 

@@ -414,9 +414,12 @@ class PhoneCameraServer:
         self._status_provider = status_provider
 
         self._lock = threading.Lock()
+        self._frame_cond = threading.Condition(self._lock)
         self._latest_bgr: np.ndarray | None = None
         self._latest_facing: str = "user"
         self._last_frame_ts: float = 0.0
+        self._last_stream_id: str = ""
+        self._last_seq: int = 0
         self._frame_times: deque[float] = deque(maxlen=20)
 
         self._server: _TLSThreadingHTTPServer | None = None
@@ -450,6 +453,7 @@ class PhoneCameraServer:
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(data)))
                 self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "keep-alive")
                 self.end_headers()
                 self.wfile.write(data)
 
@@ -499,12 +503,26 @@ class PhoneCameraServer:
                     return
                 facing_hdr = (self.headers.get("X-Camera-Facing") or "user").strip().lower()
                 facing = "environment" if facing_hdr in ("environment", "back", "rear") else "user"
+                stream_id = (self.headers.get("X-Stream-Id") or "").strip()
+                try:
+                    seq = int(self.headers.get("X-Frame-Seq") or "0")
+                except ValueError:
+                    seq = 0
+
                 now = time.monotonic()
-                with parent._lock:
-                    parent._latest_bgr = bgr
-                    parent._latest_facing = facing
-                    parent._last_frame_ts = now
-                    parent._frame_times.append(now)
+                with parent._frame_cond:
+                    # Drop out-of-order late frames when pipelining uploads over Wi-Fi.
+                    same_stream = bool(stream_id) and stream_id == parent._last_stream_id
+                    out_of_order = same_stream and seq > 0 and seq < parent._last_seq
+                    if not out_of_order:
+                        parent._latest_bgr = bgr
+                        parent._latest_facing = facing
+                        parent._last_frame_ts = now
+                        if stream_id:
+                            parent._last_stream_id = stream_id
+                        parent._last_seq = seq
+                        parent._frame_times.append(now)
+                        parent._frame_cond.notify_all()
 
                 st = parent._status_provider() if parent._status_provider else {}
                 resp = {
@@ -558,6 +576,8 @@ class PhoneCameraServer:
         return self.info()
 
     def stop(self):
+        with self._frame_cond:
+            self._frame_cond.notify_all()
         if self._server is not None:
             try:
                 self._server.shutdown()
@@ -570,6 +590,18 @@ class PhoneCameraServer:
     def facing(self) -> str:
         with self._lock:
             return self._latest_facing
+
+    def wait_for_frame(self, last_ts: float, timeout: float = 0.05) -> tuple[np.ndarray | None, float, str]:
+        """Event-driven wait for a newer phone frame (eliminates polling sleep latency)."""
+        with self._frame_cond:
+            if self._last_frame_ts == last_ts:
+                self._frame_cond.wait(timeout=timeout)
+            now = time.monotonic()
+            if self._latest_bgr is None or (now - self._last_frame_ts) > 2.5:
+                return None, self._last_frame_ts, self._latest_facing
+            if self._last_frame_ts == last_ts:
+                return None, last_ts, self._latest_facing
+            return self._latest_bgr.copy(), self._last_frame_ts, self._latest_facing
 
     def get_latest_frame(self, max_age_sec: float = 2.5) -> np.ndarray | None:
         now = time.monotonic()
