@@ -2250,6 +2250,7 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                 ("/packs/cat/assets/cat_oiia_spinning.gif", b"GIF89a"),
                 ("/packs/cat/sfx/cat_oiia_spinning.mp3", b""),
                 ("/packs/cat/sfx/cat_huh_pop.mp3", b""),
+                ("/packs/cat/sfx/cat_thinking.mp3", b""),
                 ("/memes/the_rock_eyebrow.png", b"\x89PNG"),
                 ("/snapshots/strip_test.png", b"\x89PNG"),
             ]:
@@ -2257,7 +2258,11 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                     body = r.read()
                     assert r.status == 200 and len(body) > 16 and (not must_contain or must_contain in body), f"Route {route} failed"
             # Verify HEAD probe for custom pack SFX (used by web/sfx.js)
-            for sfx_route in ("/packs/classic/sfx/six_seven_kid.mp3", "/packs/cat/sfx/cat_oiia_spinning.mp3"):
+            for sfx_route in (
+                "/packs/classic/sfx/six_seven_kid.mp3",
+                "/packs/cat/sfx/cat_oiia_spinning.mp3",
+                "/packs/cat/sfx/cat_thinking.mp3",
+            ):
                 head_req = urllib.request.Request(f"http://127.0.0.1:{port}{sfx_route}", method="HEAD")
                 with urllib.request.urlopen(head_req, timeout=5) as hr:
                     assert hr.status == 200 and hr.headers.get("Content-Type", "").startswith("audio/")
