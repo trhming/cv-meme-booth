@@ -28,6 +28,12 @@
     return /\.gif(\?|$)/i.test(filePath || "");
   }
 
+  function assetUrl(item) {
+    if (!item || !item.file) return "";
+    const ver = item.width && item.height ? `?v=${item.width}x${item.height}` : "";
+    return `/${item.file}${ver}`;
+  }
+
   const PRESET_LABELS = {
     "640x360": "640×360 (360p)",
     "640x480": "640×480 (480p)",
@@ -965,7 +971,7 @@
 
       cell.innerHTML = `
         <div class="cell-top">
-          <img class="cell-thumb" src="/${m.file}" alt="${m.name}" loading="lazy" />
+          <img class="cell-thumb" src="${assetUrl(m)}" alt="${m.name}" loading="lazy" />
           <div class="cell-meta">
             <div class="cell-index-row">
               <span class="cell-num">#${idx}</span>
@@ -1160,7 +1166,7 @@
       memeCard.classList.add("active-lock");
       memeIdle.classList.add("hidden");
 
-      const fileUrl = `/${info.file}`;
+      const fileUrl = assetUrl(info);
       const isVid = isVideoFile(info.file);
       if (isVid && memeVideo) {
         memeImg.classList.add("hidden");
@@ -1215,7 +1221,7 @@
         memeVideo.pause();
       }
       memeImg.classList.remove("hidden", "is-animated-fx");
-      const idleSrc = `/${idleMeta.file}`;
+      const idleSrc = assetUrl(idleMeta);
       if (lastShownMemeId !== "__idle__" || !memeImg.src.endsWith(idleSrc)) {
         memeImg.src = idleSrc;
       }
@@ -1251,8 +1257,9 @@
       const p2Info = p2Id ? catalogById[p2Id] : null;
       if (p2Info) {
         memeCardP2.classList.remove("hidden");
-        if (memeImgP2 && !memeImgP2.src.endsWith(`/${p2Info.file}`)) {
-          memeImgP2.src = `/${p2Info.file}`;
+        const p2Src = assetUrl(p2Info);
+        if (memeImgP2 && !memeImgP2.src.endsWith(p2Src)) {
+          memeImgP2.src = p2Src;
         }
         if (memeTitleP2) memeTitleP2.textContent = p2Info.name;
         if (memeConfP2) memeConfP2.textContent = `${Math.round((state.secondary_confidence || 0) * 100)}%`;

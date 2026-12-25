@@ -100,11 +100,20 @@ class WebStreamServer:
             def log_message(self, format, *args):
                 return
 
-            def _send_bytes(self, data: bytes, content_type: str, cache: str = "no-cache", head_only: bool = False):
+            def _send_bytes(
+                self,
+                data: bytes,
+                content_type: str,
+                cache: str = "no-cache",
+                head_only: bool = False,
+                etag: str | None = None,
+            ):
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(data)))
                 self.send_header("Cache-Control", cache)
+                if etag:
+                    self.send_header("ETag", etag)
                 self.end_headers()
                 if not head_only:
                     self.wfile.write(data)
@@ -116,12 +125,21 @@ class WebStreamServer:
                 except (ValueError, OSError):
                     return False
                 if target.is_file():
+                    st = target.stat()
+                    etag = f'W/"{st.st_mtime_ns:x}-{st.st_size:x}"'
+                    if self.headers.get("If-None-Match") == etag:
+                        self.send_response(HTTPStatus.NOT_MODIFIED)
+                        self.send_header("ETag", etag)
+                        self.send_header("Cache-Control", "no-cache")
+                        self.end_headers()
+                        return True
                     mime, _ = mimetypes.guess_type(str(target))
                     self._send_bytes(
                         target.read_bytes(),
                         mime or "image/jpeg",
-                        cache="public, max-age=3600",
+                        cache="no-cache",
                         head_only=head_only,
+                        etag=etag,
                     )
                     return True
                 return False
