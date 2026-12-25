@@ -494,6 +494,7 @@ def main() -> int:
         "photo_notice_until": 0.0,
         "job": None,
         "cur_res": (cur_w, cur_h),
+        "local_res": (cur_w, cur_h),
         "pending_res": None,
         "source_id": init_source_id,
         "source_label": init_source_label,
@@ -1067,7 +1068,7 @@ def main() -> int:
                         set_toast(tr("Connecting to IP camera: {}...", url_v), 3.5)
                 elif value.startswith("android_usb_install"):
                     facing = value.split(":", 1)[1] if ":" in value else None
-                    rw, rh = state["cur_res"]
+                    rw, rh = state["local_res"]
                     def _on_usb_ready(sink_idx: int):
                         state["local_cameras"] = list_local_cameras(active_index=state["local_index"])
                         state["pending_source"] = f"local:{sink_idx}"
@@ -1079,7 +1080,7 @@ def main() -> int:
                     set_toast(msg_i, 5.0)
                 elif value.startswith("android_usb:"):
                     facing = value.split(":", 1)[1] or "front"
-                    rw, rh = state["cur_res"]
+                    rw, rh = state["local_res"]
                     st_u = android_usb.status()
                     if st_u.get("supported_os") and (st_u.get("needs_install") or st_u.get("needs_modprobe")):
                         def _on_usb_ready_auto(sink_idx: int):
@@ -1193,7 +1194,7 @@ def main() -> int:
                     set_toast(tr("Switched to phone camera. Scan the QR code and start streaming on your phone."), 4.0)
                 elif pending_src.startswith("local:"):
                     new_idx = int(pending_src.split(":", 1)[1])
-                    rw, rh = state["cur_res"]
+                    rw, rh = state["local_res"]
                     try:
                         cap = open_local_camera(new_idx, rw, rh)
                         state["source_id"] = pending_src
@@ -1229,7 +1230,7 @@ def main() -> int:
                         set_toast(tr("Connected to IP camera: {}", url_v), 3.5)
                     except RuntimeError as e:
                         set_toast(tr("{} — returning to the previous source", e), 4.5)
-                        rw, rh = state["cur_res"]
+                        rw, rh = state["local_res"]
                         if prev_idx is not None:
                             cap = open_local_camera(prev_idx, rw, rh)
                         state["source_id"] = prev_src
@@ -1249,6 +1250,7 @@ def main() -> int:
                         cap, state["local_index"], req_w, req_h, prev_w, prev_h
                     )
                     state["cur_res"] = (actual_w, actual_h)
+                    state["local_res"] = (actual_w, actual_h)
                     cv_worker.reset()
                     cam_fps_times.clear()
                     if not ok_sw:
@@ -1304,6 +1306,8 @@ def main() -> int:
 
             raw_w, raw_h = frame.shape[1], frame.shape[0]
             state["cur_res"] = (raw_w, raw_h)
+            if state["local_index"] is not None:
+                state["local_res"] = (raw_w, raw_h)
 
             mirror_active = is_mirror_enabled()
             frame = orient_camera_frame(
