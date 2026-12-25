@@ -57,6 +57,7 @@
   const liveLed = document.getElementById("liveLed");
   const vfTallyTag = document.getElementById("vfTallyTag");
   const camResLabel = document.getElementById("camResLabel");
+  const camAngle = document.getElementById("camAngle");
   const camOrientBadge = document.getElementById("camOrientBadge");
   const btnRotCcw = document.getElementById("btnRotCcw");
   const btnRotCw = document.getElementById("btnRotCw");
@@ -759,7 +760,13 @@
     const swapped = rotation === 90 || rotation === 270;
     const dispW = swapped ? camH : camW;
     const dispH = swapped ? camW : camH;
-    camResLabel.textContent = `${dispW}×${dispH}`;
+    const label = `${dispW}×${dispH}`;
+    if (stage.dataset.frameSize !== label) {
+      stage.dataset.frameSize = label;
+      stage.style.setProperty("--camera-ratio", dispW / dispH);
+      stage.classList.toggle("portrait", dispH > dispW);
+      camResLabel.textContent = label;
+    }
     if (key === lastCamRes) return;
     lastCamRes = key;
 
@@ -844,8 +851,12 @@
   function syncOrientationControls(rotation, mirror, flipV) {
     const rot = Number.isFinite(rotation) ? ((rotation % 360) + 360) % 360 : 0;
     if (camOrientBadge) {
-      camOrientBadge.classList.toggle("hidden", rot === 0);
-      if (rot !== 0) camOrientBadge.textContent = `${rot}°`;
+      const angle = `${rot}°`;
+      if (camAngle.textContent !== angle) {
+        camAngle.textContent = angle;
+        camOrientBadge.classList.toggle("active", rot !== 0);
+        camOrientBadge.setAttribute("aria-disabled", String(rot === 0));
+      }
     }
     if (typeof mirror === "boolean" && btnQuickFlipH) {
       btnQuickFlipH.classList.toggle("active", mirror);
@@ -866,6 +877,7 @@
   ]) {
     if (!el) continue;
     el.addEventListener("click", async () => {
+      if (el.getAttribute("aria-disabled") === "true") return;
       const response = await sendControl(key, value);
       if (response) syncOrientationControls(response.rotation, response.mirror, response.flip_v);
     });

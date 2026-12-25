@@ -23,10 +23,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n>Meme Booth — Automatic pose detection</title>
-  <link rel="stylesheet" href="/styles.css?v=29" />
+  <link rel="stylesheet" href="/styles.css?v=32" />
   <script defer src="/i18n.js"></script>
   <script defer src="/sfx.js?v=25"></script>
-  <script defer src="/app.js?v=34"></script>
+  <script defer src="/app.js?v=36"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -226,6 +226,17 @@
           </div>
         </div>
 
+        <div class="orient-quick" role="group" aria-label="Camera orientation">
+          <button type="button" class="orient-btn" id="btnRotCcw" title="Rotate left 90°" aria-label="Rotate left 90°">↺</button>
+          <button type="button" class="orient-btn" id="btnRotCw" title="Rotate right 90°" aria-label="Rotate right 90°">↻</button>
+          <button type="button" class="orient-btn active" id="btnQuickFlipH" title="Flip horizontally" aria-label="Flip horizontally" aria-pressed="true">↔</button>
+          <button type="button" class="orient-btn" id="btnQuickFlipV" title="Flip vertically" aria-label="Flip vertically" aria-pressed="false">↕</button>
+          <button type="button" class="orient-btn orient-badge" id="camOrientBadge" title="Reset rotation" aria-disabled="true">
+            <span class="sr-only" data-i18n>Reset rotation</span>
+            <span id="camAngle">0°</span><span aria-hidden="true">⟲</span>
+          </button>
+        </div>
+
         <!-- Booth actions -->
         <div class="bar-group action-group">
           <button class="zine-btn zine-btn-rec hidden" id="btnTopExitPreview" title="Exit preview (Esc)" data-i18n>Exit preview</button>
@@ -353,17 +364,8 @@
           <div class="booth-head-left">
             <span class="live-stamp" data-i18n>Live</span>
             <span class="mono-inline" id="camResLabel">1280×720</span>
-            <button type="button" class="orient-badge hidden" id="camOrientBadge" title="Reset rotation" aria-label="Reset rotation">90°</button>
           </div>
-          <div class="booth-head-right">
-            <div class="orient-quick" role="group" aria-label="Camera orientation">
-              <button type="button" class="orient-btn" id="btnRotCcw" title="Rotate left 90°" aria-label="Rotate left 90°">↺</button>
-              <button type="button" class="orient-btn" id="btnRotCw" title="Rotate right 90°" aria-label="Rotate right 90°">↻</button>
-              <button type="button" class="orient-btn active" id="btnQuickFlipH" title="Flip horizontally" aria-label="Flip horizontally" aria-pressed="true">↔</button>
-              <button type="button" class="orient-btn" id="btnQuickFlipV" title="Flip vertically" aria-label="Flip vertically" aria-pressed="false">↕</button>
-            </div>
-            <span class="tally-stamp" id="vfTallyTag" data-i18n>Waiting for a pose</span>
-          </div>
+          <span class="tally-stamp" id="vfTallyTag" data-i18n>Waiting for a pose</span>
         </div>
 
         <div class="booth-frame">

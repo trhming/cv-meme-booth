@@ -84,18 +84,24 @@
       gap: 10px;
     }
     .frame {
+      --preview-ratio: calc(16 / 9);
+      --preview-height: max(140px, 100dvh - 300px);
       position: relative;
-      width: 100%;
-      aspect-ratio: 16 / 9;
+      align-self: center;
+      box-sizing: content-box;
+      width: min(100% - 4px, var(--preview-height) * var(--preview-ratio));
+      aspect-ratio: var(--preview-ratio);
       background: var(--ink);
       border: 2px solid var(--ink);
       overflow: hidden;
       border-radius: 2px;
     }
     video {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
       display: block;
     }
     video.mirror { transform: scaleX(-1); }
@@ -155,6 +161,28 @@
       display: none;
     }
     .err.show { display: block; }
+
+    @media (orientation: landscape) and (max-height: 600px) and (min-width: 560px) {
+      .wrap {
+        max-width: 1120px;
+        padding: 8px max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left));
+        gap: 8px;
+      }
+      .card {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(265px, 36vw, 340px);
+        align-content: center;
+      }
+      .frame {
+        --preview-height: max(120px, 100dvh - 106px);
+        grid-column: 1;
+        grid-row: 1 / 5;
+        justify-self: center;
+      }
+      .controls, .orient-controls, .status, .err { grid-column: 2; }
+      .controls, .orient-controls { align-self: center; }
+      .btn, select { padding: 8px 4px; min-width: 0; }
+    }
   </style>
 </head>
 <body>
@@ -169,7 +197,7 @@
     </header>
 
     <section class="card">
-      <div class="frame">
+      <div class="frame" id="preview">
         <video id="video" class="mirror" autoplay playsinline muted></video>
         <div class="meme-banner" id="memeBanner"></div>
       </div>
@@ -203,6 +231,7 @@
   <script>
     (() => {
       const video = document.getElementById("video");
+      const preview = document.getElementById("preview");
       const canvas = document.getElementById("canvas");
       const ctx = canvas.getContext("2d");
       const led = document.getElementById("led");
@@ -542,6 +571,7 @@
             if (vw !== sourceW || vh !== sourceH) {
               sourceW = vw;
               sourceH = vh;
+              preview.style.setProperty("--preview-ratio", vw / vh);
               streamSize = fitStreamSize(vw, vh, targetW, targetH);
               [canvas.width, canvas.height] = streamSize;
               renderLabels();

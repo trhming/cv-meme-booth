@@ -21,6 +21,7 @@ async function checkStream(preset, frames) {
       return elements[id] ??= {
         addEventListener(event, handler) { this[event] = handler; },
         classList: { add() {}, remove() {}, toggle() {} },
+        style: { setProperty(key, value) { this[key] = value; } },
         setAttribute() {},
       };
     },
@@ -64,6 +65,7 @@ async function checkStream(preset, frames) {
     }
     assert.ok(encode, "Expected a frame for JPEG encoding");
     assert.deepEqual([canvas.width, canvas.height], [w, h], preset);
+    assert.equal(elements.preview.style["--preview-ratio"], vw / vh);
     assert.equal(elements.statusText.textContent, `${w}x${h}`);
   }
   await elements.btnPhoneRotate.click();
