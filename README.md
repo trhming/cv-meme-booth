@@ -11,8 +11,10 @@ On GitHub, choose **Code → Download ZIP**, extract the archive and open the fo
 | Operating system | How to start Meme Booth |
 | --- | --- |
 | Windows | Double-click `run.bat`. |
-| macOS | Open Terminal in the project folder and run `bash run.sh`. If you cloned the repository with Git, you can also double-click `run.command`. |
-| Linux | Open a terminal in the project folder and run `bash run.sh` or `python3 run.py`. |
+| macOS | Double-click `run.command`. |
+| Linux | Open a terminal in the project folder and run `./run.sh`. |
+
+> If the launcher won't start on **macOS or Linux**, open a terminal in the folder containing `run.sh` and run `bash run.sh`.
 
 The first launch needs an internet connection to install dependencies and download the detection models. Keep the terminal open while Web Booth starts in your browser. If the browser stays closed after startup, open [Web Booth on this computer](http://127.0.0.1:8765) at its default address.
 

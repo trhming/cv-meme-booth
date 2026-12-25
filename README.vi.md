@@ -11,8 +11,10 @@ Trên GitHub, chọn **Code → Download ZIP**, giải nén rồi mở thư mụ
 | Hệ điều hành | Cách mở Meme Booth |
 | --- | --- |
 | Windows | Nhấp đúp vào `run.bat`. |
-| macOS | Mở Terminal trong thư mục dự án và chạy `bash run.sh`. Nếu đã clone bằng Git, bạn cũng có thể nhấp đúp vào `run.command`. |
-| Linux | Mở Terminal trong thư mục dự án và chạy `bash run.sh` hoặc `python3 run.py`. |
+| macOS | Nhấp đúp vào `run.command`. |
+| Linux | Mở Terminal trong thư mục dự án và chạy `./run.sh`. |
+
+> Nếu không mở được Meme Booth trên **macOS hoặc Linux**, hãy mở Terminal trong thư mục chứa `run.sh` và chạy `bash run.sh`.
 
 Lần đầu chạy cần có Internet để cài thư viện và tải mô hình nhận diện. Giữ cửa sổ dòng lệnh mở và chờ trình duyệt tự mở Web Booth. Nếu trình duyệt chưa mở sau khi khởi động xong, vào [Web Booth trên máy này](http://127.0.0.1:8765) theo địa chỉ mặc định.
 
