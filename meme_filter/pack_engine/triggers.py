@@ -325,15 +325,7 @@ class TriggerContext:
                 ctx.tongue_tag = f"ONNX tongue={ctx.tongue_score:.0%}" if ml_tongue_ok else f"tongueOut={ctx.tongue_score:.2f}"
 
         # Crossed-wrists check (shared across Wakanda / Shocked / Absolute Cinema)
-        if pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:
-            ls_c, rs_c = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
-            lw_c, rw_c = pose.landmarks[POSE_LEFT_WRIST], pose.landmarks[POSE_RIGHT_WRIST]
-            shoulders_ok = ls_c[2] > 0.55 and rs_c[2] > 0.55
-            wrists_ok = lw_c[2] > 0.30 and rw_c[2] > 0.30 and lw_c[1] <= 1.08 and rw_c[1] <= 1.08
-            if shoulders_ok and wrists_ok:
-                sw_c = max(abs(ls_c[0] - rs_c[0]), 0.10)
-                cross_margin = -0.04 if (lw_c[2] > 0.55 and rw_c[2] > 0.55) else -0.08
-                ctx.pose_wrists_crossed = (lw_c[0] - rw_c[0]) * (ls_c[0] - rs_c[0]) < cross_margin * sw_c
+        ctx.pose_wrists_crossed = _pose_wrists_crossed(pose, min_wrist_vis=0.30, clear_margin=-0.04)
 
         if face is not None and not ctx.pose_wrists_crossed:
             d_fw = geom.d_fw
@@ -376,8 +368,7 @@ class TriggerContext:
         return ctx
 
 
-def detect_arms_crossed_pose(signals: "FrameSignals") -> bool:
-    """Return True when upper-body pose landmarks show arms crossed in front of the chest."""
+def _pose_wrists_crossed(pose, min_wrist_vis: float, clear_margin: float) -> bool:
     from meme_filter.detector import (
         POSE_LEFT_SHOULDER,
         POSE_LEFT_WRIST,
@@ -385,17 +376,27 @@ def detect_arms_crossed_pose(signals: "FrameSignals") -> bool:
         POSE_RIGHT_WRIST,
     )
 
-    pose = signals.pose
-    if pose is not None and len(pose.landmarks) > POSE_RIGHT_WRIST:
-        ls, rs = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
-        lw, rw = pose.landmarks[POSE_LEFT_WRIST], pose.landmarks[POSE_RIGHT_WRIST]
-        shoulders_ok = ls[2] > 0.55 and rs[2] > 0.55
-        wrists_ok = lw[2] > 0.35 and rw[2] > 0.35 and lw[1] <= 1.08 and rw[1] <= 1.08
-        if shoulders_ok and wrists_ok:
-            sw = max(abs(ls[0] - rs[0]), 0.10)
-            cross_margin = -0.05 if (lw[2] > 0.55 and rw[2] > 0.55) else -0.08
-            return (lw[0] - rw[0]) * (ls[0] - rs[0]) < cross_margin * sw
-    return False
+    if pose is None or len(pose.landmarks) <= POSE_RIGHT_WRIST:
+        return False
+    ls, rs = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
+    lw, rw = pose.landmarks[POSE_LEFT_WRIST], pose.landmarks[POSE_RIGHT_WRIST]
+    shoulders_ok = ls[2] > 0.55 and rs[2] > 0.55
+    wrists_ok = lw[2] > min_wrist_vis and rw[2] > min_wrist_vis and lw[1] <= 1.08 and rw[1] <= 1.08
+    if not (shoulders_ok and wrists_ok):
+        return False
+    sw = max(abs(ls[0] - rs[0]), 0.10)
+    cross_margin = clear_margin if (lw[2] > 0.55 and rw[2] > 0.55) else -0.08
+    return (lw[0] - rw[0]) * (ls[0] - rs[0]) < cross_margin * sw
+
+
+def _crossed_arms_bot_y_lim(sh_y: float, sw: float, aspect: float) -> float:
+    aspect_scale = max(1.0, min(aspect, 1.85))
+    return min(1.08, sh_y + sw * max(1.50, aspect_scale * 1.25))
+
+
+def detect_arms_crossed_pose(signals: "FrameSignals") -> bool:
+    """Return True when upper-body pose landmarks show arms crossed in front of the chest."""
+    return _pose_wrists_crossed(signals.pose, min_wrist_vis=0.35, clear_margin=-0.05)
 
 
 # =============================================================================
@@ -517,8 +518,7 @@ def _trig_wakanda_xsign(ctx: TriggerContext, _params: dict[str, Any]) -> tuple[f
         sw = max(abs(ls[0] - rs[0]), 0.10)
         sh_y = (ls[1] + rs[1]) * 0.5
         top_y_lim = min(sh_y - sw * 0.55, face.forehead[1]) if face is not None else (sh_y - sw * 0.55)
-        aspect_scale = max(1.0, min(ctx.geom.aspect, 1.85))
-        bot_y_lim = min(1.08, sh_y + sw * max(1.50, aspect_scale * 1.25))
+        bot_y_lim = _crossed_arms_bot_y_lim(sh_y, sw, ctx.geom.aspect)
         wrists_x_band = (
             top_y_lim <= lw[1] <= bot_y_lim
             and top_y_lim <= rw[1] <= bot_y_lim
@@ -573,7 +573,7 @@ def _trig_absolute_cinema(ctx: TriggerContext, params: dict[str, Any]) -> tuple[
     return detect_absolute_cinema(ctx.signals, hands_near_head=(ctx.hands_near_head if respect_head else False))
 
 
-def _eval_timeout_t(ctx: TriggerContext) -> tuple[float, str] | None:
+def _trig_timeout_t_hands(ctx: TriggerContext, _params: dict[str, Any]) -> tuple[float, str] | None:
     from meme_filter.detector import _dist2d
 
     hands = ctx.signals.hands
@@ -632,10 +632,6 @@ def _eval_timeout_t(ctx: TriggerContext) -> tuple[float, str] | None:
         tag = f" (HaGRIDv2 timeout {p_timeout:.0%})" if p_timeout >= 0.45 else ""
         return max(0.93, p_timeout), tr("Hands forming a T timeout sign{}", tag)
     return None
-
-
-def _trig_timeout_t_hands(ctx: TriggerContext, _params: dict[str, Any]) -> tuple[float, str] | None:
-    return _eval_timeout_t(ctx)
 
 
 def _trig_two_hand_heart(ctx: TriggerContext, _params: dict[str, Any]) -> tuple[float, str] | None:
@@ -766,23 +762,20 @@ def _trig_arms_crossed(ctx: TriggerContext, _params: dict[str, Any]) -> tuple[fl
     ls, rs = pose.landmarks[POSE_LEFT_SHOULDER], pose.landmarks[POSE_RIGHT_SHOULDER]
     le, re = pose.landmarks[POSE_LEFT_ELBOW], pose.landmarks[POSE_RIGHT_ELBOW]
     lw, rw = pose.landmarks[POSE_LEFT_WRIST], pose.landmarks[POSE_RIGHT_WRIST]
-    if not (ls[2] > 0.55 and rs[2] > 0.55 and le[2] > 0.45 and re[2] > 0.45 and lw[2] > 0.35 and rw[2] > 0.35):
+    if not (le[2] > 0.45 and re[2] > 0.45):
         return None
-    if lw[1] > 1.08 or rw[1] > 1.08:
+    if not _pose_wrists_crossed(pose, min_wrist_vis=0.35, clear_margin=-0.05):
         return None
     sw = max(abs(ls[0] - rs[0]), 0.10)
     sh_y = (ls[1] + rs[1]) * 0.5
-    aspect_scale = max(1.0, min(ctx.geom.aspect, 1.85))
-    bot_y_lim = min(1.08, sh_y + sw * max(1.50, aspect_scale * 1.25))
-    cross_margin = -0.05 if (lw[2] > 0.55 and rw[2] > 0.55) else -0.08
-    crossed = (lw[0] - rw[0]) * (ls[0] - rs[0]) < cross_margin * sw
+    bot_y_lim = _crossed_arms_bot_y_lim(sh_y, sw, ctx.geom.aspect)
     wrists_chest_band = (
         sh_y + 0.04 <= lw[1] <= bot_y_lim
         and sh_y + 0.04 <= rw[1] <= bot_y_lim
     )
     elbows_below_shoulders = le[1] > ls[1] + 0.08 and re[1] > rs[1] + 0.08
     wrists_above_elbows = lw[1] <= le[1] + 0.16 and rw[1] <= re[1] + 0.16
-    if crossed and wrists_chest_band and elbows_below_shoulders and wrists_above_elbows and ctx.smile_delta < 0.25:
+    if wrists_chest_band and elbows_below_shoulders and wrists_above_elbows and ctx.smile_delta < 0.25:
         return 0.88, tr("Arms crossed (Pose Full)")
     return None
 
@@ -880,6 +873,30 @@ def _trig_index_at_temple(ctx: TriggerContext, _params: dict[str, Any]) -> tuple
     return best
 
 
+def _match_shush_on_lips(
+    h,
+    face,
+    d_fw: Callable[[tuple[float, float], tuple[float, float]], float],
+    fw: float,
+    fh: float,
+) -> tuple[bool, float]:
+    tip = h.index_tip
+    d_mouth_center = d_fw(tip, face.mouth_center)
+    centered_on_lips = abs(tip[0] - face.mouth_center[0]) / fw <= 0.16
+    in_lips_band = (face.nose[1] - fh * 0.06) <= tip[1] <= (face.chin[1] + fh * 0.02)
+    p_mute = hagrid_group_score(h.ml_gesture_scores, HAGRID_MUTE_CLASSES)
+    shush_angle_lim = 28.0 if p_mute >= 0.55 else 22.0
+    is_shush = (
+        h.is_index_only
+        and (h.index_pointing_up or p_mute >= 0.55)
+        and h.index_angle_deg < shush_angle_lim
+        and d_mouth_center <= 0.26
+        and centered_on_lips
+        and in_lips_band
+    )
+    return is_shush, p_mute
+
+
 def _trig_shush_on_lips(ctx: TriggerContext, _params: dict[str, Any]) -> tuple[float, str] | None:
     face = ctx.signals.face
     hands = ctx.signals.hands
@@ -894,20 +911,8 @@ def _trig_shush_on_lips(ctx: TriggerContext, _params: dict[str, Any]) -> tuple[f
             continue
         if d_fw(h.palm_center, face.center) > 1.15:
             continue
-        tip = h.index_tip
-        d_mouth_center = d_fw(tip, face.mouth_center)
-        centered_on_lips = abs(tip[0] - face.mouth_center[0]) / fw <= 0.16
-        in_lips_band = (face.nose[1] - fh * 0.06) <= tip[1] <= (face.chin[1] + fh * 0.02)
-        p_mute = hagrid_group_score(h.ml_gesture_scores, HAGRID_MUTE_CLASSES)
-        shush_angle_lim = 28.0 if p_mute >= 0.55 else 22.0
-        if (
-            h.is_index_only
-            and (h.index_pointing_up or p_mute >= 0.55)
-            and h.index_angle_deg < shush_angle_lim
-            and d_mouth_center <= 0.26
-            and centered_on_lips
-            and in_lips_band
-        ):
+        is_shush, p_mute = _match_shush_on_lips(h, face, d_fw, fw, fh)
+        if is_shush:
             m_tag = f", HaGRIDv2 mute {p_mute:.0%}" if p_mute >= 0.45 else ""
             cand = (max(0.92, p_mute), tr("Index finger upright against lips ({:.0f}°{})", h.index_angle_deg, m_tag))
             if best is None or cand[0] > best[0]:
@@ -929,25 +934,15 @@ def _trig_index_mouth_or_chin(ctx: TriggerContext, _params: dict[str, Any]) -> t
             continue
         if d_fw(h.palm_center, face.center) > 1.15:
             continue
+        is_shush, _ = _match_shush_on_lips(h, face, d_fw, fw, fh)
+        if is_shush:
+            continue
         tip = h.index_tip
         d_mouth_center = d_fw(tip, face.mouth_center)
         d_mouth_corner = min(d_fw(tip, face.mouth_left), d_fw(tip, face.mouth_right))
         d_chin = d_fw(tip, face.chin)
         centered_on_lips = abs(tip[0] - face.mouth_center[0]) / fw <= 0.16
-        in_lips_band = (face.nose[1] - fh * 0.06) <= tip[1] <= (face.chin[1] + fh * 0.02)
         in_chin_band = (face.nose[1] - fh * 0.02) <= tip[1] <= (face.chin[1] + fh * 0.14)
-        p_mute = hagrid_group_score(h.ml_gesture_scores, HAGRID_MUTE_CLASSES)
-        shush_angle_lim = 28.0 if p_mute >= 0.55 else 22.0
-        is_shush = (
-            h.is_index_only
-            and (h.index_pointing_up or p_mute >= 0.55)
-            and h.index_angle_deg < shush_angle_lim
-            and d_mouth_center <= 0.26
-            and centered_on_lips
-            and in_lips_band
-        )
-        if is_shush:
-            continue
         if (
             (h.is_index_only or (h.index_extended and not h.pinky_extended and not h.ring_extended))
             and (not h.is_peace_sign)
@@ -1011,20 +1006,7 @@ def _trig_chin_v_thinking(ctx: TriggerContext, _params: dict[str, Any]) -> tuple
             continue
         if d_fw(h.palm_center, face.center) > 1.38:
             continue
-        tip = h.index_tip
-        d_mouth_center = d_fw(tip, face.mouth_center)
-        centered_on_lips = abs(tip[0] - face.mouth_center[0]) / fw <= 0.16
-        in_lips_band = (face.nose[1] - fh * 0.06) <= tip[1] <= (face.chin[1] + fh * 0.02)
-        p_mute = hagrid_group_score(h.ml_gesture_scores, HAGRID_MUTE_CLASSES)
-        shush_angle_lim = 28.0 if p_mute >= 0.55 else 22.0
-        is_shush = (
-            h.is_index_only
-            and (h.index_pointing_up or p_mute >= 0.55)
-            and h.index_angle_deg < shush_angle_lim
-            and d_mouth_center <= 0.26
-            and centered_on_lips
-            and in_lips_band
-        )
+        is_shush, _ = _match_shush_on_lips(h, face, d_fw, fw, fh)
         if is_shush:
             continue
 
@@ -1178,6 +1160,16 @@ def _trig_closed_fist(ctx: TriggerContext, params: dict[str, Any]) -> tuple[floa
     return _best_hand_match(ctx.signals.hands, max_y, _m)
 
 
+def _is_pointing_skyward(h, far_2d: bool) -> tuple[bool, float]:
+    p_one = hagrid_group_score(h.ml_gesture_scores, HAGRID_ONE_UP_CLASSES)
+    p_point_raw = h.ml_gesture_scores.get("point", 0.0)
+    skyward = (
+        (far_2d and h.index_pointing_up and h.index_angle_deg <= 32.0 and p_point_raw < 0.55)
+        or (p_one >= 0.62 and h.index_angle_deg <= 40.0 and p_point_raw < 0.45)
+    )
+    return skyward, p_one
+
+
 def _trig_index_pointing_up(ctx: TriggerContext, params: dict[str, Any]) -> tuple[float, str] | None:
     face = ctx.signals.face
     d_fw = ctx.geom.d_fw
@@ -1191,12 +1183,7 @@ def _trig_index_pointing_up(ctx: TriggerContext, params: dict[str, Any]) -> tupl
             far_2d = face is None or d_fw(h.index_tip, face.center) > 0.78
             if not (far_2d or not at_face_depth):
                 return None
-            p_one = hagrid_group_score(h.ml_gesture_scores, HAGRID_ONE_UP_CLASSES)
-            p_point_raw = h.ml_gesture_scores.get("point", 0.0)
-            pointing_skyward = (
-                (far_2d and h.index_pointing_up and h.index_angle_deg <= 32.0 and p_point_raw < 0.55)
-                or (p_one >= 0.62 and h.index_angle_deg <= 40.0 and p_point_raw < 0.45)
-            )
+            pointing_skyward, p_one = _is_pointing_skyward(h, far_2d)
             if pointing_skyward:
                 tag = f" (HaGRIDv2 one {p_one:.0%})" if p_one >= 0.45 else ""
                 return max(0.89, p_one), tr("Index finger raised straight up{}", tag)
@@ -1224,12 +1211,7 @@ def _trig_pointing_forward(ctx: TriggerContext, params: dict[str, Any]) -> tuple
         far_2d = face is None or d_fw(h.index_tip, face.center) > 0.78
         if not (far_2d or not at_face_depth):
             return None
-        p_one = hagrid_group_score(h.ml_gesture_scores, HAGRID_ONE_UP_CLASSES)
-        p_point_raw = h.ml_gesture_scores.get("point", 0.0)
-        pointing_skyward = (
-            (far_2d and h.index_pointing_up and h.index_angle_deg <= 32.0 and p_point_raw < 0.55)
-            or (p_one >= 0.62 and h.index_angle_deg <= 40.0 and p_point_raw < 0.45)
-        )
+        pointing_skyward, _ = _is_pointing_skyward(h, far_2d)
         if pointing_skyward:
             return None
         p_pt = hagrid_group_score(h.ml_gesture_scores, HAGRID_POINT_CLASSES)
