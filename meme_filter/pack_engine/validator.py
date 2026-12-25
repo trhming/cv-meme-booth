@@ -134,6 +134,9 @@ def validate_pack(
                 f"{label}: invalid sfx_profile {meme['sfx_profile']!r} (expected one of {sorted(VALID_SFX_PROFILES)})"
             )
 
+        if "sfx_loop" in meme and not isinstance(meme["sfx_loop"], bool):
+            errors.append(f"{label}: 'sfx_loop' must be a boolean")
+
         raw_triggers = meme.get("triggers")
         if raw_triggers is None:
             if not has_rules:

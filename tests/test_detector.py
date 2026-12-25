@@ -2224,7 +2224,7 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                 ("/", b"memeCardP2"),
                 ("/", b"stripModal"),
                 ("/i18n.js", b"boothLocale"),
-                ("/sfx.js", b"MemeSoundboard"),
+                ("/sfx.js", b"stopLoop"),
                 ("/", b"btnFaceExpr"),
                 ("/", b"btnAutoCapture"),
                 ("/styles.css", b".calib-prompt"),
@@ -2233,6 +2233,7 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                 ("/app.js", b"calibDismissed"),
                 ("/app.js", b"fetchVirtualCamInfo"),
                 ("/app.js", b"MemeSfx"),
+                ("/app.js", b"sfx_loop"),
                 ("/api/virtual_cam", b"Meme Booth Cam"),
                 ("/api/packs", b"thinking_monkey"),
                 ("/api/packs", b'"cat"'),
@@ -2503,6 +2504,10 @@ def test_pack_spec_and_declarative_engine():
         (cat_dir / "manifest.json").write_text(json.dumps(cat_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
         assert validate_pack(cat_dir, base_dir=tmp_root, smoke_test=True) == []
+        cat_real = load_pack("cat", BASE_DIR)
+        cat_by_id = {m["id"]: m for m in cat_real.memes}
+        assert cat_by_id["cat_oiia_spinning"]["sfx_loop"] is True
+        assert cat_by_id["cat_huh_pop"]["sfx_loop"] is False
         assert discover_pack_ids(tmp_root) == ["demo_cat"]
         assert normalize_pack_id("cat", tmp_root) == "demo_cat"
 
@@ -2646,6 +2651,7 @@ def test_pack_spec_and_declarative_engine():
                             "pose_vi": "Dáng",
                             "file": "assets/missing.png",
                             "triggers": ["thumbs_up"],
+                            "sfx_loop": "yes",
                         },
                     ],
                 }
@@ -2657,6 +2663,7 @@ def test_pack_spec_and_declarative_engine():
         assert "nonexistent_trigger" in bad_errs
         assert "laser_beam" in bad_errs
         assert "missing.png" in bad_errs
+        assert "sfx_loop" in bad_errs
 
     print("[PASS] Pack Spec v2 auto-discovery, pure-JSON 3rd pack, custom rules.py plugin & validator verified!")
 

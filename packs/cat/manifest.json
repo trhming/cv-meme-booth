@@ -83,6 +83,7 @@
       "category": "Hand movement",
       "kind": "hand",
       "sfx_profile": "six_seven",
+      "sfx_loop": true,
       "debug_label": "six_seven",
       "triggers": [
         "six_seven_motion"

@@ -287,6 +287,7 @@ def load_pack(pack_id: str = DEFAULT_PACK_ID, base_dir: Path | str | None = None
         kind = _infer_meme_kind(m, m["category_id"])
         m["kind"] = kind
         m["sfx_profile"] = str(m.get("sfx_profile") or "pop").strip().lower()
+        m["sfx_loop"] = bool(m.get("sfx_loop", False))
         if kind == "face":
             manifest_face_ids.add(m["id"])
         if m.get("debug_label"):

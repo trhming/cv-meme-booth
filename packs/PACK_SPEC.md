@@ -53,6 +53,7 @@ packs/<pack_id>/
 | `file` | Yes | `string` | Media path under `packs/<pack_id>/assets/`. |
 | `kind` | No | `string` | `"face"`, `"hand"`, `"body"`, or `"object"`. Controls personal 512-dim AU embedding matching and Guide coloring (auto-inferred if omitted). |
 | `sfx_profile` | No | `string` | Default Web Audio synth sound: `"boom"`, `"shock"`, `"ding"`, `"shush"`, `"bruh"`, `"pop"`, or `"six_seven"` (default: `"pop"`). |
+| `sfx_loop` | No | `bool` | Loop custom SFX continuously while this meme stays active and stop when returning to idle (default: `false`). |
 | `debug_label` | No | `string` | Badge text for Debug telemetry/overlay on hand/body/object memes. |
 | `triggers` | Yes if no `rules.py` | `(string \| object)[]` | Trigger references from the canonical library below. |
 | `width` / `height` | No | `int` | Optional media dimensions used for browser cache-busting query strings (`?v=WxH`). |

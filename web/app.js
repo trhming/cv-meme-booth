@@ -1357,7 +1357,9 @@
       }
 
       if (shownId !== lastShownMemeId && window.MemeSfx) {
-        window.MemeSfx.playMeme(activePackId, shownId, info.sfx_profile);
+        window.MemeSfx.playMeme(activePackId, shownId, info.sfx_profile, {
+          loop: Boolean(info.sfx_loop),
+        });
       }
 
       memeTitle.textContent = info.name;
@@ -1379,6 +1381,9 @@
         memeConfTag.textContent = `${Math.round((state.confidence || 0) * 100)}%`;
       }
     } else if (idleMeta && idleMeta.file) {
+      if (window.MemeSfx && window.MemeSfx.stopLoop) {
+        window.MemeSfx.stopLoop();
+      }
       memeCard.classList.add("is-idle");
       memeCard.classList.remove("active-lock");
       memeIdle.classList.add("hidden");
@@ -1399,6 +1404,9 @@
       memeSourceBadge.className = "print-source";
       memeConfTag.textContent = "";
     } else {
+      if (window.MemeSfx && window.MemeSfx.stopLoop) {
+        window.MemeSfx.stopLoop();
+      }
       memeCard.classList.add("is-idle");
       memeCard.classList.remove("active-lock");
       if (memeVideo) {

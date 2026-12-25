@@ -66,6 +66,8 @@
       this._ctx = null;
       this._lastPlayAt = 0;
       this._activeAudio = null;
+      this._playSeq = 0;
+      this._pendingLoop = false;
       this._customCache = new Map(); // key: `${packId}/${memeId}` -> url | false
     }
 
@@ -86,8 +88,26 @@
       if (this.enabled) {
         this._ensureContext();
         this.playSynth("ding", 0.45);
+      } else {
+        this.stop();
       }
       return this.enabled;
+    }
+
+    stop() {
+      this._playSeq += 1;
+      this._pendingLoop = false;
+      if (this._activeAudio) {
+        this._activeAudio.pause();
+        this._activeAudio.currentTime = 0;
+        this._activeAudio = null;
+      }
+    }
+
+    stopLoop() {
+      if ((this._activeAudio && this._activeAudio.loop) || this._pendingLoop) {
+        this.stop();
+      }
     }
 
     toggle() {
@@ -98,29 +118,37 @@
       this.volume = Math.max(0, Math.min(1, Number(v) || 0));
     }
 
-    async _playUrl(url) {
+    async _playUrl(url, loop = false, seq = this._playSeq) {
       try {
+        if (seq !== this._playSeq || !this.enabled) return true;
         if (this._activeAudio) {
           this._activeAudio.pause();
           this._activeAudio.currentTime = 0;
         }
         const audio = new Audio(url);
+        audio.loop = Boolean(loop);
         audio.volume = this.volume;
         this._activeAudio = audio;
         await audio.play();
+        if (seq !== this._playSeq || !this.enabled) {
+          audio.pause();
+          audio.currentTime = 0;
+          if (this._activeAudio === audio) this._activeAudio = null;
+          return true;
+        }
         return true;
       } catch (_) {
         return false;
       }
     }
 
-    async _tryCustomClip(packId, memeId) {
+    async _tryCustomClip(packId, memeId, loop = false, seq = this._playSeq) {
       if (!packId || !memeId) return false;
       const cacheKey = `${packId}/${memeId}`;
       const cached = this._customCache.get(cacheKey);
       if (cached === false) return false;
       if (typeof cached === "string") {
-        return this._playUrl(cached);
+        return this._playUrl(cached, loop, seq);
       }
       for (const ext of ["mp3", "wav", "ogg"]) {
         const url = `/packs/${encodeURIComponent(packId)}/sfx/${encodeURIComponent(memeId)}.${ext}`;
@@ -128,7 +156,7 @@
           const resp = await fetch(url, { method: "HEAD" });
           if (resp.ok) {
             this._customCache.set(cacheKey, url);
-            return this._playUrl(url);
+            return this._playUrl(url, loop, seq);
           }
         } catch (_) {}
       }
@@ -136,14 +164,20 @@
       return false;
     }
 
-    playMeme(packId, memeId, profileHint) {
+    playMeme(packId, memeId, profileHint, options = {}) {
       if (!this.enabled || !memeId) return;
+      const loop = Boolean(options && options.loop);
+      this.stopLoop();
       const now = performance.now();
-      if (now - this._lastPlayAt < this.cooldownMs) return;
+      if (!loop && now - this._lastPlayAt < this.cooldownMs) return;
       this._lastPlayAt = now;
+      const seq = ++this._playSeq;
+      this._pendingLoop = loop;
       const profile = profileHint || SOUND_PROFILE_BY_MEME[memeId] || "pop";
-      this._tryCustomClip(packId, memeId).then((playedCustom) => {
-        if (!playedCustom) this.playSynth(profile);
+      this._tryCustomClip(packId, memeId, loop, seq).then((playedCustom) => {
+        if (!playedCustom && seq === this._playSeq && this.enabled) {
+          this.playSynth(profile);
+        }
       });
     }
 
