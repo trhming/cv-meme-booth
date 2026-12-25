@@ -55,8 +55,13 @@ def wrap_text(draw: ImageDraw.ImageDraw, text: str, font, max_w: int, max_lines:
     return lines
 
 
-def fit_contain_rgb(rgb: np.ndarray, tw: int, th: int, bg_rgb: tuple[int, int, int] = COL_INK) -> np.ndarray:
-    canvas = np.full((th, tw, 3), bg_rgb, dtype=np.uint8)
+def fit_contain_rgb(
+    rgb: np.ndarray, tw: int, th: int, bg_rgb: tuple[int, int, int] = COL_INK,
+    *, canvas: np.ndarray | None = None,
+) -> np.ndarray:
+    """Center the full image over a solid color or a caller-provided canvas modified in place."""
+    if canvas is None:
+        canvas = np.full((th, tw, 3), bg_rgb, dtype=np.uint8)
     ih, iw = rgb.shape[:2]
     scale = min(tw / max(iw, 1), th / max(ih, 1))
     nw, nh = max(1, int(iw * scale)), max(1, int(ih * scale))

@@ -108,6 +108,8 @@ On Windows and macOS, the launcher installs [pyvirtualcam](https://github.com/le
 4. In your calling app's video settings, select the camera from the table above. With the Classic pack selected, make a V sign to check that the meme appears in the call preview.
 5. When you're done, open **Virtual cam** and click **Stop virtual camera**.
 
+**Blur side bars** is on by default. For portrait video, the virtual camera fills the side bars with a dimmed, blurred copy of the live feed. The center stays sharp. Uncheck **Virtual cam → Blur side bars** during a call to restore black bars. This setting leaves landscape video and the meme card unchanged.
+
 **Camera missing?** Reopen the calling app or reload the meeting page after starting the virtual camera. If you use OBS, check that it has stopped broadcasting to the virtual camera. On a Mac, see [OBS camera permissions](https://obsproject.com/kb/virtual-camera-troubleshooting).
 
 **Text looks backwards?** Ask someone on the call whether they can read it before enabling **Flip output horizontally** (`--virtual-cam-flip`, off by default). Some apps mirror only your own preview.

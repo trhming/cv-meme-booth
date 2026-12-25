@@ -1251,9 +1251,35 @@ def test_virtual_camera():
 
     # Portrait rotated phone feed (720x1280) must pillarbox cleanly inside 1280x720 rather than cropping head/hands
     portrait_cam = np.full((1280, 720, 3), (30, 120, 210), dtype=np.uint8)
-    vc_port = renderer.render_virtual_cam(portrait_cam, idle_res, mode="overlay", debug=False)
+    vc_port = renderer.render_virtual_cam(portrait_cam, idle_res, mode="overlay", blur_sides=False)
     assert vc_port.shape == (720, 1280, 3)
     assert tuple(vc_port[360, 10]) == (20, 20, 20) and tuple(vc_port[360, 640]) == (30, 120, 210)
+
+    # A moving, high-contrast pattern must stay sharp in the foreground only.
+    portrait_cam[:, ::16] = 255
+    portrait_cam[:, 8::16] = 0
+    original = portrait_cam.copy()
+    for layout, result, side, center in [
+        ("overlay", idle_res, (360, 10), (360, 640)),
+        ("split", hit_res, (360, 50), (360, 350)),
+        ("takeover", hit_res, (600, 50), (600, 170)),
+    ]:
+        sharp = renderer.render_virtual_cam(portrait_cam, result, mode=layout, blur_sides=False)
+        blurred = renderer.render_virtual_cam(portrait_cam, result, mode=layout)
+        assert tuple(sharp[side]) == (20, 20, 20)
+        assert not np.array_equal(blurred[side], sharp[side])
+        _, x = center
+        assert np.array_equal(blurred[:, x-25:x+25], sharp[:, x-25:x+25])
+        if layout != "overlay":
+            assert np.array_equal(blurred[:, 850:], sharp[:, 850:])
+        else:
+            assert np.array_equal(blurred[:, 437:842], sharp[:, 437:842])
+            assert blurred[:, :400, 2].std() < 4 and blurred[:, :400, 2].mean() < 190
+            changed = renderer.render_virtual_cam(255 - portrait_cam, idle_res, mode=layout)
+            assert not np.array_equal(changed[side], blurred[side])
+        flipped = renderer.render_virtual_cam(portrait_cam, result, mode=layout, flip_output=True)
+        assert np.array_equal(flipped, cv2.flip(blurred, 1))
+    assert np.array_equal(portrait_cam, original)
 
     # Overlay active pops Polaroid card into top-right corner only
     vc_ov_hit = renderer.render_virtual_cam(cam_in, hit_res, mode="overlay", debug=False)
@@ -1300,6 +1326,9 @@ def test_virtual_camera():
 
     mgr = VirtualCameraManager(width=1280, height=720, mode="overlay")
     assert mgr.status()["mode"] == "overlay" and set(VCAM_MODES) == {"auto", "overlay", "takeover", "split"}
+    assert mgr.status()["blur_sides"] is True
+    mgr.set_blur_sides(False)
+    assert mgr.status()["blur_sides"] is False
     mgr.set_mode("takeover")
     mgr.set_show_debug(True)
     assert mgr.mode == "takeover" and mgr.show_debug is True
@@ -1576,6 +1605,8 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                 ("/", b"langSelect"),
                 ("/", b"btnVcam"),
                 ("/", b"vcamPopover"),
+                ("/", b"vcamBlurChk"),
+                ("/app.js", b"virtual_cam_blur"),
                 ("/", b"btnOptions"),
                 ("/", b"optionsPopover"),
                 ("/", b"camOrientBadge"),

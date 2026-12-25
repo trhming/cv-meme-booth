@@ -1053,6 +1053,10 @@ def main() -> int:
                 nxt_d = (not virtual_cam.show_debug) if value == "toggle" else (value in ("1", "true", "on"))
                 virtual_cam.set_show_debug(nxt_d)
                 set_toast(tr("Virtual camera debug overlay: {}", on_off(virtual_cam.show_debug)))
+            elif key == "virtual_cam_blur":
+                enabled = not virtual_cam.blur_sides if value == "toggle" else value in ("1", "true", "on")
+                virtual_cam.set_blur_sides(enabled)
+                set_toast(tr("Virtual camera side blur: {}", on_off(enabled)))
             elif key == "virtual_cam_flip":
                 nxt_f = (not virtual_cam.flip_output) if value == "toggle" else (value in ("1", "true", "on"))
                 virtual_cam.set_flip_output(nxt_f)
@@ -1502,12 +1506,13 @@ def main() -> int:
                 v_mode = MODES[state["mode_idx"]] if virtual_cam.mode == "auto" else virtual_cam.mode
                 v_dbg = virtual_cam.show_debug
                 v_flip = virtual_cam.flip_output
+                v_blur = virtual_cam.blur_sides
                 v_unmirror = mirror_active
                 v_frame = frame.copy()
                 v_res = result
                 v_manual = manual_id
                 virtual_cam.submit_render(
-                    lambda f=v_frame, r=v_res, m=v_mode, d=v_dbg, mn=v_manual, um=v_unmirror, fl=v_flip: renderer.render_virtual_cam(
+                    lambda f=v_frame, r=v_res, m=v_mode, d=v_dbg, mn=v_manual, um=v_unmirror, fl=v_flip, blur=v_blur: renderer.render_virtual_cam(
                         cam_bgr=f,
                         result=r,
                         mode=m,
@@ -1517,6 +1522,7 @@ def main() -> int:
                         out_h=virtual_cam.height,
                         unmirror_cam=um,
                         flip_output=fl,
+                        blur_sides=blur,
                     )
                 )
 

@@ -98,6 +98,8 @@ Trên Windows và macOS, trình khởi chạy tự cài [pyvirtualcam](https://g
 4. Trong ứng dụng gọi video, mở phần cài đặt video và chọn camera theo bảng trên. Giơ tay hình chữ V với bộ Classic để kiểm tra meme trong khung xem trước.
 5. Khi dùng xong, mở **Cam ảo** và bấm **Tắt camera ảo**.
 
+**Nền mờ hai bên** được bật mặc định. Khi quay dọc, cam ảo dùng chính hình ảnh đang phát để tạo nền mờ, tối nhẹ ở hai bên. Hình ở giữa vẫn rõ nét. Bạn có thể bỏ chọn **Cam ảo → Nền mờ hai bên** ngay trong cuộc gọi để trở lại viền đen. Tùy chọn này giữ nguyên hình quay ngang và ô meme.
+
 **Không thấy cam ảo?** Mở lại ứng dụng gọi video hoặc tải lại trang cuộc gọi sau khi bật cam ảo. Nếu dùng OBS, kiểm tra xem OBS đã ngừng phát chưa. Trên Mac, xem [cách cấp quyền cho camera ảo của OBS](https://obsproject.com/kb/virtual-camera-troubleshooting).
 
 **Chữ bị ngược trong khung xem trước?** Hỏi người bên kia xem chữ có đúng chiều không trước khi bật **Lật ngang đầu ra** (`--virtual-cam-flip`, mặc định tắt). Một số ứng dụng chỉ lật hình bạn tự xem.

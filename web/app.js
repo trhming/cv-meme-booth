@@ -119,6 +119,7 @@
   const vcamInstallMsg = document.getElementById("vcamInstallMsg");
   const vcamHints = document.getElementById("vcamHints");
   const vcamModeSel = document.getElementById("vcamModeSel");
+  const vcamBlurChk = document.getElementById("vcamBlurChk");
   const vcamFlipChk = document.getElementById("vcamFlipChk");
   const vcamDebugChk = document.getElementById("vcamDebugChk");
   const btnSetupVcam = document.getElementById("btnSetupVcam");
@@ -660,6 +661,7 @@
     }
 
     if (vcamModeSel && info.mode) vcamModeSel.value = info.mode;
+    if (typeof info.blur_sides === "boolean") vcamBlurChk.checked = info.blur_sides;
     if (vcamFlipChk && typeof info.flip_output === "boolean") vcamFlipChk.checked = info.flip_output;
     if (vcamDebugChk && typeof info.show_debug === "boolean") vcamDebugChk.checked = info.show_debug;
 
@@ -738,6 +740,12 @@
       if (resp && resp.virtual_cam) renderVirtualCamInfo(resp.virtual_cam);
     });
   }
+
+  vcamBlurChk.addEventListener("change", async () => {
+    const resp = await sendControl("virtual_cam_blur", vcamBlurChk.checked ? "1" : "0");
+    if (resp?.virtual_cam) renderVirtualCamInfo(resp.virtual_cam);
+    else fetchVirtualCamInfo();
+  });
 
   if (vcamFlipChk) {
     vcamFlipChk.addEventListener("change", async () => {

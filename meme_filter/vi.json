@@ -409,6 +409,8 @@
   "Virtual camera stopped": "Đã tắt camera ảo",
   "Virtual camera layout: {}": "Bố cục camera ảo: {}",
   "Virtual camera debug overlay: {}": "Khung xương Debug trên cam ảo: {}",
+  "Blur side bars": "Nền mờ hai bên",
+  "Virtual camera side blur: {}": "Nền mờ hai bên cam ảo: {}",
   "Virtual camera horizontal flip: {}": "Lật ngang camera ảo: {}",
   "Flip output horizontally (for mirrored self-preview)": "Lật ngang đầu ra (chống ngược chữ trên khung xem trước)",
   "Meet/Zoom/Discord mirror your own preview by default; other people see readable text.": "Lưu ý: Meet/Zoom/Discord tự lật gương khung xem trước của bạn; người khác trong cuộc gọi vẫn đọc chữ bình thường.",

@@ -92,11 +92,21 @@ ENGINE_LABELS = {
 }
 
 
-def _fit_cam_rgb(cam_img: np.ndarray, tw: int, th: int) -> np.ndarray:
+def _fit_cam_rgb(cam_img: np.ndarray, tw: int, th: int, *, blur_sides: bool = False) -> np.ndarray:
     """Fill landscape cameras edge-to-edge; pillarbox portrait cameras so faces/hands are not cropped."""
     ih, iw = cam_img.shape[:2]
     if ih > iw and tw > th:
-        return _fit_contain_rgb(cam_img, tw, th, bg_rgb=COL_INK)
+        background = None
+        if blur_sides:
+            # Blur only a small, center-cropped copy. The foreground uses the original pixels.
+            small_w = min(160, tw)
+            small_h = max(1, round(small_w * th / tw))
+            crop_h = max(1, round(iw * th / tw))
+            top = (ih - crop_h) // 2
+            small = cv2.resize(cam_img[top : top + crop_h], (small_w, small_h), interpolation=cv2.INTER_AREA)
+            soft = cv2.GaussianBlur(small, (31, 31), 7)
+            background = cv2.resize(cv2.convertScaleAbs(soft, alpha=0.72), (tw, th))
+        return _fit_contain_rgb(cam_img, tw, th, canvas=background)
     return _fit_cover_rgb(cam_img, tw, th)
 
 class FontManager:
@@ -1070,8 +1080,9 @@ class MemeRenderer:
         unmirror_cam: bool = False,
         flip_output: bool = False,
         now: float | None = None,
+        blur_sides: bool = True,
     ) -> np.ndarray:
-        """Fast (< 1.5 ms CPU) clean 16:9 Virtual Camera broadcast renderer (ZERO app chrome / hotkey bars).
+        """Clean 16:9 virtual camera output without app controls.
 
         Modes:
           - 'overlay'  : Full-frame clean webcam + Zine Polaroid meme card popping in top-right when triggered
@@ -1112,11 +1123,11 @@ class MemeRenderer:
                         cv2.rectangle(out, (px1 - 4 + 4, py1 - 4 + 4), (px1 + pw + 4 + 4, py1 + ph + 4 + 4), ink_bgr, -1)
                         cv2.rectangle(out, (px1 - 5, py1 - 5), (px1 + pw + 5, py1 + ph + 5), sheet_bgr, -1)
                         cv2.rectangle(out, (px1 - 5, py1 - 5), (px1 + pw + 5, py1 + ph + 5), ink_bgr, 2)
-                        pip_bgr = _fit_cam_rgb(cam_src, pw, ph)
+                        pip_bgr = _fit_cam_rgb(cam_src, pw, ph, blur_sides=blur_sides)
                         out[py1 : py1 + ph, px1 : px1 + pw] = pip_bgr
                         cv2.rectangle(out, (px1, py1), (px1 + pw - 1, py1 + ph - 1), ink_bgr, 2)
                         return cv2.flip(out, 1) if flip_output else out
-                out = _fit_cam_rgb(cam_src, out_w, out_h)
+                out = _fit_cam_rgb(cam_src, out_w, out_h, blur_sides=blur_sides)
                 return cv2.flip(out, 1) if flip_output else out
 
             if mode == "split":
@@ -1135,7 +1146,7 @@ class MemeRenderer:
                 cv2.rectangle(out, (lx1, ly1), (lx1 + left_w, ly1 + panel_h), ink_bgr, 2)
                 inner_p = 10
                 vw, vh = left_w - inner_p * 2, panel_h - inner_p * 2
-                out[ly1 + inner_p : ly1 + inner_p + vh, lx1 + inner_p : lx1 + inner_p + vw] = _fit_cam_rgb(cam_src, vw, vh)
+                out[ly1 + inner_p : ly1 + inner_p + vh, lx1 + inner_p : lx1 + inner_p + vw] = _fit_cam_rgb(cam_src, vw, vh, blur_sides=blur_sides)
                 cv2.rectangle(
                     out,
                     (lx1 + inner_p, ly1 + inner_p),
@@ -1153,7 +1164,7 @@ class MemeRenderer:
                 return cv2.flip(out, 1) if flip_output else out
 
             # Default: 'overlay' (Picture-in-Picture — 100% clean webcam when idle, crisp Polaroid pop-in on trigger)
-            out = _fit_cam_rgb(cam_src, out_w, out_h)
+            out = _fit_cam_rgb(cam_src, out_w, out_h, blur_sides=blur_sides)
             has_p1 = bool(shown_id and shown_id in self.images)
             has_p2 = bool(sec_id and sec_id in self.images)
             if has_p1 and has_p2:

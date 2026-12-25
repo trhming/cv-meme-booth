@@ -306,6 +306,7 @@ class VirtualCameraManager:
         self.mode = mode if mode in VCAM_MODES else "auto"
         self.show_debug = show_debug
         self.flip_output = bool(flip_output)
+        self.blur_sides = True
         self.preferred_device = preferred_device.strip()
         self._busy_indices_provider = busy_indices_provider
 
@@ -350,6 +351,10 @@ class VirtualCameraManager:
     def set_show_debug(self, enabled: bool) -> bool:
         self.show_debug = bool(enabled)
         return self.show_debug
+
+    def set_blur_sides(self, enabled: bool) -> bool:
+        self.blur_sides = bool(enabled)
+        return self.blur_sides
 
     def set_flip_output(self, enabled: bool) -> bool:
         self.flip_output = bool(enabled)
@@ -448,6 +453,7 @@ class VirtualCameraManager:
             "mode": self.mode,
             "show_debug": self.show_debug,
             "flip_output": self.flip_output,
+            "blur_sides": self.blur_sides,
             "available_devices": devices,
             "installing": inst_state == "running",
             "install_state": inst_state,
