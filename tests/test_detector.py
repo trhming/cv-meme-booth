@@ -1052,6 +1052,18 @@ def test_auto_capture():
     assert timer.update(other, 13.5, 13.5) == 3
     assert timer.update(other, 14, 14, manual=True) is None
     assert timer.update(other, 14.5, 14.5) is None
+    for delay in AutoCapture.DELAYS:
+        timer.reset()
+        for tick in range(delay * 4 + 1):
+            t = tick / 4
+            assert timer.update(pose, t, t, delay=delay) == delay - int(t)
+        assert timer.update(pose, delay + 0.25, delay + 0.25, delay=5) is None
+
+    timer.reset()
+    for tick in range(11):
+        timer.update(pose, tick / 4, tick / 4, delay=5)
+    assert timer.update(pose, 2.75, 2.75, delay=2) == 2
+    assert timer.update(pose, 3, 3, delay=10) == 10
     print("[PASS] Auto capture countdown, release, stale frames and duplicate prevention verified!")
 
 

@@ -779,18 +779,18 @@ button, input, select {
   padding: 9px 2px 0;
 }
 
-.fps-settings .stamp-tab {
+:is(.fps-settings, .capture-delays) .stamp-tab {
   flex: 1 0 auto;
   justify-content: center;
   padding: 0 7px;
 }
 
-.fps-settings .stamp-tab[aria-pressed="true"] {
+:is(.fps-settings, .capture-delays) .stamp-tab[aria-pressed="true"] {
   background: var(--lemon);
   font-weight: 800;
 }
 
-.fps-settings .stamp-tab:focus-visible {
+:is(.fps-settings, .capture-delays) .stamp-tab:focus-visible {
   outline: 3px solid var(--cobalt);
   outline-offset: -3px;
 }

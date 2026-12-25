@@ -172,6 +172,7 @@
   const btnCalib = document.getElementById("btnCalib");
   const btnStrip = document.getElementById("btnStrip");
   const btnSnap = document.getElementById("btnSnap");
+  const delayButtons = document.querySelectorAll(".capture-delays [data-delay]");
   const btnAutoCapture = document.getElementById("btnAutoCapture");
   const captureNotice = document.getElementById("captureNotice");
   const stripOverlay = document.getElementById("stripOverlay");
@@ -999,6 +1000,20 @@
       sendControl("snapshot", "1");
     });
   }
+  function syncCaptureDelay(delay) {
+    if (!Number.isInteger(delay)) return;
+    for (const button of delayButtons) {
+      const pressed = String(Number(button.dataset.delay) === delay);
+      if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
+    }
+  }
+
+  for (const button of delayButtons) {
+    button.addEventListener("click", async () => {
+      const response = await sendControl("auto_capture_delay", button.dataset.delay);
+      syncCaptureDelay(response?.auto_capture_delay);
+    });
+  }
   btnAutoCapture.addEventListener("click", () => sendControl("toggle", "auto_capture"));
   btnExitPreview.addEventListener("click", () => sendControl("preview", ""));
   btnTopExitPreview.addEventListener("click", () => sendControl("preview", ""));
@@ -1097,6 +1112,7 @@
     syncCalibrationPrompt(state);
     const enabled = Boolean(state.auto_capture);
     syncToggleItem(btnAutoCapture, pillAutoCapture, enabled);
+    syncCaptureDelay(state.auto_capture_delay);
     if (captureSplit) captureSplit.classList.toggle("is-auto-on", enabled);
     const notice = i18n.captureNotice(state);
     if (captureNotice.textContent !== notice) captureNotice.textContent = notice;

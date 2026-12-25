@@ -251,10 +251,12 @@ def _make_waiting_frame(title: str, subtitle: str, width: int = 1280, height: in
 class AutoCapture:
     """Count a single hold using camera timestamps, independent of UI frame rate."""
 
-    HOLD_SECONDS = 3
+    DELAYS = (2, 3, 5, 10, 15)
+    DEFAULT_DELAY = 3
     MAX_GAP = 0.5
 
     def __init__(self):
+        self.delay = self.DEFAULT_DELAY
         self.reset()
 
     def reset(self):
@@ -262,9 +264,17 @@ class AutoCapture:
         self.started = self.last_match = 0.0
         self.captured = False
 
-    def update(self, result: DetectionResult, frame_time: float, now: float, manual: bool = False) -> int | None:
+    def update(
+        self, result: DetectionResult, frame_time: float, now: float, manual: bool = False,
+        *, delay: int = DEFAULT_DELAY,
+    ) -> int | None:
         """Return seconds left, zero once to take a photo, or None when idle."""
         pose = result.active_meme_id
+        if delay != self.delay:
+            self.delay = delay
+            # Restart pending holds without rearming an already captured pose.
+            if not self.captured:
+                self.reset()
         if pose != self.pose:
             self.reset()
         if manual and pose:
@@ -281,7 +291,7 @@ class AutoCapture:
             self.pose = pose
             self.started = frame_time
         self.last_match = frame_time
-        remaining = self.HOLD_SECONDS - (frame_time - self.started)
+        remaining = self.delay - (frame_time - self.started)
         if remaining <= 0:
             self.captured = True
             return 0
@@ -489,6 +499,7 @@ def main() -> int:
         "toast_until": 0.0,
         "save_requested": False,
         "auto_capture": False,
+        "auto_capture_delay": AutoCapture.DEFAULT_DELAY,
         "countdown": None,
         "photo_saved": None,
         "photo_notice_until": 0.0,
@@ -579,9 +590,16 @@ def main() -> int:
         state["toast"] = msg
         state["toast_until"] = time.monotonic() + duration
 
+    def set_auto_capture_delay(seconds: int):
+        state["auto_capture_delay"] = seconds
+        set_toast(tr("Auto capture delay: {}s", seconds))
+
     def toggle_auto_capture():
         state["auto_capture"] = not state["auto_capture"]
-        set_toast(tr("Hold a pose for 3 seconds to take a photo.") if state["auto_capture"] else tr("Auto capture off"))
+        set_toast(
+            tr("Hold a pose for {} seconds to take a photo.", state["auto_capture_delay"])
+            if state["auto_capture"] else tr("Auto capture off")
+        )
 
     def is_mirror_enabled() -> bool:
         is_rear_phone = state["source_id"] == "phone_web" and phone_server.facing == "environment"
@@ -701,6 +719,7 @@ def main() -> int:
         payload = {
             "language": get_language(),
             "auto_capture": state["auto_capture"],
+            "auto_capture_delay": state["auto_capture_delay"],
             "countdown": countdown,
             "photo_saved": state["photo_saved"],
             "pack_id": detector.pack_id,
@@ -962,6 +981,9 @@ def main() -> int:
                     else:
                         state["manual_idx"] = idx
                         set_toast(tr("Previewing {} (click again or press Esc to exit)", name_map.get(value, value)))
+            elif key == "auto_capture_delay":
+                if value in map(str, AutoCapture.DELAYS):
+                    set_auto_capture_delay(int(value))
             elif key == "toggle":
                 if value == "auto_capture":
                     toggle_auto_capture()
@@ -1106,6 +1128,7 @@ def main() -> int:
             return {
                 "language": get_language(),
                 "auto_capture": state["auto_capture"],
+                "auto_capture_delay": state["auto_capture_delay"],
                 "two_people": state["two_people"],
                 "strip": strip_session.update(),
                 "latest_strip_url": state["latest_strip_url"],
@@ -1158,7 +1181,7 @@ def main() -> int:
             "  [L] Switch language  |  [K] Switch meme packs  |  [G] Show pose guide\n"
             "  [M] Change layout (split / PiP / full screen)  |  [F] Toggle facial expressions\n"
             "  [R] Change resolution  |  [B] Calibrate for 2s  |  [C] Switch cameras\n"
-            "  [A] Toggle auto capture (hold a pose for 3s)  |  [4] 4-cut strip  |  [2] 2-person mode\n"
+            "  [A] Toggle auto capture  |  [Y] Cycle auto capture delay  |  [4] 4-cut strip  |  [2] 2-person mode\n"
             "  [V] Virtual cam  |  [I] Detection FPS  |  [O] Rotate 90°  |  [H] Mirror  |  [U] Flip V\n"
             "  [S] Capture  |  [Q] Quit  |  [T] Teach a pose ([ / ], SPACE, X)  |  [P] Engine  |  [D] Debug\n"
         )
@@ -1419,7 +1442,9 @@ def main() -> int:
                 and result.pack_id == detector.pack_id
                 and not (manual_id or job or train_overlay or state["guide"])
             ):
-                countdown = auto_capture.update(result, frame_time, now, manual=state["save_requested"])
+                countdown = auto_capture.update(
+                    result, frame_time, now, manual=state["save_requested"], delay=state["auto_capture_delay"]
+                )
             else:
                 auto_capture.reset()
             state["countdown"] = countdown
@@ -1439,6 +1464,7 @@ def main() -> int:
                     det_mode=detector.detection_mode,
                     face_expressions=detector.face_expressions_enabled,
                     trained_counts=trained_counts,
+                    auto_capture_delay=state["auto_capture_delay"],
                 )
                 save_snapshot(snapshot)
 
@@ -1501,6 +1527,7 @@ def main() -> int:
                     trained_counts=trained_counts,
                     train_overlay=train_overlay,
                     banner_overlay=banner_overlay,
+                    auto_capture_delay=state["auto_capture_delay"],
                     auto_capture=state["auto_capture"] and not state["save_requested"],
                     countdown=countdown if not state["save_requested"] else None,
                     strip_overlay=strip_state,
@@ -1544,6 +1571,9 @@ def main() -> int:
                     break
                 elif key in (ord("a"), ord("A")):
                     toggle_auto_capture()
+                elif key in (ord("y"), ord("Y")):
+                    delays = AutoCapture.DELAYS
+                    set_auto_capture_delay(delays[(delays.index(state["auto_capture_delay"]) + 1) % len(delays)])
                 elif key in (ord("h"), ord("H")):
                     toggle_mirror()
                 elif key in (ord("o"), ord("O")):

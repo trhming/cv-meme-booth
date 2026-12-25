@@ -578,6 +578,7 @@ class MemeRenderer:
         two_people: bool = False,
         now: float | None = None,
         camera_fps: float | None = None,
+        auto_capture_delay: int = 3,
     ) -> np.ndarray:
         trained_counts = trained_counts or {}
         fps_label = f"AI {result.fps:.0f} fps [I]"
@@ -836,7 +837,8 @@ class MemeRenderer:
                 ("V", tr("VCam")),
                 ("4", tr("4-cut")),
                 ("2", "2P"),
-                ("A", tr("Auto 3s")),
+                ("A", tr("Auto")),
+                ("Y", f"{auto_capture_delay}s"),
                 ("S", tr("Snap")),
                 ("Q", tr("Quit")),
             ]:
@@ -930,7 +932,7 @@ class MemeRenderer:
             )
         elif auto_capture:
             # Keep the timer away from the face, telemetry and training prompts.
-            label = tr("Photo in {}s", countdown) if countdown else tr("Auto capture 3s")
+            label = tr("Photo in {}s", countdown) if countdown else tr("Auto capture {}s", auto_capture_delay)
             self._draw_stamp(
                 d, 42, 310, label, fg_rgb=COL_INK, bg_rgb=COL_LEMON,
                 shadow_offset=3, size=22 if countdown else 13, bold=True,

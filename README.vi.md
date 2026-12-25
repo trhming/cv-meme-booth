@@ -61,9 +61,10 @@ Toàn bộ ảnh của các bộ meme đã được đóng gói sẵn trong `pac
 
 ### Tự chụp khi giữ dáng
 
-Trên Web Booth, bấm mũi tên **▾** cạnh **Chụp ảnh** rồi bật **Tự chụp 3s**. Trên Desktop, nhấn **A**.
+Bạn có thể chọn **2, 3, 5, 10 hoặc 15 giây** (mặc định **3 giây**). Nếu đổi thời gian khi đang đếm ngược, máy sẽ đếm lại từ đầu. Chế độ chụp 4 tấm vẫn đếm 5 giây cho mỗi tấm.
 
-![Menu Chế độ chụp với Tự chụp 3s đang bật bên dưới Chụp 4 tấm](docs/screenshots/capture-vi.png)
+- **Web Booth** — Bấm **▾** cạnh **Chụp ảnh**, chọn thời gian rồi bật **Tự chụp**.
+- **Desktop** — Nhấn **Y** để chuyển lần lượt giữa các mức thời gian và **A** để bật hoặc tắt tự chụp.
 
 Khi máy nhận ra tư thế, giữ nguyên dáng đến hết đếm ngược. Ứng dụng lưu một ảnh vào `snapshots/`. Để chụp tiếp, hãy đổi dáng hoặc thả tay, chờ máy bỏ khóa rồi tạo lại dáng.
 

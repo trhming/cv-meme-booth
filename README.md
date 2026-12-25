@@ -70,9 +70,10 @@ Meme images are bundled in `packs/`. On first launch, the scripts set up a Pytho
 
 ### Hands-free photos
 
-In Web Booth, click the **▾** arrow next to **Take photo** and turn on **Auto capture 3s**. On the desktop, press **A**.
+Choose **2, 3, 5, 10 or 15 seconds** (default **3**). Changing the delay during a countdown restarts it. The 4-cut strip keeps its own 5-second timer.
 
-![Capture modes menu with Auto capture 3s enabled below the 4-cut strip option](docs/screenshots/capture-en.png)
+- **Web Booth** — Click **▾** next to **Take photo**, select a delay and turn on **Auto capture**.
+- **Desktop** — Press **Y** to cycle through the delays and **A** to toggle auto capture.
 
 Once the booth recognizes your pose, hold it through the countdown. The booth saves one photo in `snapshots/`. Switch poses or relax until the pose unlocks, then pose again for another photo.
 

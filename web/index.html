@@ -23,10 +23,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n>Meme Booth — Automatic pose detection</title>
-  <link rel="stylesheet" href="/styles.css?v=27" />
+  <link rel="stylesheet" href="/styles.css?v=28" />
   <script defer src="/i18n.js"></script>
   <script defer src="/sfx.js?v=25"></script>
-  <script defer src="/app.js?v=30"></script>
+  <script defer src="/app.js?v=31"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -292,7 +292,7 @@
           <!-- Quick Soundboard Toggle -->
           <button class="zine-btn" id="btnSfx" aria-pressed="false" title="Toggle meme soundboard effects" data-i18n>SFX</button>
 
-          <!-- Capture Split Button (Take photo | ▾ -> 4-cut strip & Auto capture 3s) -->
+          <!-- Capture Split Button (Take photo | ▾ -> 4-cut strip & Auto capture) -->
           <div class="menu-control" id="captureControl">
             <div class="capture-split" id="captureSplit">
               <button type="button" class="split-main" id="btnSnap" data-i18n>Take photo</button>
@@ -323,11 +323,18 @@
 
                 <button type="button" class="menu-toggle-item" id="btnAutoCapture" aria-pressed="false">
                   <span class="menu-item-copy">
-                    <strong data-i18n>Auto capture 3s</strong>
-                    <small data-i18n>Hold a pose for 3s for hands-free shot</small>
+                    <strong data-i18n>Auto capture</strong>
+                    <small data-i18n>Hold a pose for the selected time</small>
                   </span>
                   <span class="menu-pill" id="pillAutoCapture" data-i18n>OFF</span>
                 </button>
+                <div class="stamp-group capture-delays" role="group" aria-label="Auto capture">
+                  <button type="button" class="stamp-tab" data-delay="2" aria-pressed="false">2s</button>
+                  <button type="button" class="stamp-tab" data-delay="3" aria-pressed="true">3s</button>
+                  <button type="button" class="stamp-tab" data-delay="5" aria-pressed="false">5s</button>
+                  <button type="button" class="stamp-tab" data-delay="10" aria-pressed="false">10s</button>
+                  <button type="button" class="stamp-tab" data-delay="15" aria-pressed="false">15s</button>
+                </div>
               </div>
             </div>
           </div>
