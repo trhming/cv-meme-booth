@@ -485,10 +485,7 @@
   }
 
   function openCamPopover() {
-    resPopover.classList.add("hidden");
-    closeVcamPopover();
-    closeOptionsPopover();
-    closeCapturePopover();
+    closeAllPopovers("cam");
     camPopover.classList.remove("hidden");
     btnCamSource.setAttribute("aria-expanded", "true");
     fetchCamerasInfo();
@@ -664,10 +661,7 @@
 
   function openVcamPopover() {
     if (!vcamPopover) return;
-    resPopover.classList.add("hidden");
-    closeCamPopover();
-    closeOptionsPopover();
-    closeCapturePopover();
+    closeAllPopovers("vcam");
     vcamPopover.classList.remove("hidden");
     if (btnVcam) btnVcam.setAttribute("aria-expanded", "true");
     fetchVirtualCamInfo();
@@ -839,14 +833,27 @@
     if (btnCaptureMenu) btnCaptureMenu.setAttribute("aria-expanded", "false");
   }
 
+  function closeAllPopovers(except = null) {
+    if (except !== "res" && !resPopover.classList.contains("hidden")) closeCustomResPopover();
+    if (except !== "cam") closeCamPopover();
+    if (except !== "vcam") closeVcamPopover();
+    if (except !== "options") closeOptionsPopover();
+    if (except !== "capture") closeCapturePopover();
+  }
+
+  function syncToggleItem(btn, pill, enabled) {
+    if (!btn) return;
+    const on = Boolean(enabled);
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-pressed", String(on));
+    if (pill) pill.textContent = on ? t("ON") : t("OFF");
+  }
+
   if (btnOptions && optionsPopover) {
     window.addEventListener("resize", positionOptionsPopover);
     btnOptions.addEventListener("click", () => {
       const opening = optionsPopover.classList.contains("hidden");
-      closeCamPopover();
-      closeVcamPopover();
-      closeCapturePopover();
-      resPopover.classList.add("hidden");
+      closeAllPopovers("options");
       optionsPopover.classList.toggle("hidden", !opening);
       btnOptions.setAttribute("aria-expanded", String(opening));
       if (opening) {
@@ -859,30 +866,25 @@
   if (btnCaptureMenu && capturePopover) {
     btnCaptureMenu.addEventListener("click", () => {
       const opening = capturePopover.classList.contains("hidden");
-      closeCamPopover();
-      closeVcamPopover();
-      closeOptionsPopover();
-      resPopover.classList.add("hidden");
+      closeAllPopovers("capture");
       capturePopover.classList.toggle("hidden", !opening);
       btnCaptureMenu.setAttribute("aria-expanded", String(opening));
     });
   }
 
+  const POPOVER_BINDINGS = [
+    [resPopover, resControl, closeCustomResPopover],
+    [camPopover, camControl, closeCamPopover],
+    [vcamPopover, vcamControl, closeVcamPopover],
+    [optionsPopover, optionsControl, closeOptionsPopover],
+    [capturePopover, captureControl, closeCapturePopover],
+  ];
+
   document.addEventListener("click", (e) => {
-    if (!resPopover.classList.contains("hidden") && !resControl.contains(e.target)) {
-      closeCustomResPopover();
-    }
-    if (!camPopover.classList.contains("hidden") && !camControl.contains(e.target)) {
-      closeCamPopover();
-    }
-    if (vcamPopover && !vcamPopover.classList.contains("hidden") && !vcamControl.contains(e.target)) {
-      closeVcamPopover();
-    }
-    if (optionsPopover && !optionsPopover.classList.contains("hidden") && !optionsControl.contains(e.target)) {
-      closeOptionsPopover();
-    }
-    if (capturePopover && !capturePopover.classList.contains("hidden") && !captureControl.contains(e.target)) {
-      closeCapturePopover();
+    for (const [pop, ctrl, closeFn] of POPOVER_BINDINGS) {
+      if (pop && ctrl && !pop.classList.contains("hidden") && !ctrl.contains(e.target)) {
+        closeFn();
+      }
     }
   });
 
@@ -1059,9 +1061,7 @@
 
     syncCalibrationPrompt(state);
     const enabled = Boolean(state.auto_capture);
-    btnAutoCapture.classList.toggle("active", enabled);
-    btnAutoCapture.setAttribute("aria-pressed", String(enabled));
-    if (pillAutoCapture) pillAutoCapture.textContent = enabled ? t("ON") : t("OFF");
+    syncToggleItem(btnAutoCapture, pillAutoCapture, enabled);
     if (captureSplit) captureSplit.classList.toggle("is-auto-on", enabled);
     const notice = i18n.captureNotice(state);
     if (captureNotice.textContent !== notice) captureNotice.textContent = notice;
@@ -1082,31 +1082,23 @@
     }
 
     const dbgOn = Boolean(state.debug);
-    btnDebug.classList.toggle("active", dbgOn);
-    btnDebug.setAttribute("aria-pressed", String(dbgOn));
-    if (pillDebug) pillDebug.textContent = dbgOn ? t("ON") : t("OFF");
+    syncToggleItem(btnDebug, pillDebug, dbgOn);
     debugChips.classList.toggle("hidden", !dbgOn);
 
-    if (btnMirror && typeof state.mirror === "boolean") {
-      btnMirror.classList.toggle("active", state.mirror);
-      btnMirror.setAttribute("aria-pressed", String(state.mirror));
-      if (pillMirror) pillMirror.textContent = state.mirror ? t("ON") : t("OFF");
+    if (typeof state.mirror === "boolean") {
+      syncToggleItem(btnMirror, pillMirror, state.mirror);
     }
 
     if (typeof state.face_expressions === "boolean") {
-      btnFaceExpr.classList.toggle("active", state.face_expressions);
-      btnFaceExpr.setAttribute("aria-pressed", String(state.face_expressions));
-      if (pillFaceExpr) pillFaceExpr.textContent = state.face_expressions ? t("ON") : t("OFF");
+      syncToggleItem(btnFaceExpr, pillFaceExpr, state.face_expressions);
     }
 
     if (btnTwoPeople && typeof state.two_people === "boolean") {
-      btnTwoPeople.classList.toggle("active", state.two_people);
-      btnTwoPeople.setAttribute("aria-pressed", String(state.two_people));
+      syncToggleItem(btnTwoPeople, pillTwoPeople, state.two_people);
       const pCnt = state.people_count || 0;
       if (lblTwoPeople) {
         lblTwoPeople.textContent = state.two_people && pCnt >= 2 ? t("2 people · {}", pCnt) : t("2 people");
       }
-      if (pillTwoPeople) pillTwoPeople.textContent = state.two_people ? t("ON") : t("OFF");
     }
 
     if (btnSfx && window.MemeSfx) {
