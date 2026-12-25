@@ -6,17 +6,25 @@ Meme Booth matches your gestures, poses and facial expressions to memes in real 
 
 ## Quick start
 
-On GitHub, choose **Code → Download ZIP**, extract the archive and open the folder containing `run.py`. If you already have the project, open that folder directly.
+### Download and install
+
+Already have Meme Booth? [Update an existing installation](#check-for-updates) to keep your photos and training samples.
+
+1. Open [GitHub Releases](https://github.com/trhming/cv-meme-booth/releases). Find the release marked **Latest**, expand **Assets** and download **Source code (zip)**.
+2. If no stable release is listed yet, [download the ZIP from `main`](https://github.com/trhming/cv-meme-booth/archive/refs/heads/main.zip). This is the development version and may include unreleased changes.
+3. Extract the entire ZIP into a new folder. Open the folder containing `run.py` and start the launcher for your system.
 
 | Operating system | How to start Meme Booth |
 | --- | --- |
 | Windows | Double-click `run.bat`. |
 | macOS | Double-click `run.command`. |
-| Linux | Open a terminal in the project folder and run `./run.sh`. |
+| Linux | Open a terminal in the project folder and run `bash run.sh`. |
 
-> If the launcher won't start on **macOS or Linux**, open a terminal in the folder containing `run.sh` and run `bash run.sh`.
+> If double-clicking `run.command` on macOS fails, open Terminal in the same folder and run `bash run.sh`.
 
 The first launch needs an internet connection to install dependencies and download the detection models. Keep the terminal open while Web Booth starts in your browser. If the browser stays closed after startup, open [Web Booth on this computer](http://127.0.0.1:8765) at its default address.
+
+To install and verify the files without opening the camera, run `run.bat --setup-only` in Command Prompt on Windows or `bash run.sh --setup-only` in Terminal on macOS or Linux.
 
 ### Take your first meme photo
 

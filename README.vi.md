@@ -6,17 +6,25 @@ Meme Booth nhận diện cử chỉ, tư thế và biểu cảm qua webcam hoặ
 
 ## Hướng dẫn nhanh cho lần đầu sử dụng
 
-Trên GitHub, chọn **Code → Download ZIP**, giải nén rồi mở thư mục chứa `run.py`. Nếu đã tải dự án, bạn có thể mở ngay thư mục đó.
+### Tải và cài đặt
+
+Đã cài Meme Booth? Xem [cách cập nhật](#kiểm-tra-cập-nhật) để giữ lại ảnh đã chụp và các mẫu đã dạy.
+
+1. Mở [GitHub Releases](https://github.com/trhming/cv-meme-booth/releases). Tìm bản có nhãn **Latest**, mở phần **Assets** rồi chọn **Source code (zip)**.
+2. Nếu chưa có bản ổn định, hãy [tải ZIP từ nhánh `main`](https://github.com/trhming/cv-meme-booth/archive/refs/heads/main.zip). Đây là bản đang phát triển, có thể chứa những thay đổi chưa phát hành.
+3. Giải nén toàn bộ tệp ZIP vào một thư mục mới. Mở thư mục chứa `run.py` rồi chạy tệp tương ứng với hệ điều hành của bạn.
 
 | Hệ điều hành | Cách mở Meme Booth |
 | --- | --- |
 | Windows | Nhấp đúp vào `run.bat`. |
 | macOS | Nhấp đúp vào `run.command`. |
-| Linux | Mở Terminal trong thư mục dự án và chạy `./run.sh`. |
+| Linux | Mở Terminal trong thư mục dự án và chạy `bash run.sh`. |
 
-> Nếu không mở được Meme Booth trên **macOS hoặc Linux**, hãy mở Terminal trong thư mục chứa `run.sh` và chạy `bash run.sh`.
+> Trên macOS, nếu không mở được `run.command` bằng cách nhấp đúp, hãy mở Terminal trong cùng thư mục và chạy `bash run.sh`.
 
 Lần đầu chạy cần có Internet để cài thư viện và tải mô hình nhận diện. Giữ cửa sổ dòng lệnh mở và chờ trình duyệt tự mở Web Booth. Nếu trình duyệt chưa mở sau khi khởi động xong, vào [Web Booth trên máy này](http://127.0.0.1:8765) theo địa chỉ mặc định.
+
+Để cài đặt và kiểm tra các tệp mà không mở camera, chạy `run.bat --setup-only` trong Command Prompt trên Windows hoặc `bash run.sh --setup-only` trong Terminal trên macOS hoặc Linux.
 
 ### Chụp tấm ảnh meme đầu tiên
 
