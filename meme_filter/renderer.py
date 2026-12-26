@@ -1122,6 +1122,12 @@ class MemeRenderer:
             pop_t = min(1.0, (now - self._vcam_change_ts) / 0.14) if shown_id else 1.0
             pop_scale = 0.88 + 0.12 * (1.0 - (1.0 - pop_t) ** 3)
 
+            def fullscreen_camera():
+                # Both debug drawing and unmirroring already allocate a private image.
+                if cam_src is not cam_bgr and cam_src.shape[:2] == (out_h, out_w):
+                    return cam_src
+                return _fit_cam_rgb(cam_src, out_w, out_h, blur_sides=blur_sides)
+
             if debug:
                 cam_src = draw_debug_on_cam(cam_bgr, result, show_phone=self.pack.uses_phone)
             elif unmirror_cam:
@@ -1149,7 +1155,7 @@ class MemeRenderer:
                         out[py1 : py1 + ph, px1 : px1 + pw] = pip_bgr
                         cv2.rectangle(out, (px1, py1), (px1 + pw - 1, py1 + ph - 1), ink_bgr, 2)
                         return cv2.flip(out, 1) if flip_output else out
-                out = _fit_cam_rgb(cam_src, out_w, out_h, blur_sides=blur_sides)
+                out = fullscreen_camera()
                 return cv2.flip(out, 1) if flip_output else out
 
             if mode == "split":
@@ -1186,7 +1192,7 @@ class MemeRenderer:
                 return cv2.flip(out, 1) if flip_output else out
 
             # Default: 'overlay' (Picture-in-Picture — 100% clean webcam when idle, crisp Polaroid pop-in on trigger)
-            out = _fit_cam_rgb(cam_src, out_w, out_h, blur_sides=blur_sides)
+            out = fullscreen_camera()
             has_p1 = bool(shown_id and shown_id in self.images)
             has_p2 = bool(sec_id and sec_id in self.images)
             if has_p1 and has_p2:

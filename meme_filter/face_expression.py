@@ -44,6 +44,10 @@ MP_CHEEK_RIGHT = (345, 352, 376, 411, 425, 280)
 
 _IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 _IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+# Camera crops are uint8 BGR. Preserve the model's float32 operation order.
+_BGR_NORMALIZATION = (
+    np.arange(256, dtype=np.float32)[:, None, None] * (1.0 / 255.0) - _IMAGENET_MEAN[::-1]
+) / _IMAGENET_STD[::-1]
 
 
 @dataclass
@@ -81,9 +85,8 @@ class FaceExpressionSignals:
 
 
 def _to_imagenet_nchw(bgr_224: np.ndarray) -> np.ndarray:
-    rgb = cv2.cvtColor(bgr_224, cv2.COLOR_BGR2RGB).astype(np.float32) * (1.0 / 255.0)
-    rgb = (rgb - _IMAGENET_MEAN) / _IMAGENET_STD
-    return np.ascontiguousarray(np.transpose(rgb, (2, 0, 1))[None, ...], dtype=np.float32)
+    bgr = cv2.LUT(bgr_224, _BGR_NORMALIZATION)
+    return np.ascontiguousarray(bgr.transpose(2, 0, 1)[None, ::-1])
 
 
 def _softmax(x: np.ndarray) -> np.ndarray:
@@ -274,59 +277,45 @@ class DualFaceExpressionAnalyzer:
         )
         opts = make_onnx_session_options(num_threads)
 
-        self._emo_sess: ort.InferenceSession | None = None
-        self._emo_in: str = "input"
-        self._au_enc: ort.InferenceSession | None = None
+        self._emo_in = None
+        self._tongue_in = None
         self._au_int: ort.InferenceSession | None = None
         self._au_pre: ort.InferenceSession | None = None
-        self._tongue_sess: ort.InferenceSession | None = None
-        self._tongue_in: str = "input"
 
         emo_path = self.models_dir / "enet_b0_8_va_mtl.onnx"
         self._emo_name = emo_path.name
         if emo_path.exists():
-            self._emo_sess = ort.InferenceSession(
-                str(emo_path), sess_options=opts, providers=["CPUExecutionProvider"]
-            )
-            self._emo_in = self._emo_sess.get_inputs()[0].name
-            self.backend.load(emo_path)
+            self._emo_in, _ = self.backend.load(emo_path, num_threads)
 
         enc_path = self.models_dir / "libreface_au_encoder.onnx"
         self._encoder_name = enc_path.name
         int_path = self.models_dir / "libreface_au_intensity.onnx"
         pre_path = self.models_dir / "libreface_au_presence.onnx"
         if enc_path.exists() and int_path.exists() and pre_path.exists():
-            self._au_enc = ort.InferenceSession(
-                str(enc_path), sess_options=opts, providers=["CPUExecutionProvider"]
-            )
+            self._encoder_in, _ = self.backend.load(enc_path, num_threads)
             self._au_int = ort.InferenceSession(
                 str(int_path), sess_options=opts, providers=["CPUExecutionProvider"]
             )
             self._au_pre = ort.InferenceSession(
                 str(pre_path), sess_options=opts, providers=["CPUExecutionProvider"]
             )
-            self.backend.load(enc_path)
 
         tongue_path = self.models_dir / "face_lens_student.onnx"
         self._tongue_name = tongue_path.name
         if tongue_path.exists():
-            self._tongue_sess = ort.InferenceSession(
-                str(tongue_path), sess_options=opts, providers=["CPUExecutionProvider"]
-            )
-            self._tongue_in = self._tongue_sess.get_inputs()[0].name
-            self.backend.load(tongue_path)
+            self._tongue_in, _ = self.backend.load(tongue_path, num_threads)
 
     @property
     def has_emotion_model(self) -> bool:
-        return self._emo_sess is not None
+        return self._emo_in is not None
 
     @property
     def has_au_model(self) -> bool:
-        return self._au_enc is not None and self._au_int is not None and self._au_pre is not None
+        return self._au_int is not None and self._au_pre is not None
 
     @property
     def has_tongue_model(self) -> bool:
-        return self._tongue_sess is not None
+        return self._tongue_in is not None
 
     def analyze(
         self,
@@ -339,11 +328,11 @@ class DualFaceExpressionAnalyzer:
             return out
 
         # Option 1: EmotiEffLib enet_b0_8_va_mtl (8 emotions + Valence/Arousal)
-        if self._emo_sess is not None:
+        if self.has_emotion_model:
             crop = crop_face_tight(bgr_frame, face_landmarks)
             if crop is not None:
                 x_emo = _to_imagenet_nchw(crop)
-                raw = self.backend.run(self._emo_name, self._emo_sess, None, {self._emo_in: x_emo})[0][0]
+                raw = self.backend.run(self._emo_name, None, {self._emo_in: x_emo})[0][0]
                 probs = _softmax(raw[:8])
                 out.emotions = {name: float(probs[i]) for i, name in enumerate(EMOTION_NAMES)}
                 best_idx = int(np.argmax(probs))
@@ -359,7 +348,7 @@ class DualFaceExpressionAnalyzer:
             aligned = align_face_libreface(bgr_frame, face_landmarks)
             if aligned is not None:
                 x_au = _to_imagenet_nchw(aligned)
-                feat = self.backend.run(self._encoder_name, self._au_enc, None, {"image": x_au})[0].reshape(1, 512)
+                feat = self.backend.run(self._encoder_name, None, {self._encoder_in: x_au})[0].reshape(1, 512)
                 raw_int = self._au_int.run(None, {"feature": feat})[0][0]
                 raw_pre = self._au_pre.run(None, {"feature": feat})[0][0]
 
@@ -375,11 +364,11 @@ class DualFaceExpressionAnalyzer:
                 out.has_au = True
 
         # Option 3: Mouth-gated face-lens ONNX tongue-out classifier (0 ms when mouth closed!)
-        if run_tongue and self._tongue_sess is not None:
+        if run_tongue and self.has_tongue_model:
             fl_crop = crop_face_lens(bgr_frame, face_landmarks)
             if fl_crop is not None:
                 x_t = _to_imagenet_nchw(fl_crop)
-                logits = self.backend.run(self._tongue_name, self._tongue_sess, ["tongue"], {self._tongue_in: x_t})[0][0]
+                logits = self.backend.run(self._tongue_name, ["tongue"], {self._tongue_in: x_t})[0][0]
                 probs = _softmax(logits[:2])
                 out.tongue_out_score = float(probs[1])
                 out.mouth_dark_frac = compute_mouth_dark_fraction(bgr_frame, face_landmarks)

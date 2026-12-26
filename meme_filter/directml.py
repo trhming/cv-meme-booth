@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import mmap
+import os
 import secrets
 import subprocess
 import sys
@@ -12,6 +13,24 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DML_VERSION = "1.24.4"
+BACKENDS = ("cpu", "directml", "full-gpu", "auto")
+LANDMARK_MODELS = ("face_detector", "face_landmarks_detector", "face_blendshapes",
+                   "hand_detector", "hand_landmarks_detector", "pose_detector", "pose_landmarks_detector")
+
+
+def landmark_paths(models: Path):
+    return [models / "full-gpu-v1" / (name + ".onnx") for name in LANDMARK_MODELS]
+
+
+def landmarks_ready(models: Path) -> bool:
+    try:
+        source_time = max((models / f"{name}.task").stat().st_mtime_ns for name in
+                          ("face_landmarker", "hand_landmarker", "pose_landmarker_full"))
+        return all(p.stat().st_mtime_ns >= source_time and p.stat().st_size for p in landmark_paths(models))
+    except OSError:
+        return False
+
+
 # One float32 input or output at a time. YOLO's 1x3x640x640 input is the largest.
 BUFFER_BYTES = 8 * 1024 * 1024
 
@@ -31,8 +50,14 @@ class DirectMLWorker:
         self._buffer = mmap.mmap(-1, BUFFER_BYTES, tagname=tag)
         self._reader = ThreadPoolExecutor(max_workers=1)
         try:
+            # Follow multiprocessing.popen_spawn_win32. Keep the handle to
+            # the actual worker so timeout recovery can terminate a hung DLL.
+            exe, env = sys.executable, None
+            if sys.platform == "win32" and sys.prefix != sys.base_prefix:
+                exe = sys._base_executable
+                env = dict(os.environ, __PYVENV_LAUNCHER__=sys.executable)
             self._process = subprocess.Popen(
-                [sys.executable, "-m", "meme_filter.directml", tag],
+                [exe, "-m", "meme_filter.directml", tag], env=env,
                 cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 text=True, encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW,
             )
@@ -54,7 +79,8 @@ class DirectMLWorker:
         return reply
 
     def load(self, path: Path):
-        self._request({"load": str(path.resolve())}, timeout=30)
+        reply = self._request({"load": str(path.resolve())}, timeout=30)
+        return reply["input_name"], reply["input_shape"]
 
     def run(self, name, outputs, feed):
         import numpy as np
@@ -109,7 +135,8 @@ def _serve(tag: str):
                 raise RuntimeError("DirectML initialization fell back to CPU")
             session.disable_fallback()
             sessions[Path(msg["load"]).name] = session
-            reply = {}
+            inp = session.get_inputs()[0]
+            reply = {"input_name": inp.name, "input_shape": inp.shape}
         else:
             tensor = np.ndarray(tuple(msg["shape"]), np.float32, buffer=shared)
             result, = sessions[msg["model"]].run(msg["outputs"], {msg["key"]: tensor})

@@ -860,18 +860,23 @@
     const busy = Boolean(pendingBackend || state.backend_switching);
     for (const button of backendButtons) {
       const value = button.dataset.backend;
-      button.disabled = busy || (value === "directml" && !state.gpu_available);
+      button.disabled = busy || (value === "directml" && !state.gpu_available) ||
+        (value === "full-gpu" && !state.full_gpu_available);
       const pressed = String(choice === value);
       if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
     }
     const status = busy ? t("Switching…") :
-      state.inference_backend === "directml" ? t("Using GPU") : t("Using CPU");
+      state.inference_backend === "full-gpu" ? t("Using Full GPU") :
+      state.inference_backend === "directml" ? t("Using Hybrid") : t("Using CPU");
     if (backendStatus.textContent !== status) backendStatus.textContent = status;
     let hint = "";
     if (!state.gpu_supported) hint = t("GPU acceleration requires Windows.");
-    else if (!state.gpu_available) hint = t("To enable GPU, run {} and restart.", "run.bat --setup-only --backend directml");
-    else if (!busy && state.gpu_failed) hint = t("GPU failed. Using CPU. Select GPU to retry.");
-    else if (choice === "auto") hint = t("Uses the GPU when available, otherwise the CPU.");
+    else if (!state.gpu_available) hint = t("To enable Hybrid, run {} and restart.", "run.bat --setup-only --backend directml");
+    else if (!busy && state.gpu_failed) hint = t("GPU failed. Using CPU. Select a GPU mode to retry.");
+    else if (!state.full_gpu_available) hint = t("To enable Full GPU, run {} and restart.", "run.bat --setup-only --backend full-gpu");
+    else if (choice === "full-gpu") hint = t("Experimental. Tracks faces, hands and poses on GPU. May use more memory.");
+    else if (choice === "directml") hint = t("CPU tracks faces, hands and poses. GPU runs object and expression models.");
+    else if (choice === "auto") hint = t("Uses Hybrid when available, otherwise CPU.");
     if (backendHint.textContent !== hint) backendHint.textContent = hint;
     backendHint.classList.toggle("hidden", !hint);
   }

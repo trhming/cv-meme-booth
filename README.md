@@ -155,9 +155,9 @@ Switching languages preserves calibration and recorded samples.
 
 ### GPU acceleration on Windows
 
-In Web Booth or the **App** window, open **Options → AI processor** and select **CPU**, **GPU** or **Automatic**. The highlighted button shows your choice. **Using CPU** or **Using GPU** shows what is running. You can switch without restarting the booth. Detection continues on CPU while the GPU loads. The booth remembers your selection across packs and launches.
+In Web Booth or the **App** window, open **Options → AI processor** and select **CPU**, **Hybrid**, **Full GPU** or **Automatic**. The highlighted button shows your choice. The status shows the active processor. You can switch without restarting the booth. Detection continues on CPU while the GPU loads. The booth remembers your selection across packs and launches.
 
-If **GPU** is disabled on Windows, run `run.bat --backend directml` to install the optional runtime and launch the booth. The launcher keeps it in a separate directory under `.venv`. The CPU runtime stays installed. To set up and test without opening a camera, run these commands in Command Prompt:
+If **Hybrid** is disabled on Windows, run `run.bat --backend directml` to install the optional runtime and launch the booth. The launcher keeps it in a separate directory under `.venv`. The CPU runtime stays installed. To set up and test without opening a camera, run these commands in Command Prompt:
 
 ```bat
 run.bat --setup-only --backend directml
@@ -167,10 +167,18 @@ run.bat --setup-only --backend directml
 The first command checks the runtime. The second requires an active DirectML backend for the bundled photos and then stops the test worker to verify CPU recovery. The following options override the saved choice for one launch:
 
 - `--backend cpu` (initial default) runs all inference on CPU.
-- `--backend directml` requests GPU acceleration for YOLO11n, EmotiEffLib, the LibreFace encoder and the mouth-gated tongue detector. MediaPipe, HaGRIDv2 and both small LibreFace heads stay on CPU. Some model operations can also run on CPU.
-- `--backend auto` tries DirectML only when already installed by the launcher on Windows. It never downloads the optional runtime.
+- `--backend directml` selects **Hybrid** and requests GPU acceleration for YOLO11n, EmotiEffLib, the LibreFace encoder and the mouth-gated tongue detector. MediaPipe, HaGRIDv2 and both small LibreFace heads stay on CPU. Some model operations can also run on CPU.
+- `--backend full-gpu` adds GPU inference for face, hand and pose detection, their landmarks and face blendshapes. This experimental mode uses a custom tracker. Results on moving subjects can differ from MediaPipe. Cropping, smoothing, small classifiers including HaGRIDv2, camera I/O and rendering still use CPU. Full GPU releases the CPU landmark models after its first successful frame.
+- `--backend auto` uses **Hybrid** when DirectML is already installed on Windows, otherwise **CPU**. Full GPU requires explicit selection.
 
-GPU calls run one at a time in a separate process. If setup or initialization fails, the booth uses CPU. If inference fails, the worker exits or a request exceeds three seconds, the booth retries the same input on CPU. Select **GPU** again to retry acceleration. The detection FPS limit and virtual camera settings are unchanged. Performance depends on the GPU and driver.
+To enable **Full GPU** and test it without a camera, run the commands below and restart the booth. Setup installs the optional conversion tools under `.venv` and exports seven ONNX networks locally from the existing `.task` files. Run setup again after replacing the bundles.
+
+```bat
+run.bat --setup-only --backend full-gpu
+.venv\Scripts\python.exe tests\test_detector.py --full-gpu
+```
+
+GPU calls run one at a time in a separate process. If setup or initialization fails, the booth uses CPU. If inference fails, the worker exits or a request exceeds three seconds, the booth retries the same input on CPU. To save memory, both GPU modes release duplicate CPU copies of the accelerated ONNX models. When switching back to CPU or recovering from a GPU failure, detection can pause briefly while the models reload. Select the desired GPU mode again to retry acceleration. The detection FPS limit and virtual camera settings are unchanged. Performance depends on the GPU and driver.
 
 ### Adjust detection FPS
 
@@ -181,6 +189,16 @@ In **Web Booth** or the **App** window, open **Options → Detection FPS** and s
 Try **15 FPS** to reduce CPU usage. If the booth misses quick gestures, try **24** or **30 FPS**. The limit applies only to detection. In **Options** or with Debug enabled, **CAM** shows the camera input rate and **AI** shows the actual detection rate.
 
 To override the saved limit for one launch, use `python3 run.py --cv-fps 15` or `run.bat --cv-fps 15` on Windows. Use `--cv-fps 0` to run without a limit for that session.
+
+### Reduce CPU usage
+
+By default, live detection adjusts YOLO scans for cups, phones and other objects on CPU, Hybrid and Full GPU. With no face, pose or hand detected, YOLO pauses. With a face or pose but no hand or visible wrist, it scans up to twice a second. A hand or visible wrist from either person starts a scan as soon as the detector is free, then keeps the normal interval of five detection frames. A background sighting alone cannot trigger a held-object meme.
+
+Use `--always-detect-objects` to keep the regular interval throughout a session. Debug overlays (including active Virtual Camera debug) and packs with custom Python rules already use the regular interval. These settings leave camera and virtual camera FPS unchanged.
+
+For Virtual Camera or Desktop split view, try `python3 run.py --cv-fps 15 --opencv-threads 4` (Windows: `run.bat --cv-fps 15 --opencv-threads 4`). Fewer OpenCV threads can reduce CPU use at the cost of longer frame processing on some hardware. The default `--opencv-threads 0` keeps OpenCV's own setting.
+
+After setup, run `.venv/bin/python -m scripts.benchmark_cpu` (Windows: `.venv\Scripts\python.exe -m scripts.benchmark_cpu`) and repeat with `--opencv-threads 4`. This offline benchmark always uses the CPU backend with synthetic 720p input, a bundled static meme and a temporary profile. It opens no camera or output device. Compare median and p95 elapsed milliseconds and mean process CPU milliseconds per call across runs on the same hardware. Stages run separately. MediaPipe sees noise with timestamps spaced at 15 FPS, and individual ONNX sessions use zero tensors. The results exclude device I/O and do not estimate live CPU percentages.
 
 ### Command-line options
 
@@ -196,6 +214,8 @@ python3 run.py --desktop                            # Open the OpenCV desktop in
 python3 run.py --no-open                            # Start the server without opening a browser
 python3 run.py --width 1920 --height 1080           # Request Full HD capture
 python3 run.py --cv-fps 15                          # Limit detection to 15 FPS to reduce CPU usage
+python3 run.py --opencv-threads 4                   # Try four OpenCV threads (default 0 keeps library settings)
+python3 run.py --always-detect-objects              # Keep regular object scans even when the scene is empty
 python3 run.py --camera "<CAMERA_INDEX>"            # Select a local camera by index
 python3 run.py --camera-url "<CAMERA_URL>"          # Open an HTTP or RTSP stream
 python3 run.py --rotate 90                          # Rotate camera clockwise (0, 90, 180 or 270)

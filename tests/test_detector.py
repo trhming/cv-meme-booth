@@ -1898,6 +1898,16 @@ def test_virtual_camera():
     asym_cam[:, :640] = (20, 40, 220)
     vc_unmir = renderer.render_virtual_cam(asym_cam, idle_res, mode="overlay", unmirror_cam=True)
     assert np.array_equal(vc_unmir, cv2.flip(asym_cam, 1))
+    # The async compositor shares capture input with inference and the web stream.
+    asym_cam.flags.writeable = False
+    for layout in ("overlay", "split", "takeover"):
+        for unmirror in (False, True):
+            output = renderer.render_virtual_cam(asym_cam, hit_res, mode=layout, unmirror_cam=unmirror, now=10.0)
+            assert not np.shares_memory(output, asym_cam)
+            reference = renderer.render_virtual_cam(
+                cv2.flip(asym_cam, 1) if unmirror else asym_cam.copy(), hit_res, mode=layout, now=10.0
+            )
+            assert np.array_equal(output, reference)
 
     # Benchmark steady-state cached virtual-cam composition latency (< 5 ms/frame on CPU)
     renderer.render_virtual_cam(cam_in, hit_res, mode="overlay", debug=False)
@@ -2063,6 +2073,148 @@ def test_animated_media():
     print("[PASS] Animated GIF & MP4 media loader + Desktop/VirtualCam dynamic playback verified!")
 
 
+def test_face_normalization():
+    from meme_filter.face_expression import _to_imagenet_nchw
+
+    # Cover every byte value in every channel, including a strided input crop.
+    bgr = np.arange(256 * 3, dtype=np.uint8).reshape(16, 16, 3)[:, ::-1]
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB).astype(np.float32) * (1.0 / 255.0)
+    rgb = (rgb - np.array([0.485, 0.456, 0.406], np.float32)) / np.array([0.229, 0.224, 0.225], np.float32)
+    actual = _to_imagenet_nchw(bgr)
+    assert actual.flags.c_contiguous and actual.dtype == np.float32
+    assert np.array_equal(actual, rgb.transpose(2, 0, 1)[None])
+
+
+def test_adaptive_object_scans():
+    from concurrent.futures import Future
+    from types import SimpleNamespace
+
+    # Resolve synthetic YOLO work immediately. The normal video path reads
+    # results on the following frame, including in the timing assertions.
+    class ImmediatePool:
+        def submit(self, fn, *args):
+            future = Future()
+            future.set_result(fn(*args))
+            return future
+
+    det = object.__new__(MemeDetector)
+    det.backend = Mock()
+    det.face_landmarker = None
+    det._bg_pool = ImmediatePool()
+    det.video_mode = det.adaptive_objects = True
+    det.face_expressions_enabled = False
+    det._frame_idx = det._last_ts_ms = 0
+    det.cup_detect_every, det.cup_persist_sec = 5, 0.65
+    det.max_people, det.face_expr_every = 1, 3
+    det.pack = SimpleNamespace(yolo_objects=("cup",), has_custom_rules=False)
+    det.hand_gesture_clf = Mock()
+    det.hand_gesture_clf.predict_batch.return_value = [SimpleNamespace(label="None", score=0.0, scores={})]
+    det.cup_detector = Mock()
+    scan = det.cup_detector.detect_objects
+    scan.side_effect = lambda img: ([CupBox(.4, .6, .6, .8, .95)] if img[0, 0, 0] else [], [])
+    frames = [np.full((32, 48, 3), i, np.uint8) for i in range(2)]
+    wrist = make_pose({15: (.5, .7, .9)})
+    hidden = make_pose({15: (.5, .7, .45), 16: (.5, 1.4, .99)})
+
+    def reset():
+        det.reset_temporal_state()
+        scan.reset_mock()
+        det._frame_idx = 0
+
+    def step(*, poses=(), face=False, hand=False, cup=True, fps=30, force=False):
+        faces = [(make_face().landmarks, {}, None)] if face else []
+        hands = [(make_hand(palm=(.5, .7)).landmarks, "Left")] if hand else []
+        det.backend.landmarks.return_value = faces, hands, [(p.landmarks, []) for p in poses]
+        now = det._frame_idx / fps
+        sig = det.extract_signals(frames[int(cup)], now=now, force_cup_check=force)
+        raw, conf, reason, _ = classify_meme(sig, pack_id="classic")
+        return sig, det.smoother.update(now, raw, conf, reason)[0]
+
+    for fps in (15, 30):
+        reset()
+        for _ in range(fps):
+            step(fps=fps)
+        assert not scan.called
+        for _ in range(2 * fps):
+            assert not step(face=True, fps=fps)[0].cups
+        assert scan.call_count == 4
+        # A cup on the table needs one new positive scan with a wrist in view.
+        assert not step(poses=[wrist], fps=fps)[0].cup_is_held
+        assert scan.call_count == 5
+        assert step(poses=[wrist], fps=fps)[0].cup_is_held
+
+        reset()
+        for _ in range(fps):
+            step(poses=[hidden], fps=fps, cup=False)
+        assert scan.call_count == 2
+        # New object: two hits, then the normal vote and hold delay.
+        for elapsed in range(fps + 1):
+            sig, active = step(poses=[wrist], fps=fps)
+            if elapsed < 6:
+                assert not sig.cups
+            if active:
+                break
+        assert active == "hide_the_pain_harold"
+        assert elapsed == (15 if fps == 30 else 11)
+
+    reset()
+    for _ in range(18):
+        step(face=True)
+    for _ in range(20):
+        sig, active = step(poses=[wrist], cup=False)
+        assert not sig.cup_is_held and active is None
+
+    reset()
+    step(face=True)
+    step(hand=True)
+    assert scan.call_count == 2
+    for _ in range(9):
+        step(hand=True)
+    assert scan.call_count == 3
+
+    # A pending result cannot leak across an empty scene or start a second job.
+    reset()
+    pending = Future()
+    with patch.object(det._bg_pool, "submit", return_value=pending) as submit:
+        step(face=True)
+        step()
+        step(poses=[wrist])
+        submit.assert_called_once()
+    assert not scan.called
+    pending.set_result(([CupBox(.4, .6, .6, .8, .95)], [], {}))
+    assert not step(poses=[wrist])[0].cups and scan.call_count == 1
+    assert not step(poses=[wrist])[0].cups
+    reset()
+    step(face=True)
+    step(face=True)
+    det._frame_idx += 30
+    assert not step(poses=[wrist])[0].cups
+    assert not step(poses=[wrist])[0].cups
+
+    reset()
+    step(face=True)
+    det.adaptive_objects = False
+    for _ in range(10):
+        step()
+    assert scan.call_count == 3
+    det.adaptive_objects = True
+
+    reset()
+    det.max_people = 2
+    step(poses=[hidden, wrist])
+    assert scan.call_count == 1
+    reset()
+    assert step(force=True)[0].cups and scan.call_count == 1
+    for custom, adaptive in [(True, True), (False, False)]:
+        reset()
+        det.pack.has_custom_rules = custom
+        det.adaptive_objects = adaptive
+        for _ in range(10):
+            step()
+        assert scan.call_count == 2
+    print("[PASS] Adaptive YOLO scheduling, stale results, 15/30 FPS activation and bypass modes verified")
+
+
 def test_backend_launcher():
     import run
     from contextlib import redirect_stdout
@@ -2088,10 +2240,20 @@ def test_backend_launcher():
             from app import parse_args
             actual = parse_args(launch.call_args.args[0][2:])
             assert actual.backend == "cpu" and actual.cv_fps == 15
+        install.side_effect = None
+        launch.reset_mock()
+        with (
+            patch.object(run, "ensure_gpu_landmarks") as export,
+            patch.object(sys, "argv", ["run.py", "--setup-only", "--backend=full-gpu"]),
+        ):
+            assert run.main() == 0
+            export.assert_called_once_with(Path(sys.executable))
+            launch.assert_not_called()
 
 
+@patch("meme_filter.onnx_utils.ort.InferenceSession")
 @patch("meme_filter.onnx_utils.log.warning")
-def test_inference_backend(warning):
+def test_inference_backend(warning, session):
     import threading
     import time
     from concurrent.futures import ThreadPoolExecutor
@@ -2102,8 +2264,9 @@ def test_inference_backend(warning):
     assert parse_args([]).backend == "cpu"
     assert parse_args(["--backend", "directml"]).backend == "directml"
     assert parse_args(["--backend=auto"]).backend == "auto"
-    cpu = Mock()
+    cpu = session.return_value
     cpu.run.return_value = ["cpu"]
+    cpu.get_inputs.return_value = [Mock(shape=[1, 3, 2, 2])]
     feed = {"image": np.zeros((1, 3, 2, 2), np.float32)}
     model = Path("encoder.onnx")
     with patch("meme_filter.onnx_utils.DirectMLWorker") as spawn:
@@ -2123,7 +2286,7 @@ def test_inference_backend(warning):
             backend.load(model)
             assert backend.active == "cpu"
             worker.close.assert_called_once()
-            assert backend.run(model.name, cpu, None, feed) == ["cpu"]
+            assert backend.run(model.name, None, feed) == ["cpu"]
 
     # The lock must cover different models, including a caller queued behind a failing run.
     for fail in (False, True):
@@ -2131,6 +2294,12 @@ def test_inference_backend(warning):
         backend = InferenceBackend()
         worker = Mock()
         backend._worker = worker
+        worker.load.return_value = ("image", [1, 3, 2, 2])
+        session.reset_mock()
+        assert backend.load(model) == ("image", [1, 3, 2, 2])
+        backend.load(Path("tongue.onnx"))
+        session.assert_not_called()
+        worker.load.reset_mock()
         started = threading.Event()
         release = threading.Event()
 
@@ -2145,9 +2314,9 @@ def test_inference_backend(warning):
         worker.run.side_effect = gpu_run
         cpu.reset_mock()
         with ThreadPoolExecutor(max_workers=2) as pool:
-            first = pool.submit(backend.run, model.name, cpu, None, feed)
+            first = pool.submit(backend.run, model.name, None, feed)
             assert started.wait(3)
-            second = pool.submit(backend.run, "tongue.onnx", cpu, ["tongue"], feed)
+            second = pool.submit(backend.run, "tongue.onnx", ["tongue"], feed)
             time.sleep(0.02)
             assert worker.run.call_count == 1
             release.set()
@@ -2160,7 +2329,9 @@ def test_inference_backend(warning):
             cpu.run.assert_any_call(["tongue"], feed)
             backend.load(model)
             worker.load.assert_not_called()
+            assert session.call_count == 2  # One CPU fallback per model, reused on subsequent calls.
         else:
+            session.assert_not_called()
             warning.assert_not_called()
             assert backend.active == "directml" and worker.run.call_count == 2
             cpu.run.assert_not_called()
@@ -2169,7 +2340,61 @@ def test_inference_backend(warning):
     print("[PASS] DirectML opt-in, serialization, startup failure and CPU retry verified")
 
 
-def test_backend_switching():
+def test_full_gpu():
+    from meme_filter.directml import landmark_paths, landmarks_ready
+    from meme_filter.gpu_landmarks import Region, anchors, weighted_boxes
+    from meme_filter.onnx_utils import InferenceBackend
+
+    assert [len(anchors(s)) for s in (128, 192, 224)] == [896, 2016, 2254]
+    roi = Region(np.array([80, 110]), 64, np.pi / 2)
+    np.testing.assert_allclose(roi.project(np.array([[32, 32], [64, 32]]), 64), [[80, 110], [80, 142]])
+    coords = np.zeros((896, 16), np.float32)
+    coords[:2, 2:4] = 16
+    scores = np.full(896, -10, np.float32)
+    scores[:2] = 5
+    assert len(list(weighted_boxes(np.r_[coords.ravel(), scores], 128, .5, .5, 2))) == 1
+
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        patch("meme_filter.onnx_utils.directml_installed", return_value=True),
+        patch("meme_filter.onnx_utils.DirectMLWorker") as spawn,
+        patch("meme_filter.gpu_landmarks.LandmarkPipeline") as pipeline,
+        patch("meme_filter.onnx_utils.log.warning"),
+    ):
+        models = Path(tmp)
+        backend = InferenceBackend("full-gpu", models)
+        assert not backend.full_available and backend.active == "cpu"
+        spawn.assert_not_called()
+        for task in ("hand_landmarker", "face_landmarker", "pose_landmarker_full"):
+            (models / (task + ".task")).touch()
+        paths = landmark_paths(models)
+        paths[0].parent.mkdir()
+        for path in paths:
+            path.write_bytes(b"fixture")
+        assert landmarks_ready(models)
+        backend.select("auto")
+        assert backend.active == "directml"
+        pipeline.assert_not_called()
+        backend.select("full-gpu")
+        assert backend.active == "full-gpu" and spawn.return_value.load.call_count == 7
+        detector = pipeline.return_value.detect
+        detector.return_value = [[], [], []]
+        rgb = np.zeros((120, 160, 3), np.uint8)
+        assert backend.landmarks(rgb, 2, 1.0) == [[], [], []]
+        detector.assert_called_once_with(rgb, 2, 1.0)
+        detector.side_effect = TimeoutError("driver stalled")
+        assert backend.landmarks(rgb, 2, 1.1) is None
+        assert backend.failed and backend.active == "cpu"
+        backend.select("full-gpu")
+        assert backend.active == "full-gpu" and not backend.failed
+        backend.select("directml")
+        assert backend.active == "directml" and backend.landmarks(rgb, 1, None) is None
+        backend.close()
+    print("[PASS] Full GPU export readiness, opt-in, geometry, fallback and retry verified")
+
+
+@patch("meme_filter.onnx_utils.ort.InferenceSession")
+def test_backend_switching(session):
     from app import load_backend, parse_args, save_preference
     from meme_filter.onnx_utils import InferenceBackend
     from threading import Event
@@ -2178,7 +2403,7 @@ def test_backend_switching():
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "profiles" / "inference_backend.txt"
         assert load_backend(path) == "cpu"
-        for choice in ("cpu", "directml", "auto"):
+        for choice in ("cpu", "directml", "full-gpu", "auto"):
             save_preference(path, choice)
             assert parse_args([], default_backend=load_backend(path)).backend == choice
         assert parse_args(["--backend", "cpu"], default_backend=load_backend(path)).backend == "cpu"
@@ -2197,7 +2422,8 @@ def test_backend_switching():
         patch("meme_filter.onnx_utils.log.warning"),
         ThreadPoolExecutor(max_workers=1) as pool,
     ):
-        cpu, worker = Mock(), spawn.return_value
+        cpu, worker = session.return_value, spawn.return_value
+        cpu.get_inputs.return_value = [Mock(shape=[1, 3, 2, 2])]
         cpu.run.return_value = ["cpu"]
         worker.load.side_effect = slow_load
         backend = InferenceBackend()
@@ -2205,16 +2431,19 @@ def test_backend_switching():
         backend.load(Path("yolo.onnx"))
         change = pool.submit(backend.select, "directml")
         assert started.wait(3)
-        assert backend.run("encoder.onnx", cpu, None, {}) == ["cpu"]
+        assert backend.run("encoder.onnx", None, {}) == ["cpu"]
         resume.set()
         change.result(timeout=3)
         assert backend.active == "directml" and worker.load.call_count == 2
+        assert not backend._cpu_sessions
         backend.select("auto")
         assert backend.requested == "auto" and backend.active == "directml"
         spawn.assert_called_once()
         backend.select("cpu")
         worker.close.assert_called_once()
         assert backend.active == "cpu"
+        assert backend.run("encoder.onnx", None, {}) == ["cpu"]
+        assert session.call_count == 3
         worker.load.side_effect = RuntimeError("test GPU error")
         backend.select("directml")
         assert backend.failed and backend.active == "cpu"
@@ -2229,6 +2458,11 @@ def test_detection_fps():
     from queue import Empty, Queue
 
     from app import AsyncCVWorker, CV_FPS_PRESETS, load_cv_fps, parse_args, save_cv_fps
+
+    assert not parse_args([]).always_detect_objects
+    assert parse_args(["--always-detect-objects"]).always_detect_objects
+    assert parse_args([]).opencv_threads == 0
+    assert parse_args(["--opencv-threads", "4"]).opencv_threads == 4
 
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "profiles" / "cv_fps.txt"
@@ -2428,6 +2662,8 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True, backend: st
                 ("/", b'data-cv-fps="0"'),
                 ("/app.js", b"cv_fps_limit"),
                 ("/", b'data-backend="directml"'),
+                ("/app.js", b"Using Hybrid"),
+                ("/", b'data-backend="full-gpu"'),
                 ("/app.js", b"syncBackend"),
                 ("/", b"btnCaptureMenu"),
                 ("/", b"capturePopover"),
@@ -2568,7 +2804,22 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True, backend: st
         # Render Desktop Zine UI previews (held-cup + First-Run Calibration Prompt stamp diff + Thinking Monkey hot-switch!)
         from meme_filter.renderer import draw_debug_on_cam
         im_cup = cv2.imread(str(classic_assets / "hide_the_pain_harold.jpg"))
-        if backend == "directml":
+        if backend == "full-gpu":
+            assert det.face_landmarker is det.hand_landmarker is det.pose_landmarker is None
+            assert not det.backend._cpu_sessions
+            # Exercise persistent tracking independently of the IMAGE-mode photo tests.
+            sample = cv2.imread(str(classic_assets / "roll_safe.jpg"))
+            rgb = cv2.cvtColor(cv2.resize(sample, (480, 320)), cv2.COLOR_BGR2RGB)
+            for count, frame in ((1, rgb), (2, np.hstack([rgb, rgb]))):
+                for i in range(5):
+                    faces, hands, poses = det.backend.landmarks(frame, count, 1 + i / 30)
+                    assert len(faces) == count and len(poses) == count and len(hands) >= count
+                    assert len(faces[0][0]) == 478 and len(faces[0][1]) == 52
+                    assert len(hands[0][0]) == 21 and len(poses[0][0]) == 33
+                assert det.backend.landmarks(np.zeros_like(frame), count, 1.2) == [[], [], []]
+                assert det.backend.landmarks(frame, count, 1.3)[0]
+            print("[PASS] Full GPU tracking, blank frame recovery and two-person input verified")
+        if backend in ("directml", "full-gpu"):
             # Simulate a native driver crash without touching the user's display driver.
             proc = det.backend._worker._process
             proc.kill()
@@ -2576,7 +2827,18 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True, backend: st
             det.reset_temporal_state()
             sig = det.extract_signals(im_cup, force_cup_check=True, force_face_expr_check=True)
             assert det.backend.active == "cpu" and sig.cup_is_held
+            assert det.face_landmarker is not None and det.backend._cpu_sessions
             print("[PASS] GPU worker exit recovered on the same frame using CPU")
+            if backend == "full-gpu":
+                det.backend.select("full-gpu")
+                sig = det.extract_signals(im_cup, force_cup_check=True, force_face_expr_check=True)
+                assert det.backend.active == "full-gpu" and sig.cup_is_held
+                assert not det.backend._cpu_sessions
+                assert det.face_landmarker is det.hand_landmarker is det.pose_landmarker is None
+                det.set_max_people(2)
+                det.set_max_people(1)
+                assert det.face_landmarker is det.hand_landmarker is det.pose_landmarker is None
+                print("[PASS] Full GPU retry released CPU models and stayed GPU-only for landmarks")
         det.reset_temporal_state()
         for step in range(4):
             res_cup = det.process_frame(im_cup, now=2.0 + step * 0.08)
@@ -2904,9 +3166,13 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Meme Booth automated test suite")
     ap.add_argument("--fast", "--unit-only", dest="fast", action="store_true", help="Skip heavy real-photo AI model downloads (CI fast job)")
     ap.add_argument("--directml", action="store_true", help="Require Windows DirectML for bundled photos and test worker failure")
+    ap.add_argument("--full-gpu", action="store_true", help="Require the experimental DirectML landmark pipeline")
     cli = ap.parse_args()
-    if cli.fast and cli.directml:
-        ap.error("--directml requires the full integration suite")
+    if cli.directml and cli.full_gpu:
+        ap.error("Choose only one GPU backend")
+    backend = "full-gpu" if cli.full_gpu else "directml" if cli.directml else "cpu"
+    if cli.fast and backend != "cpu":
+        ap.error("GPU checks require the full integration suite")
 
     run_unit_tests()
     test_pack_spec_and_declarative_engine()
@@ -2917,9 +3183,12 @@ if __name__ == "__main__":
     test_virtual_camera()
     test_photobooth_strip()
     test_animated_media()
+    test_face_normalization()
+    test_adaptive_object_scans()
     test_backend_launcher()
     test_inference_backend()
     test_backend_switching()
+    test_full_gpu()
     test_detection_fps()
     test_multi_person()
-    run_web_studio_and_gui_tests(run_heavy_integration=not cli.fast, backend="directml" if cli.directml else "cpu")
+    run_web_studio_and_gui_tests(run_heavy_integration=not cli.fast, backend=backend)

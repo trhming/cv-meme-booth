@@ -145,9 +145,9 @@ Giao diện mặc định dùng tiếng Anh. Để mở bằng tiếng Việt, c
 
 ### Tăng tốc bằng GPU trên Windows
 
-Trong Web Booth hoặc cửa sổ **App**, mở **Tùy chọn → Bộ xử lý AI** rồi chọn **CPU**, **GPU** hoặc **Tự động**. Nút màu vàng là lựa chọn của bạn. Dòng **Đang dùng CPU** hoặc **Đang dùng GPU** cho biết thiết bị thực sự đang chạy. Bạn có thể chuyển ngay khi đang dùng ứng dụng. CPU tiếp tục nhận diện trong lúc GPU khởi động. Ứng dụng ghi nhớ lựa chọn khi đổi bộ meme và khi mở lại.
+Trong Web Booth hoặc cửa sổ **App**, mở **Tùy chọn → Bộ xử lý AI** rồi chọn **CPU**, **Kết hợp** (Hybrid), **Full GPU** hoặc **Tự động**. Nút màu vàng là lựa chọn của bạn. Dòng trạng thái cho biết bộ xử lý đang hoạt động. Bạn có thể chuyển ngay khi đang dùng ứng dụng. CPU tiếp tục nhận diện trong lúc GPU khởi động. Ứng dụng ghi nhớ lựa chọn khi đổi bộ meme và khi mở lại.
 
-Nếu nút **GPU** bị mờ trên Windows, chạy `run.bat --backend directml` để cài DirectML và mở ứng dụng. Trình khởi chạy cài DirectML vào thư mục riêng trong `.venv` và giữ nguyên bản ONNX Runtime cho CPU. Để cài đặt và kiểm thử mà không mở camera, chạy hai lệnh sau trong Command Prompt:
+Nếu nút **Kết hợp** bị mờ trên Windows, chạy `run.bat --backend directml` để cài DirectML và mở ứng dụng. Trình khởi chạy cài DirectML vào thư mục riêng trong `.venv` và giữ nguyên bản ONNX Runtime cho CPU. Để cài đặt và kiểm thử mà không mở camera, chạy hai lệnh sau trong Command Prompt:
 
 ```bat
 run.bat --setup-only --backend directml
@@ -157,10 +157,18 @@ run.bat --setup-only --backend directml
 Lệnh đầu kiểm tra thư viện DirectML. Lệnh thứ hai yêu cầu DirectML hoạt động khi nhận diện các ảnh mẫu, sau đó dừng tiến trình GPU thử nghiệm để kiểm tra khả năng chuyển về CPU. Các tham số sau được ưu tiên hơn lựa chọn đã lưu cho một lần khởi chạy:
 
 - `--backend cpu` (mặc định ban đầu) chạy toàn bộ model trên CPU.
-- `--backend directml` yêu cầu GPU xử lý YOLO11n, EmotiEffLib, bộ mã hóa LibreFace và model nhận diện lè lưỡi khi mở miệng. MediaPipe, HaGRIDv2 và hai model nhỏ đo cường độ và sự hiện diện của AU vẫn chạy trên CPU. Một số phép tính trong model GPU cũng có thể chạy trên CPU.
-- `--backend auto` chỉ thử DirectML trên Windows khi trình khởi chạy đã cài thư viện này. Chế độ này không tự tải DirectML.
+- `--backend directml` chọn chế độ **Kết hợp**. GPU xử lý YOLO11n, EmotiEffLib, bộ mã hóa LibreFace và model nhận diện lè lưỡi khi mở miệng. MediaPipe, HaGRIDv2 và hai model nhỏ đo cường độ và sự hiện diện của AU vẫn chạy trên CPU. Một số phép tính trong model GPU cũng có thể chạy trên CPU.
+- `--backend full-gpu` chuyển thêm phần phát hiện và xác định các điểm mốc trên mặt, tay, cơ thể cùng model tính biểu cảm khuôn mặt sang GPU. Chế độ thử nghiệm này có thể cho kết quả khác MediaPipe khi bạn di chuyển vì dùng thuật toán theo dõi riêng. CPU vẫn cắt ảnh, làm mượt chuyển động, chạy các model nhỏ như HaGRIDv2, xử lý camera và dựng hình. Full GPU giải phóng các model xác định điểm mốc trên CPU sau khi xử lý thành công khung hình đầu tiên.
+- `--backend auto` dùng **Kết hợp** khi đã cài DirectML trên Windows, nếu không sẽ dùng **CPU**. Ứng dụng chỉ dùng **Full GPU** khi bạn chọn chế độ này.
 
-Các tác vụ GPU chạy lần lượt trong một tiến trình riêng. Nếu cài đặt hoặc khởi tạo thất bại, ứng dụng sẽ dùng CPU. Nếu gặp lỗi suy luận, tiến trình GPU thoát hoặc một lượt xử lý mất quá ba giây, ứng dụng sẽ thử lại chính dữ liệu đó bằng CPU. Chọn **GPU** lần nữa để thử bật lại. Giới hạn FPS nhận diện và cài đặt camera ảo giữ nguyên. Hiệu năng tùy thuộc vào GPU và driver.
+Để bật **Full GPU** và kiểm thử mà không mở camera, chạy hai lệnh dưới đây rồi mở lại ứng dụng. Trình khởi chạy cài công cụ chuyển đổi riêng trong `.venv` và tạo 7 model ONNX ngay trên máy từ các file `.task` có sẵn. Nếu thay file `.task`, hãy chạy lại lệnh cài đặt.
+
+```bat
+run.bat --setup-only --backend full-gpu
+.venv\Scripts\python.exe tests\test_detector.py --full-gpu
+```
+
+Các tác vụ GPU chạy lần lượt trong một tiến trình riêng. Nếu cài đặt hoặc khởi tạo thất bại, ứng dụng sẽ dùng CPU. Nếu gặp lỗi suy luận, tiến trình GPU thoát hoặc một lượt xử lý mất quá ba giây, ứng dụng sẽ thử lại chính dữ liệu đó bằng CPU. Cả hai chế độ GPU đều giải phóng bản sao trên CPU của các model ONNX đã chuyển sang GPU để giảm RAM. Khi bạn chuyển về CPU hoặc GPU gặp lỗi, quá trình nhận diện có thể tạm dừng trong lúc nạp lại model. Chọn lại chế độ GPU mong muốn để thử lại. Giới hạn FPS nhận diện và cài đặt camera ảo giữ nguyên. Hiệu năng tùy thuộc vào GPU và driver.
 
 ### Điều chỉnh FPS nhận diện
 
@@ -171,6 +179,16 @@ Trong **Web Booth** hoặc cửa sổ **App**, mở **Tùy chọn → FPS nhận
 Thử **15 FPS** để giảm tải CPU. Nếu máy bỏ sót cử chỉ nhanh, hãy tăng lên **24** hoặc **30 FPS**. Giới hạn này chỉ áp dụng cho nhận diện. Trong **Tùy chọn** hoặc khi bật Debug, **CAM** cho biết FPS đầu vào và **AI** cho biết FPS nhận diện thực tế.
 
 Để dùng mức khác cho một lần chạy, dùng `python3 run.py --cv-fps 15` hoặc `run.bat --cv-fps 15` trên Windows. Tham số `--cv-fps` được ưu tiên hơn mức đã lưu khi khởi động. Dùng `--cv-fps 0` để bỏ giới hạn cho phiên này.
+
+### Giảm tải CPU
+
+Mặc định, cả ba chế độ CPU, Kết hợp và Full GPU đều điều chỉnh tần suất quét YOLO để tìm ly, điện thoại và các vật khác trong video. Khi không phát hiện mặt, tư thế hay bàn tay, YOLO tạm dừng. Nếu thấy mặt hoặc tư thế nhưng chưa thấy bàn tay hay cổ tay, YOLO quét tối đa hai lần mỗi giây. Khi thấy bàn tay hoặc cổ tay của một trong hai người, YOLO quét ngay khi rảnh rồi duy trì nhịp bình thường là một lần mỗi 5 khung hình nhận diện. Chỉ thấy vật trên bàn chưa đủ để kích hoạt meme cầm vật.
+
+Dùng `--always-detect-objects` để giữ nhịp quét bình thường suốt phiên. Khi bật chế độ gỡ lỗi trên ứng dụng hoặc camera ảo đang chạy, hay khi bộ meme dùng quy tắc Python riêng, ứng dụng cũng giữ nhịp này. Các tùy chọn này giữ nguyên FPS đã đặt của camera và camera ảo.
+
+Khi dùng camera ảo hoặc chế độ chia đôi trên Desktop, thử `python3 run.py --cv-fps 15 --opencv-threads 4` (Windows: `run.bat --cv-fps 15 --opencv-threads 4`). Giảm số luồng OpenCV có thể giảm tải CPU nhưng cũng có thể tăng thời gian xử lý mỗi khung hình tùy phần cứng. Mặc định `--opencv-threads 0` giữ cấu hình của OpenCV.
+
+Sau khi cài đặt, chạy `.venv/bin/python -m scripts.benchmark_cpu` (Windows: `.venv\Scripts\python.exe -m scripts.benchmark_cpu`) rồi chạy lại với `--opencv-threads 4`. Công cụ đo ngoại tuyến luôn dùng chế độ CPU với ảnh giả lập 720p, meme tĩnh đi kèm và hồ sơ tạm, không mở camera hay thiết bị đầu ra. So sánh thời gian thực thi trung vị, phân vị 95 và thời gian CPU trung bình của tiến trình (ms/lần gọi) trên cùng máy. Từng bước được đo riêng. MediaPipe nhận ảnh nhiễu với mốc thời gian mô phỏng 15 FPS, từng model ONNX nhận tensor toàn số 0. Kết quả không bao gồm việc đọc ghi thiết bị và không dùng để suy ra phần trăm CPU khi chạy trực tiếp.
 
 ### Các tùy chọn dòng lệnh
 
@@ -185,6 +203,8 @@ python3 run.py --desktop                            # Mở cửa sổ Desktop Op
 python3 run.py --no-open                            # Chạy server Web không tự mở trình duyệt
 python3 run.py --width 1920 --height 1080           # Chỉ định độ phân giải webcam khởi đầu
 python3 run.py --cv-fps 15                          # Giới hạn nhận diện ở 15 FPS để giảm tải CPU
+python3 run.py --opencv-threads 4                   # Thử 4 luồng OpenCV (mặc định 0 giữ cấu hình thư viện)
+python3 run.py --always-detect-objects              # Giữ nhịp quét vật thể ngay cả khi không có người
 python3 run.py --camera "<CAMERA_INDEX>"            # Chọn webcam theo số thứ tự
 python3 run.py --camera-url "<CAMERA_URL>"          # Mở luồng HTTP hoặc RTSP
 python3 run.py --rotate 90                          # Xoay camera theo chiều kim đồng hồ (0, 90, 180 hoặc 270)

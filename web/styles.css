@@ -898,6 +898,19 @@ button, input, select {
   overflow-wrap: anywhere;
 }
 
+.backend-settings .stamp-group {
+  display: grid;
+  height: auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 34px;
+  gap: 2px;
+  background: var(--ink);
+}
+
+.backend-settings .stamp-tab {
+  border: 0;
+}
+
 .backend-settings .stamp-tab:disabled {
   cursor: not-allowed;
   color: var(--muted);

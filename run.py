@@ -20,7 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from meme_filter.directml import DML_VERSION, runtime_dir
+from meme_filter.directml import BACKENDS, DML_VERSION, landmark_paths, landmarks_ready, runtime_dir
 
 BASE_DIR = Path(__file__).resolve().parent
 VENV_DIR = BASE_DIR / ".venv"
@@ -280,6 +280,22 @@ def ensure_directml(py: Path):
     print(f"[ok] DirectML runtime {DML_VERSION} ready")
 
 
+def ensure_gpu_landmarks(py: Path):
+    """Export only on explicit Full GPU setup, outside the CPU environment."""
+    if not landmarks_ready(MODELS_DIR):
+        target = VENV_DIR / "gpu-convert"
+        if not all((target / pkg / "__init__.py").is_file() for pkg in ("tflite", "onnx")):
+            uv = find_uv()
+            installer = [uv, "pip", "install", "--python", str(py)] if uv else [str(py), "-m", "pip", "install"]
+            run_cmd(installer + ["--target", str(target), "--only-binary", ":all:", "--no-deps",
+                                 "tflite==2.18.0", "onnx==1.17.0"])
+        output = landmark_paths(MODELS_DIR)[0].parent
+        run_cmd([str(py), str(BASE_DIR / "scripts" / "convert_landmarks.py"), str(output)])
+        if not landmarks_ready(MODELS_DIR):
+            raise RuntimeError("Incomplete landmark export")
+    print("[ok] Full GPU landmark models ready")
+
+
 def main() -> int:
     raw_args = sys.argv[1:]
     setup_only = False
@@ -291,7 +307,7 @@ def main() -> int:
             app_args.append(a)
 
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    parser.add_argument("--backend", default="cpu", choices=("cpu", "auto", "directml"))
+    parser.add_argument("--backend", default="cpu", choices=BACKENDS)
     options, _ = parser.parse_known_args(app_args)
 
     # Prioritize Web Booth by default unless user explicitly asks for --desktop, --app, or --web
@@ -305,9 +321,11 @@ def main() -> int:
         print(f"\n[ERROR] {e}", file=sys.stderr)
         return 1
 
-    if options.backend == "directml":
+    if options.backend in ("directml", "full-gpu"):
         try:
             ensure_directml(py)
+            if options.backend == "full-gpu":
+                ensure_gpu_landmarks(py)
         except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
             print(f"[warn] DirectML setup failed: {exc}")
             if setup_only:

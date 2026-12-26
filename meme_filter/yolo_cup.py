@@ -8,9 +8,8 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import onnxruntime as ort
 
-from meme_filter.onnx_utils import InferenceBackend, make_onnx_session_options
+from meme_filter.onnx_utils import InferenceBackend
 
 # Exact COCO 80-class taxonomy matching Ultralytics YOLO11n / YOLOv8n outputs
 COCO_CLASS_NAMES: tuple[str, ...] = (
@@ -137,18 +136,10 @@ class YoloCupDetector:
         self.phone_threshold = phone_threshold
         self.iou_threshold = iou_threshold
 
-        opts = make_onnx_session_options(num_threads)
-
-        self.session = ort.InferenceSession(
-            str(self.model_path),
-            sess_options=opts,
-            providers=["CPUExecutionProvider"],
-        )
-        inp = self.session.get_inputs()[0]
-        self.input_name = inp.name
-        self.input_size = int(inp.shape[2]) if isinstance(inp.shape[2], int) else 640
+        self._owns_backend = backend is None
         self.backend = backend or InferenceBackend()
-        self.backend.load(self.model_path)
+        self.input_name, shape = self.backend.load(self.model_path, num_threads)
+        self.input_size = int(shape[2]) if isinstance(shape[2], int) else 640
 
     def detect_all_objects(
         self,
@@ -162,7 +153,7 @@ class YoloCupDetector:
         rgb = cv2.cvtColor(padded, cv2.COLOR_BGR2RGB)
         blob = (rgb.astype(np.float32) * (1.0 / 255.0)).transpose(2, 0, 1)[None, ...]
 
-        out = self.backend.run(self.model_path.name, self.session, None, {self.input_name: blob})[0]
+        out = self.backend.run(self.model_path.name, None, {self.input_name: blob})[0]
         preds = out[0].T  # [8400, 84]
 
         def _extract_group(
@@ -244,7 +235,8 @@ class YoloCupDetector:
         return cups
 
     def close(self):
-        self.session = None
+        if self._owns_backend:
+            self.backend.close()
 
 
 YoloObjectDetector = YoloCupDetector

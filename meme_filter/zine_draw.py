@@ -73,9 +73,13 @@ def fit_contain_rgb(
 
 def fit_cover_rgb(rgb: np.ndarray, tw: int, th: int) -> np.ndarray:
     ih, iw = rgb.shape[:2]
+    if (iw, ih) == (tw, th):
+        return rgb.copy()
     scale = max(tw / max(iw, 1), th / max(ih, 1))
     nw, nh = max(tw, int(iw * scale)), max(th, int(ih * scale))
     resized = cv2.resize(rgb, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
+    if (nw, nh) == (tw, th):
+        return resized
     x0, y0 = (nw - tw) // 2, (nh - th) // 2
     return resized[y0 : y0 + th, x0 : x0 + tw].copy()
 

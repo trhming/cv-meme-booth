@@ -196,8 +196,13 @@ def parse_args(argv: list[str] | None = None, *, default_cv_fps: int = 0, defaul
     p.add_argument("--two-people", action="store_true", help="Enable simultaneous 2-person detection (up to 2 faces & 4 hands)")
     p.add_argument("--cv-fps", type=float, default=default_cv_fps, help="Override the saved detection FPS limit for this run (0 = unlimited)")
     p.add_argument("--backend", choices=BACKENDS, default=default_backend,
-                   help="Override the saved ONNX backend for this run (initial default: cpu)")
+                   help="Override the saved AI backend for this run (initial default: cpu)")
+    p.add_argument("--opencv-threads", type=int, default=0, help="OpenCV processing threads (0 = keep library default)")
+    p.add_argument("--always-detect-objects", action="store_true",
+                   help="Keep the regular YOLO scan rate even when no hands or people are detected")
     args = p.parse_args(argv)
+    if args.opencv_threads < 0:
+        p.error("--opencv-threads must be non-negative")
     if not math.isfinite(args.cv_fps) or args.cv_fps < 0:
         p.error("--cv-fps must be a finite, non-negative number")
     return args
@@ -453,6 +458,8 @@ def switch_camera_resolution(
 
 def main() -> int:
     args = parse_args(default_cv_fps=load_cv_fps(CV_FPS_PATH), default_backend=load_backend(BACKEND_PATH))
+    if args.opencv_threads:
+        cv2.setNumThreads(args.opencv_threads)
     init_pack_id = normalize_pack_id(args.pack)
 
     print(f"Initializing Meme Booth Multi-Pack V3 (initial pack: {init_pack_id})...")
@@ -465,7 +472,7 @@ def main() -> int:
         max_people=2 if args.two_people else 1,
         backend=args.backend,
     )
-    print(f"[inference] Active ONNX backend: {detector.backend.active} (requested: {args.backend})")
+    print(f"[inference] Active AI backend: {detector.backend.active} (requested: {args.backend})")
     renderer = MemeRenderer(base_dir=BASE_DIR, pack_id=init_pack_id)
     print(
         f"Loaded [{renderer.pack.id}] {len(renderer.images)}/{len(renderer.catalog)} images | "
@@ -565,6 +572,7 @@ def main() -> int:
             "backend_preference": backend.requested,
             "backend_switching": backend_lock.locked(),
             "gpu_available": backend.available,
+            "full_gpu_available": backend.full_available,
             "gpu_failed": backend.failed,
             "gpu_supported": sys.platform == "win32",
         }
@@ -1011,7 +1019,7 @@ def main() -> int:
                 toast = ""
                 try:
                     detector.backend.select(value)
-                    if value != "directml" or detector.backend.active == "directml":
+                    if value in ("cpu", "auto") or detector.backend.active == value:
                         try:
                             save_preference(BACKEND_PATH, value)
                         except OSError:
@@ -1447,6 +1455,9 @@ def main() -> int:
                     cam_fps = (len(cam_fps_times) - 1) / dt_c
 
             # Non-blocking submit to background CV worker so capture + MJPEG stays locked at full 30 FPS!
+            detector.adaptive_objects = not (
+                args.always_detect_objects or state["debug"] or (virtual_cam.is_running and virtual_cam.show_debug)
+            )
             cv_worker.submit(frame, now)
             result, res_seq, matched_frame, frame_time = cv_worker.latest()
 
@@ -1573,11 +1584,12 @@ def main() -> int:
                 v_flip = virtual_cam.flip_output
                 v_blur = virtual_cam.blur_sides
                 v_unmirror = mirror_active
-                v_frame = frame.copy()
+                # Capture supplies a fresh array. Retain it like the CV worker and
+                # Web stream do. The compositor writes only to its own output.
                 v_res = result
                 v_manual = manual_id
                 virtual_cam.submit_render(
-                    lambda f=v_frame, r=v_res, m=v_mode, d=v_dbg, mn=v_manual, um=v_unmirror, fl=v_flip, blur=v_blur: renderer.render_virtual_cam(
+                    lambda f=frame, r=v_res, m=v_mode, d=v_dbg, mn=v_manual, um=v_unmirror, fl=v_flip, blur=v_blur: renderer.render_virtual_cam(
                         cam_bgr=f,
                         result=r,
                         mode=m,

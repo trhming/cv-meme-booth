@@ -764,6 +764,11 @@ def _pose_wrist_near_box(pose: PoseFeatures | None, box: CupBox, margin: float =
     return False
 
 
+# Reuse the same wrist visibility and bounds as the held-object triggers.
+_FULL_FRAME_BOX = CupBox(0.0, 0.0, 1.0, 1.0, 1.0)
+_IDLE_OBJECT_INTERVAL = 0.5
+
+
 def is_cup_held(boxes: list[CupBox], hands: list[HandFeatures], pose: PoseFeatures | None) -> bool:
     """Return True ONLY when a detected object (cup or phone) is actively held by a hand or wrist."""
     any_held = False
@@ -1192,6 +1197,7 @@ class MemeDetector:
 
         self.cup_detect_every = max(1, cup_detect_every)
         self.cup_persist_sec = cup_persist_sec
+        self.adaptive_objects = True
         self.face_expr_every = max(1, face_expr_every)
         self.video_mode = video_mode
         self.detection_mode = detection_mode
@@ -1201,7 +1207,6 @@ class MemeDetector:
         self.face_landmarker = None
         self.hand_landmarker = None
         self.pose_landmarker = None
-        self._create_landmarkers(self.max_people)
 
         self.hand_gesture_clf = HaGridHandGestureClassifier(
             model_path=self.models_dir / "hagridv2_landmarks.onnx",
@@ -1209,8 +1214,10 @@ class MemeDetector:
         )
 
         # Upgraded: YOLO11n ONNX detects COCO cup, wine glass, and cell phone in 1 pass
-        self.backend = InferenceBackend(backend)
+        self.backend = InferenceBackend(backend, self.models_dir)
         try:
+            if self.backend.active != "full-gpu":
+                self._create_landmarkers(self.max_people)
             self.cup_detector = YoloCupDetector(
                 model_path=self.models_dir / "yolo11n.onnx",
                 score_threshold=0.44,
@@ -1222,6 +1229,7 @@ class MemeDetector:
                 models_dir=self.models_dir, num_threads=2, backend=self.backend
             )
         except BaseException:
+            self._release_landmarkers()
             self.backend.close()
             raise
 
@@ -1242,15 +1250,7 @@ class MemeDetector:
 
         self._frame_idx = 0
         self._last_ts_ms = 0
-        self._last_cups: list[CupBox] = []
-        self._last_cup_time = 0.0
-        self._cup_streak = 0
-        self._last_phones: list[CupBox] = []
-        self._last_phone_time = 0.0
-        self._phone_streak = 0
-        self._last_extra_objs: dict[str, list[CupBox]] = {}
-        self._last_extra_obj_time: dict[str, float] = {}
-        self._extra_obj_streak: dict[str, int] = {}
+        self._reset_object_cache()
         self._last_face_expr: FaceExpressionSignals | None = None
         self._last_face_expr_p2: FaceExpressionSignals | None = None
         self._eyes_closed_since: float | None = None
@@ -1310,19 +1310,24 @@ class MemeDetector:
             )
         )
 
-    def set_max_people(self, max_people: int) -> int:
-        """Hot-toggle between 1-person (zero overhead) and 2-person simultaneous detection."""
-        target = 2 if int(max_people) >= 2 else 1
-        if target == self.max_people:
-            return self.max_people
+    def _release_landmarkers(self):
         for lm in (self.face_landmarker, self.hand_landmarker, self.pose_landmarker):
             if lm is not None:
                 try:
                     lm.close()
                 except Exception:
                     pass
+        self.face_landmarker = self.hand_landmarker = self.pose_landmarker = None
+
+    def set_max_people(self, max_people: int) -> int:
+        """Hot-toggle between 1-person (zero overhead) and 2-person simultaneous detection."""
+        target = 2 if int(max_people) >= 2 else 1
+        if target == self.max_people:
+            return self.max_people
+        self._release_landmarkers()
         self.max_people = target
-        self._create_landmarkers(target)
+        if self.backend.active != "full-gpu":
+            self._create_landmarkers(target)
         self.reset_temporal_state()
         return self.max_people
 
@@ -1336,22 +1341,29 @@ class MemeDetector:
         self.reset_temporal_state()
         return self.pack
 
+    def _reset_object_cache(self):
+        self._object_scan_at: float | None = None
+        self._next_object_frame = 0
+        self._idle_scan = False
+        self._last_cups: list[CupBox] = []
+        self._last_cup_time = 0.0
+        self._cup_streak = 0
+        self._last_phones: list[CupBox] = []
+        self._last_phone_time = 0.0
+        self._phone_streak = 0
+        self._last_extra_objs: dict[str, list[CupBox]] = {}
+        self._last_extra_obj_time: dict[str, float] = {}
+        self._extra_obj_streak: dict[str, int] = {}
+
     def reset_temporal_state(self):
+        self.backend.reset_tracking()
         self.motion_tracker = SixSevenMotionTracker()
         self.speech_tracker = SpeechMotionTracker()
         self.smoother = MemeSmoother(enter_sec=0.28, exit_grace_sec=0.36, vote_window=7, min_votes=5)
         self.p2_motion_tracker = SixSevenMotionTracker()
         self.p2_speech_tracker = SpeechMotionTracker()
         self.p2_smoother = MemeSmoother(enter_sec=0.28, exit_grace_sec=0.36, vote_window=7, min_votes=5)
-        self._last_cups = []
-        self._last_cup_time = 0.0
-        self._cup_streak = 0
-        self._last_phones = []
-        self._last_phone_time = 0.0
-        self._phone_streak = 0
-        self._last_extra_objs = {}
-        self._last_extra_obj_time = {}
-        self._extra_obj_streak = {}
+        self._reset_object_cache()
         self._last_face_expr = None
         self._last_face_expr_p2 = None
         self._eyes_closed_since = None
@@ -1441,6 +1453,26 @@ class MemeDetector:
             )
         return last_expr
 
+    @staticmethod
+    def _read_cpu_landmarks(face, hand, pose):
+        """Normalize MediaPipe results to the same feature inputs as DirectML."""
+        faces, hands, poses = [], [], []
+        matrices = face.facial_transformation_matrixes or []
+        blends = face.face_blendshapes or []
+        for i, points in enumerate(face.face_landmarks):
+            bs = {cat.category_name: float(cat.score) for cat in blends[i]} if i < len(blends) else {}
+            mat = np.asarray(matrices[i], dtype=np.float64) if i < len(matrices) else None
+            faces.append(([(lm.x, lm.y, lm.z) for lm in points], bs, mat))
+        labels = hand.handedness or []
+        for i, points in enumerate(hand.hand_landmarks):
+            label = labels[i][0].category_name if i < len(labels) and labels[i] else "Unknown"
+            hands.append(([(lm.x, lm.y, lm.z) for lm in points], label))
+        world = getattr(pose, "pose_world_landmarks", None) or []
+        for i, points in enumerate(pose.pose_landmarks):
+            xyz = [(lm.x, lm.y, lm.z, float(lm.visibility)) for lm in world[i]] if i < len(world) else []
+            poses.append(([(lm.x, lm.y, float(lm.visibility)) for lm in points], xyz))
+        return faces, hands, poses
+
     def extract_signals(
         self,
         bgr_frame: np.ndarray,
@@ -1460,20 +1492,24 @@ class MemeDetector:
         else:
             mp_bgr = bgr_frame
         rgb = cv2.cvtColor(mp_bgr, cv2.COLOR_BGR2RGB)
-        mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        gpu_result = self.backend.landmarks(rgb, self.max_people, now if self.video_mode else None)
 
         run_cup = force_cup_check or (self.cup_detect_every <= 1) or (self._frame_idx % self.cup_detect_every == 1)
 
-        if self.video_mode:
-            ts_ms = max(self._last_ts_ms + 1, int(now * 1000.0))
-            self._last_ts_ms = ts_ms
-            fut_face = self._pool.submit(self.face_landmarker.detect_for_video, mp_img, ts_ms)
-            fut_hand = self._pool.submit(self.hand_landmarker.detect_for_video, mp_img, ts_ms)
-            fut_pose = self._pool.submit(self.pose_landmarker.detect_for_video, mp_img, ts_ms)
-        else:
-            fut_face = self._pool.submit(self.face_landmarker.detect, mp_img)
-            fut_hand = self._pool.submit(self.hand_landmarker.detect, mp_img)
-            fut_pose = self._pool.submit(self.pose_landmarker.detect, mp_img)
+        # Only the CV thread changes MediaPipe ownership between frames.
+        # A GPU failure retries the same RGB frame, even on a cold CPU fallback.
+        if gpu_result is not None and self.face_landmarker is not None:
+            self._release_landmarkers()
+        if gpu_result is None:
+            if self.face_landmarker is None:
+                self._create_landmarkers(self.max_people)
+            mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+            models = (self.face_landmarker, self.hand_landmarker, self.pose_landmarker)
+            if self.video_mode:
+                self._last_ts_ms = max(self._last_ts_ms + 1, int(now * 1000.0))
+                futures = [self._pool.submit(model.detect_for_video, mp_img, self._last_ts_ms) for model in models]
+            else:
+                futures = [self._pool.submit(model.detect, mp_img) for model in models]
 
         def _update_obj_cache(
             detected_cups: list[CupBox],
@@ -1523,91 +1559,78 @@ class MemeDetector:
             cups_r, phones_r = self.cup_detector.detect_objects(frame_bgr)
             return cups_r, phones_r, {}
 
+        def _submit_object_scan():
+            if w_img > 640:
+                image = cv2.resize(bgr_frame, (640, max(1, int(h_img * 640.0 / w_img))), interpolation=cv2.INTER_AREA)
+            else:
+                image = bgr_frame.copy() if self.video_mode else bgr_frame
+            return self._bg_pool.submit(_detect_objects_for_pack, image)
+
         sync_cup_fut = None
-        if force_cup_check or not self.video_mode:
-            if run_cup:
-                cup_bgr = (
-                    cv2.resize(bgr_frame, (640, max(1, int(h_img * 640.0 / w_img))), interpolation=cv2.INTER_AREA)
-                    if w_img > 640
-                    else bgr_frame
-                )
-                sync_cup_fut = self._bg_pool.submit(_detect_objects_for_pack, cup_bgr)
+        if (force_cup_check or not self.video_mode) and run_cup:
+            sync_cup_fut = _submit_object_scan()
+
+        if gpu_result is None:
+            raw_faces, raw_hands, raw_poses = self._read_cpu_landmarks(*(f.result() for f in futures))
         else:
-            if self._bg_cup_fut is not None and self._bg_cup_fut.done():
-                try:
-                    det_res = self._bg_cup_fut.result()
-                    if len(det_res) == 3:
-                        det_cups, det_phones, det_extras = det_res
-                    else:
-                        det_cups, det_phones = det_res
-                        det_extras = {}
-                except Exception:
-                    det_cups, det_phones, det_extras = [], [], {}
-                self._bg_cup_fut = None
-                _update_obj_cache(det_cups, det_phones, det_extras, force=False)
-            if run_cup and self._bg_cup_fut is None:
-                cup_bgr = (
-                    cv2.resize(bgr_frame, (640, max(1, int(h_img * 640.0 / w_img))), interpolation=cv2.INTER_AREA)
-                    if w_img > 640
-                    else bgr_frame.copy()
-                )
-                self._bg_cup_fut = self._bg_pool.submit(_detect_objects_for_pack, cup_bgr)
+            raw_faces, raw_hands, raw_poses = gpu_result
 
-        # 1. Face(s) + 52 Blendshapes
-        faces_all: list[FaceFeatures] = []
-        face_res = fut_face.result()
-        if face_res.face_landmarks:
-            for fi, f_lms in enumerate(face_res.face_landmarks):
-                raw_lms = [(lm.x, lm.y, lm.z) for lm in f_lms]
-                bs: dict[str, float] = {}
-                if face_res.face_blendshapes and fi < len(face_res.face_blendshapes):
-                    bs = {cat.category_name: float(cat.score) for cat in face_res.face_blendshapes[fi]}
-                mat = (
-                    np.asarray(face_res.facial_transformation_matrixes[fi], dtype=np.float64)
-                    if (face_res.facial_transformation_matrixes and fi < len(face_res.facial_transformation_matrixes))
-                    else None
-                )
-                faces_all.append(extract_face_features(raw_lms, bs, mat))
-
-        # 2. Hands (21 3D MediaPipe Landmarks) + HaGRIDv2 34-class ONNX Classifier (< 0.3 ms/hand CPU)
+        faces_all = [extract_face_features(*face) for face in raw_faces]
+        hands_all = []
         aspect_ratio = float(w_img) / max(float(h_img), 1.0)
-        hands_all: list[HandFeatures] = []
-        hand_res = fut_hand.result()
-        if hand_res.hand_landmarks:
-            raw_hands = [[(lm.x, lm.y, lm.z) for lm in h_lms] for h_lms in hand_res.hand_landmarks]
-            preds = self.hand_gesture_clf.predict_batch(raw_hands, aspect_ratio=aspect_ratio)
-            for i, raw_h in enumerate(raw_hands):
-                label = "Unknown"
-                if hand_res.handedness and i < len(hand_res.handedness) and hand_res.handedness[i]:
-                    label = hand_res.handedness[i][0].category_name
-                pred = preds[i]
-                hands_all.append(extract_hand_features(raw_h, label, pred.label, pred.score, pred.scores, aspect_ratio=aspect_ratio))
-
-        # 3. Pose(s) Full
-        poses_all: list[PoseFeatures] = []
-        pose_res = fut_pose.result()
-        if pose_res.pose_landmarks:
-            w_list = getattr(pose_res, "pose_world_landmarks", None) or []
-            for pi, p_lms in enumerate(pose_res.pose_landmarks):
-                world_lms: list[tuple[float, float, float, float]] = []
-                if pi < len(w_list) and w_list[pi]:
-                    world_lms = [(lm.x, lm.y, lm.z, float(lm.visibility)) for lm in w_list[pi]]
-                poses_all.append(
-                    PoseFeatures(
-                        landmarks=[(lm.x, lm.y, float(lm.visibility)) for lm in p_lms],
-                        world_landmarks=world_lms,
-                    )
-                )
+        if raw_hands:
+            preds = self.hand_gesture_clf.predict_batch([hand[0] for hand in raw_hands], aspect_ratio=aspect_ratio)
+            for (points, label), pred in zip(raw_hands, preds):
+                hands_all.append(extract_hand_features(points, label, pred.label, pred.score, pred.scores,
+                                                       aspect_ratio=aspect_ratio))
+        poses_all = [PoseFeatures(landmarks=points, world_landmarks=world) for points, world in raw_poses]
 
         # 4. YOLO11n Cup, Cell Phone & optional pack-declared COCO objects
         if sync_cup_fut is not None:
-            det_res = sync_cup_fut.result()
-            if len(det_res) == 3:
-                det_cups, det_phones, det_extras = det_res
-            else:
-                det_cups, det_phones = det_res
-                det_extras = {}
-            _update_obj_cache(det_cups, det_phones, det_extras, force=force_cup_check)
+            _update_obj_cache(*sync_cup_fut.result(), force=force_cup_check)
+        elif self.video_mode:
+            adaptive = self.adaptive_objects and not self.pack.has_custom_rules
+            idle = adaptive and not hands_all and not any(
+                _pose_wrist_near_box(pose, _FULL_FRAME_BOX) for pose in poses_all
+            )
+            empty = idle and not (faces_all or poses_all)
+            if self._object_scan_at is not None and (
+                empty or (self._idle_scan and now - self._object_scan_at > self.cup_persist_sec)
+            ):
+                # Ignore pending work across an empty scene or a long break in capture.
+                self._reset_object_cache()
+
+            if self._bg_cup_fut is not None and self._bg_cup_fut.done():
+                future, self._bg_cup_fut = self._bg_cup_fut, None
+                if self._object_scan_at is not None:
+                    try:
+                        cups, phones, extras = future.result()
+                    except Exception:
+                        cups, phones, extras = [], [], {}
+                    if self._idle_scan:
+                        # Only prime the two-hit filter. Require a fresh box after
+                        # a hand appears, even if a cup was already on the table.
+                        self._cup_streak = int(bool(cups))
+                        self._phone_streak = int(bool(phones))
+                        self._extra_obj_streak = {k: int(bool(v)) for k, v in extras.items()}
+                    else:
+                        _update_obj_cache(cups, phones, extras)
+
+            if adaptive:
+                if idle:
+                    run_cup = not empty and (
+                        self._object_scan_at is None or now - self._object_scan_at >= _IDLE_OBJECT_INTERVAL
+                    )
+                else:
+                    # A hand or reliable wrist from either person wakes YOLO immediately.
+                    run_cup = self._idle_scan or self._frame_idx >= self._next_object_frame
+            if run_cup and self._bg_cup_fut is None:
+                if idle:
+                    self._last_cups, self._last_phones, self._last_extra_objs = [], [], {}
+                self._bg_cup_fut = _submit_object_scan()
+                self._idle_scan = idle
+                self._object_scan_at = now
+                self._next_object_frame = self._frame_idx + self.cup_detect_every
 
         active_cups = self._last_cups if (now - self._last_cup_time) <= self.cup_persist_sec else []
         active_phones = self._last_phones if (now - self._last_phone_time) <= self.cup_persist_sec else []
@@ -1846,8 +1869,6 @@ class MemeDetector:
         self._pool.shutdown(wait=True)
         self._bg_pool.shutdown(wait=True)
         self.backend.close()
-        self.face_landmarker.close()
-        self.hand_landmarker.close()
+        self._release_landmarkers()
         self.hand_gesture_clf.close()
-        self.pose_landmarker.close()
         self.cup_detector.close()
