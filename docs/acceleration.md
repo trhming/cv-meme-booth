@@ -1,0 +1,70 @@
+# GPU and NPU acceleration
+
+[Tiếng Việt](acceleration.vi.md) · [README](../README.md)
+
+Run the commands from the repository root after setup. The tests below use bundled images and leave the camera closed.
+
+## DirectML on Windows
+
+If **Hybrid** is disabled on Windows, run `run.bat --backend directml` to install the optional runtime and launch the booth. The launcher keeps it in a separate directory under `.venv`. The CPU runtime stays installed. To set up and test without opening a camera, run these commands in Command Prompt.
+
+```bat
+run.bat --setup-only --backend directml
+.venv\Scripts\python.exe tests\test_detector.py --directml
+```
+
+The first command checks the runtime. The second requires an active DirectML backend for the bundled photos and then stops the test worker to verify CPU recovery. The following options override the saved choice for one launch:
+
+- `--backend cpu` (initial default) runs all inference on CPU.
+- `--backend directml` selects **Hybrid** and requests GPU acceleration for YOLO11n, EmotiEffLib, the LibreFace encoder and the mouth-gated tongue detector. MediaPipe, HaGRIDv2 and both small LibreFace heads stay on CPU. Some model operations can also run on CPU.
+- `--backend full-gpu` adds GPU inference for face, hand and pose detection, their landmarks and face blendshapes. This experimental mode uses a custom tracker. Results on moving subjects can differ from MediaPipe. Cropping, smoothing, small classifiers including HaGRIDv2, camera I/O and rendering still use CPU. Full GPU releases the CPU landmark models after its first successful frame.
+- `--backend auto` uses Hybrid if DirectML is installed on Windows, otherwise CPU.
+- Add `--npu` or `--no-npu` to override the checkbox for one launch. For example, `run.bat --backend full-gpu --npu` keeps Full GPU for the remaining models. The legacy `--backend npu` selects CPU with NPU enabled.
+
+To enable **Full GPU** and test it without a camera, run the commands below and restart the booth. Setup installs the optional conversion tools under `.venv` and exports seven ONNX networks locally from the existing `.task` files. Run setup again after replacing the bundles.
+
+```bat
+run.bat --setup-only --backend full-gpu
+.venv\Scripts\python.exe tests\test_detector.py --full-gpu
+```
+
+## NPU backend support
+
+In Hybrid and Full GPU modes, the booth can run the LibreFace encoder and EmotiEffLib in parallel when one runs on the NPU and the other on DirectML. The speedup depends on the hardware.
+
+| Operating system | Hardware | Provider |
+| --- | --- | --- |
+| Windows | AMD Ryzen AI | `VitisAIExecutionProvider` (Windows ML) |
+| Windows | Intel Core Ultra | `OpenVINOExecutionProvider` (Windows ML or installed runtime) |
+| Windows | Snapdragon X | `QNNExecutionProvider` (Windows ML or installed runtime) |
+| Linux | Intel Core Ultra | `OpenVINOExecutionProvider` |
+| Linux | AMD Ryzen AI | `VitisAIExecutionProvider` |
+| macOS | Apple Silicon | `CoreMLExecutionProvider` (CPU and Neural Engine) |
+
+To qualify models on your NPU and test without opening a camera, run:
+
+```bash
+# Windows Command Prompt
+run.bat --setup-only --npu
+.venv\Scripts\python.exe tests\test_detector.py --npu
+
+# Linux / macOS
+python3 run.py --setup-only --npu
+.venv/bin/python tests/test_detector.py --npu
+```
+
+Setup checks the core ONNX models in isolated workers. Add `--include-landmarks` to export and test three independent groups. Face uses detection, landmarks and blendshapes. Hand and Pose each use detection and landmarks. A group moves to the NPU only if every model in it passes. Other groups keep their current processor. An empty detection is a valid result, while an inference failure retries the frame using the base mode. Setup uses separate calibration and validation photos. The report in `profiles/npu-v1.json` records the largest relative output difference, median latency and P95 latency over 20 timed runs per engine. These are model timings and exclude transfer to the worker. Repeat setup after changing drivers, runtimes or models. A compatible provider and driver are required. On Apple Silicon, Core ML can schedule work on the CPU or Neural Engine.
+
+To recheck individual exported groups without rechecking core models, use the project Python environment. For example, run `python -m meme_filter.npu --include-landmarks --models hand_detector.onnx hand_landmarks_detector.onnx`. The report keeps rejected benchmarks with their reasons. Relative output errors describe model tensors, not a percentage of missed gestures.
+
+With AMD Vitis AI, CPU mode can offload parts of YOLO11n. Attention and box decoding stay on CPU. Hybrid and Full GPU keep YOLO on DirectML to avoid returning that work to CPU. The eligible model count can change with the base mode.
+
+The NPU and GPU use separate processes, which can increase memory use. Moving a model to the NPU releases its CPU and DirectML sessions. If a session fails, the booth retries that input using the base mode. A worker crash or timeout affects all models on that worker. Uncheck the box to return models to that mode manually. If DirectML fails, CPU takes over the GPU work. The first frame after a switch can take longer while models reload. Performance depends on hardware and drivers.
+
+## Hand tracking on AMD
+
+**CPU + NPU hand tracking on AMD Windows PCs.** The repository includes the [tuned hand model](../licenses/hand-landmarks.md). Select CPU and check **Use NPU (experimental)** or run `run.bat --setup-only --npu`. Once a core model qualifies on Vitis AI, setup exports two hand networks from the downloaded MediaPipe bundle and tests the tuned model and CPU retries locally. It saves the result in `models/hand_landmarks_tuned_v1.json`. You can get three active models if LibreFace AU, YOLO11n and hand landmarks all pass. If the hand test fails, the other eligible models remain available. No training tools are required.
+
+In single-person video the CPU finds palms, the NPU predicts landmarks alongside face and pose processing, and CPU rechecks uncertain crops. An already qualified full hand group takes priority. Missing or stale files and tracking failures fall back to MediaPipe. Hybrid, Full GPU, Automatic, still images and two-person detection keep their existing routes.
+
+See [benchmarks and model tuning](benchmarking.md).

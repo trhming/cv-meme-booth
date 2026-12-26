@@ -3,8 +3,8 @@
 and export a lightweight CPU-optimized ONNX model (~300 KB, < 0.3 ms/hand).
 
 Usage (zero pollution of project .venv via uv):
-    uv run --with torch --with onnx python scripts/train_hagridv2_landmarks.py \
-        --annotations-zip /path/to/annotations.zip \
+    uv run --with torch --with onnx python scripts/training/train_hagridv2_landmarks.py \
+        --annotations-zip "<path-to-annotations.zip>" \
         --output models/hagridv2_landmarks.onnx
 """
 
@@ -22,7 +22,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+BASE_DIR = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(BASE_DIR))
 
 from meme_filter.hand_gesture_ml import (  # noqa: E402

@@ -244,7 +244,7 @@ def ensure_assets(py: Path):
         if still_missing:
             raise RuntimeError(
                 f"Models still missing from models/: {still_missing}. "
-                "If hagridv2_landmarks.onnx is missing, restore it from Git or run scripts/train_hagridv2_landmarks.py."
+                "If hagridv2_landmarks.onnx is missing, restore it from Git or run scripts/training/train_hagridv2_landmarks.py."
             )
     else:
         print(

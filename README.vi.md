@@ -149,82 +149,15 @@ Trong Web Booth hoặc cửa sổ **App**, mở **Tùy chọn → Bộ xử lý 
 
 Lần đầu bạn tích ô khi chưa có kết quả, ứng dụng chuẩn bị gói chuyển đổi cho AMD nếu cần rồi kiểm tra bốn model chính dưới nền. Bạn có thể tiếp tục sử dụng ứng dụng và xem tiến trình trong Tùy chọn. Khi có model đạt yêu cầu và nạp thành công, ứng dụng bật tăng tốc và lưu lựa chọn này riêng với chế độ chính. Nếu thiết lập thất bại, chế độ chính vẫn hoạt động và bạn có thể tích lại để thử lại. Bạn vẫn có thể dùng `--npu` để thiết lập trước khi mở ứng dụng hoặc `--setup-only --npu` để chỉ thiết lập.
 
-Nếu nút **Kết hợp** bị mờ trên Windows, chạy `run.bat --backend directml` để cài DirectML và mở ứng dụng. Trình khởi chạy cài DirectML vào thư mục riêng trong `.venv` và giữ nguyên bản ONNX Runtime cho CPU. Để cài đặt và kiểm thử mà không mở camera, chạy hai lệnh sau trong Command Prompt:
+Trên Windows, nếu **Kết hợp** hoặc **Full GPU** bị mờ, chạy lệnh tương ứng từ thư mục dự án rồi mở lại ứng dụng.
 
-```bat
-run.bat --setup-only --backend directml
-.venv\Scripts\python.exe tests\test_detector.py --directml
-```
+- **Kết hợp** dùng DirectML cho một số model. Cài bằng `run.bat --setup-only --backend directml`.
+- **Full GPU** chuyển thêm phần theo dõi mặt, tay và cơ thể sang GPU. Cài bằng `run.bat --setup-only --backend full-gpu`.
+- **Tự động** dùng Kết hợp khi DirectML đã được cài trên Windows, nếu không sẽ dùng CPU.
 
-Lệnh đầu kiểm tra thư viện DirectML. Lệnh thứ hai yêu cầu DirectML hoạt động khi nhận diện các ảnh mẫu, sau đó dừng tiến trình GPU thử nghiệm để kiểm tra khả năng chuyển về CPU. Các tham số sau được ưu tiên hơn lựa chọn đã lưu cho một lần khởi chạy:
+Trên Windows dùng AMD Ryzen AI, chọn **CPU** và tích **Dùng NPU** để kiểm tra thêm model tay đi kèm. Số model được bật tùy máy và chế độ đã chọn. Nếu NPU gặp lỗi, ứng dụng thử lại bằng chế độ chính. Nếu DirectML gặp lỗi, CPU tiếp quản.
 
-- `--backend cpu` (mặc định ban đầu) chạy toàn bộ model trên CPU.
-- `--backend directml` chọn chế độ **Kết hợp**. GPU xử lý YOLO11n, EmotiEffLib, bộ mã hóa LibreFace và model nhận diện lè lưỡi khi mở miệng. MediaPipe, HaGRIDv2 và hai model nhỏ đo cường độ và sự hiện diện của AU vẫn chạy trên CPU. Một số phép tính trong model GPU cũng có thể chạy trên CPU.
-- `--backend full-gpu` chuyển thêm phần phát hiện và xác định các điểm mốc trên mặt, tay, cơ thể cùng model tính biểu cảm khuôn mặt sang GPU. Chế độ thử nghiệm này có thể cho kết quả khác MediaPipe khi bạn di chuyển vì dùng thuật toán theo dõi riêng. CPU vẫn cắt ảnh, làm mượt chuyển động, chạy các model nhỏ như HaGRIDv2, xử lý camera và dựng hình. Full GPU giải phóng các model xác định điểm mốc trên CPU sau khi xử lý thành công khung hình đầu tiên.
-- `--backend auto` dùng Kết hợp khi đã cài DirectML trên Windows, nếu không sẽ dùng CPU.
-- Thêm `--npu` hoặc `--no-npu` để bật hoặc tắt NPU cho một lần chạy. Ví dụ, `run.bat --backend full-gpu --npu` giữ Full GPU cho các model còn lại. Cú pháp cũ `--backend npu` chọn CPU và bật NPU.
-
-Để bật **Full GPU** và kiểm thử mà không mở camera, chạy hai lệnh dưới đây rồi mở lại ứng dụng. Trình khởi chạy cài công cụ chuyển đổi riêng trong `.venv` và tạo 7 model ONNX ngay trên máy từ các file `.task` có sẵn. Nếu thay file `.task`, hãy chạy lại lệnh cài đặt.
-
-```bat
-run.bat --setup-only --backend full-gpu
-.venv\Scripts\python.exe tests\test_detector.py --full-gpu
-```
-
-#### Hỗ trợ backend NPU
-
-Ở chế độ Kết hợp và Full GPU, ứng dụng có thể chạy song song bộ mã hóa LibreFace và EmotiEffLib khi một model chạy trên NPU và model còn lại trên DirectML. Mức tăng tốc tùy thuộc phần cứng.
-
-| Hệ điều hành | Phần cứng | Provider |
-| --- | --- | --- |
-| Windows | AMD Ryzen AI | `VitisAIExecutionProvider` (Windows ML) |
-| Windows | Intel Core Ultra | `OpenVINOExecutionProvider` (Windows ML hoặc runtime đã cài) |
-| Windows | Snapdragon X | `QNNExecutionProvider` (Windows ML hoặc runtime đã cài) |
-| Linux | Intel Core Ultra | `OpenVINOExecutionProvider` |
-| Linux | AMD Ryzen AI | `VitisAIExecutionProvider` |
-| macOS | Apple Silicon | `CoreMLExecutionProvider` (CPU và Neural Engine) |
-
-Để kiểm chứng các model trên NPU và chạy kiểm thử mà không mở camera:
-
-```bash
-# Windows Command Prompt
-run.bat --setup-only --npu
-.venv\Scripts\python.exe tests\test_detector.py --npu
-
-# Linux / macOS
-python3 run.py --setup-only --npu
-.venv/bin/python tests/test_detector.py --npu
-```
-
-Trình thiết lập kiểm tra từng model ONNX chính trong tiến trình riêng. Thêm `--include-landmarks` để xuất và kiểm tra ba nhóm độc lập. Nhóm mặt gồm phát hiện, xác định điểm mốc và tính biểu cảm. Nhóm tay và nhóm cơ thể mỗi nhóm gồm phát hiện và xác định điểm mốc. Chỉ nhóm có tất cả model đạt yêu cầu mới chuyển sang NPU. Các nhóm còn lại giữ chế độ chính. Khi suy luận lỗi, ứng dụng thử lại trên cùng khung hình. Nếu model đã chạy và không phát hiện đối tượng, ứng dụng dùng luôn kết quả đó. Ứng dụng dùng hai nhóm ảnh riêng để hiệu chuẩn và kiểm tra. Báo cáo `profiles/npu-v1.json` ghi sai lệch tương đối lớn nhất, độ trễ trung vị và phân vị 95 (P95) qua 20 lượt đo cho mỗi bộ xử lý. Các số đo này chưa tính thời gian truyền dữ liệu sang tiến trình riêng. Chạy lại thiết lập sau khi đổi driver, thư viện suy luận hoặc model. Máy cần có trình điều khiển và thư viện tương thích. Trên Apple Silicon, Core ML có thể phân bổ công việc cho CPU hoặc Neural Engine.
-
-Để kiểm tra lại từng nhóm đã xuất mà không chạy lại các model chính, dùng Python trong môi trường của dự án. Ví dụ, chạy `python -m meme_filter.npu --include-landmarks --models hand_detector.onnx hand_landmarks_detector.onnx` cho nhóm tay. Báo cáo giữ cả số đo và lý do loại model. Sai số tương đối đo độ lệch dữ liệu đầu ra của model, không phải tỷ lệ nhận sai cử chỉ.
-
-Với AMD Vitis AI, chế độ CPU có thể chuyển một phần YOLO11n sang NPU. CPU vẫn xử lý khối attention và giải mã khung vật thể. Chế độ Kết hợp và Full GPU giữ YOLO trên DirectML để tránh chuyển phần việc đó về CPU. Vì vậy số model hỗ trợ có thể thay đổi theo chế độ chính.
-
-NPU và GPU dùng hai tiến trình riêng nên có thể tốn thêm RAM. Khi chuyển model sang NPU, ứng dụng giải phóng phiên chạy model đó trên CPU và DirectML. Nếu một model lỗi, ứng dụng thử lại dữ liệu đó bằng chế độ chính. Nếu cả tiến trình gặp sự cố hoặc quá thời gian chờ, tất cả model trên tiến trình đó cùng chuyển về chế độ chính. Bỏ tích để chủ động trả các model về chế độ đó. Nếu DirectML lỗi, CPU sẽ tiếp nhận phần việc của GPU. Khung hình đầu sau khi chuyển có thể chậm hơn trong lúc nạp lại model. Hiệu năng phụ thuộc vào phần cứng và trình điều khiển.
-
-#### Thử nghiệm landmark ngoại tuyến (AMD, Windows)
-
-Khi đã xuất các model landmark và có Vitis AI cùng DirectML hoạt động, lập trình viên có thể dùng [tune_landmarks.py](scripts/tune_landmarks.py) để chạy AdaRound trên ảnh mẫu của dự án. Thay `<quark-packages>` bằng thư mục gói riêng chứa AMD Quark 0.10, PyTorch CPU, ONNX 1.17, ONNX Runtime 1.22.1 và các thư viện phụ thuộc. Có thể lặp lại `--quark-dir` theo thứ tự ưu tiên nếu dùng nhiều thư mục. Giữ các gói này tách biệt với môi trường chạy ứng dụng.
-
-```bat
-.venv\Scripts\python.exe scripts\tune_landmarks.py prepare hand
-.venv\Scripts\python.exe scripts\tune_landmarks.py train hand --iterations 100 --cut 24 --quark-dir "<quark-packages>"
-set "TRIAL=.venv\landmark-trials\hand_landmarks_detector.aug-cut24-100.onnx"
-.venv\Scripts\python.exe scripts\tune_landmarks.py check hand --candidate "%TRIAL%"
-.venv\Scripts\python.exe scripts\tune_landmarks.py split hand --candidate "%TRIAL%"
-```
-
-Chọn `hand` hoặc `pose`. Ví dụ trên giữ FP32 từ node 24 trở đi. Bỏ `--cut` để tinh chỉnh tất cả các lớp được hỗ trợ. Giới hạn mặc định là 100 vòng mỗi lớp. `check` so sánh với CPU trên tập ảnh riêng và các biến thể đổi độ sáng hoặc dịch ảnh. Khi báo cáo đạt yêu cầu, `split` so sánh DirectML với phương án phát hiện bằng DirectML và chạy landmark bằng Vitis AI ở 30 FPS mô phỏng. Model thử và báo cáo JSON nằm trong `.venv/landmark-trials/`. Các lệnh này giữ nguyên lựa chọn model của ứng dụng.
-
-Để đo phương án dùng GPU kiểm tra lại dự đoán bàn tay, chạy `.venv\Scripts\python.exe scripts\tune_landmarks.py guard hand --candidate "%TRIAL%"` trong cùng cửa sổ Command Prompt. Thử nghiệm ngoại tuyến này kiểm tra model trên tiến trình NPU riêng rồi dùng DirectML xử lý lại cùng vùng ảnh khi điểm có tay nằm trong khoảng 0,50–0,60 hoặc điểm trái/phải của tay đã phát hiện nằm trong khoảng 0,425–0,575. Script so sánh với DirectML, lưu các trường hợp khác CPU trên ảnh biến đổi vào `.venv/landmark-trials/*.guard.json` và giữ nguyên model trong ứng dụng.
-
-**Theo dõi tay với CPU + NPU trên Windows dùng AMD.** Repo đã kèm [model tay tinh chỉnh](licenses/hand-landmarks.md). Chọn CPU rồi tích **Dùng NPU (thử nghiệm)** hoặc chạy `run.bat --setup-only --npu`. Khi có model chính đạt yêu cầu trên Vitis AI, ứng dụng tự xuất hai model tay từ gói MediaPipe đã tải, kiểm tra model tinh chỉnh cùng cơ chế chạy lại trên CPU và lưu kết quả riêng cho máy vào `models/hand_landmarks_tuned_v1.json`. Nếu LibreFace AU, YOLO11n và model điểm mốc tay đều đạt, bạn sẽ thấy ba model hoạt động. Nếu bước kiểm tra tay thất bại, các model khác đã đạt vẫn dùng được. Bạn không cần cài công cụ huấn luyện.
-
-Chọn CPU và bật **Dùng NPU (thử nghiệm)**. Với video một người, CPU tìm lòng bàn tay, NPU xác định điểm mốc tay song song với quá trình xử lý mặt và tư thế. CPU kiểm tra lại các vùng ảnh có điểm sát ngưỡng. Nếu toàn bộ nhóm tay đã đạt chuẩn NPU, ứng dụng ưu tiên nhóm đó. Khi thiếu file, model không còn phù hợp hoặc theo dõi tay gặp lỗi, ứng dụng dùng MediaPipe. Kết hợp, Full GPU, Tự động, ảnh tĩnh và chế độ hai người giữ cách xử lý hiện tại.
-
-[benchmark_cpu_npu.py](scripts/benchmark_cpu_npu.py) phát lại hai ảnh tĩnh 720p ở mức mục tiêu 15 và 30 FPS trên Windows với hồ sơ tạm. Chạy `.venv\Scripts\python.exe scripts\benchmark_cpu_npu.py cpu`, sau đó thay `cpu` bằng `overlay` trên máy chỉ có bộ mã hóa LibreFace AU và YOLO11n đạt chuẩn NPU. Dùng `hands --candidate "%TRIAL%"` sau khi báo cáo guard đạt yêu cầu hoặc `parallel` với model đã cài trên máy. Cả hai dùng CPU để phát hiện lòng bàn tay và kiểm tra lại dự đoán sát ngưỡng. Bản parallel xử lý tay song song với mặt và tư thế. Thêm `--reverse` để đảo thứ tự các cảnh hoặc `--seconds 4` để thay thời lượng mặc định ba giây mỗi trường hợp. Các file JSON trong `.venv/landmark-trials/` ghi FPS thực tế và thời gian CPU của phần nhận diện cùng tiến trình NPU. Phần trăm CPU tính trên tổng số bộ xử lý logic, không gồm thu hình, dựng hình hay phát video.
+Xem [hướng dẫn tăng tốc](docs/acceleration.vi.md) để tra phần cứng hỗ trợ, tham số dòng lệnh và cách kiểm tra khi không mở camera.
 
 ### Điều chỉnh FPS nhận diện
 
@@ -244,7 +177,7 @@ Dùng `--always-detect-objects` để giữ nhịp quét bình thường suốt 
 
 Khi dùng camera ảo hoặc chế độ chia đôi trên Desktop, thử `python3 run.py --cv-fps 15 --opencv-threads 4` (Windows: `run.bat --cv-fps 15 --opencv-threads 4`). Giảm số luồng OpenCV có thể giảm tải CPU nhưng cũng có thể tăng thời gian xử lý mỗi khung hình tùy phần cứng. Mặc định `--opencv-threads 0` giữ cấu hình của OpenCV.
 
-Sau khi cài đặt, chạy `.venv/bin/python -m scripts.benchmark_cpu` (Windows: `.venv\Scripts\python.exe -m scripts.benchmark_cpu`) rồi chạy lại với `--opencv-threads 4`. Công cụ đo ngoại tuyến luôn dùng chế độ CPU với ảnh giả lập 720p, meme tĩnh đi kèm và hồ sơ tạm, không mở camera hay thiết bị đầu ra. So sánh thời gian thực thi trung vị, phân vị 95 và thời gian CPU trung bình của tiến trình (ms/lần gọi) trên cùng máy. Từng bước được đo riêng. MediaPipe nhận ảnh nhiễu với mốc thời gian mô phỏng 15 FPS, từng model ONNX nhận tensor toàn số 0. Kết quả không bao gồm việc đọc ghi thiết bị và không dùng để suy ra phần trăm CPU khi chạy trực tiếp.
+Xem [cách đo hiệu năng và huấn luyện model](docs/benchmarking.vi.md).
 
 ### Các tùy chọn dòng lệnh
 

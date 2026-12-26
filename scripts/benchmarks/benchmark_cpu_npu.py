@@ -12,7 +12,7 @@ import tempfile
 import time
 from collections import Counter
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 WORK = ROOT / ".venv" / "landmark-trials"
 

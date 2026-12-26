@@ -43,7 +43,8 @@
 ### Assets, Frontend & Tooling
 - `packs/<pack_id>/manifest.json`, `packs/<pack_id>/assets/`, `packs/<pack_id>/sfx/`: declarative meme definitions, media, and optional per-meme SFX.
 - `web/`: static frontend — `index.html`, `app.js`, `styles.css`, `phone.html`, `sfx.js` (Web Audio API synth + custom SFX), `i18n.js`.
-- `scripts/train_hagridv2_landmarks.py`: offline training script for `models/hagridv2_landmarks.onnx`.
+- `scripts/benchmarks/`: offline CPU and CPU + NPU benchmarks.
+- `scripts/training/train_hagridv2_landmarks.py`: offline training script for `models/hagridv2_landmarks.onnx`.
 - `scripts/android_usb_cam.sh`: Linux multi-distro installer/launcher for Android 12+ USB webcam via `scrcpy` + `v4l2loopback`.
 - `tests/test_detector.py`: unified unit, i18n, ONNX, HTTP, strip, 2-person, and real-photo integration tests.
 
