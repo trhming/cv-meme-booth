@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
-from meme_filter.onnx_utils import make_onnx_session_options
+from meme_filter.onnx_utils import InferenceBackend, make_onnx_session_options
 
 EMOTION_NAMES: tuple[str, ...] = (
     "Anger",
@@ -266,7 +266,9 @@ def compute_mouth_dark_fraction(
 class DualFaceExpressionAnalyzer:
     """Runs Option 1 (EmotiEffLib ONNX) + Option 2 (LibreFace 2.0 AU ONNX) in pure ONNX Runtime."""
 
-    def __init__(self, models_dir: Path | str | None = None, num_threads: int = 2):
+    def __init__(self, models_dir: Path | str | None = None, num_threads: int = 2,
+                 backend: InferenceBackend | None = None):
+        self.backend = backend or InferenceBackend()
         self.models_dir = (
             Path(models_dir) if models_dir is not None else Path(__file__).resolve().parent.parent / "models"
         )
@@ -281,13 +283,16 @@ class DualFaceExpressionAnalyzer:
         self._tongue_in: str = "input"
 
         emo_path = self.models_dir / "enet_b0_8_va_mtl.onnx"
+        self._emo_name = emo_path.name
         if emo_path.exists():
             self._emo_sess = ort.InferenceSession(
                 str(emo_path), sess_options=opts, providers=["CPUExecutionProvider"]
             )
             self._emo_in = self._emo_sess.get_inputs()[0].name
+            self.backend.load(emo_path)
 
         enc_path = self.models_dir / "libreface_au_encoder.onnx"
+        self._encoder_name = enc_path.name
         int_path = self.models_dir / "libreface_au_intensity.onnx"
         pre_path = self.models_dir / "libreface_au_presence.onnx"
         if enc_path.exists() and int_path.exists() and pre_path.exists():
@@ -300,13 +305,16 @@ class DualFaceExpressionAnalyzer:
             self._au_pre = ort.InferenceSession(
                 str(pre_path), sess_options=opts, providers=["CPUExecutionProvider"]
             )
+            self.backend.load(enc_path)
 
         tongue_path = self.models_dir / "face_lens_student.onnx"
+        self._tongue_name = tongue_path.name
         if tongue_path.exists():
             self._tongue_sess = ort.InferenceSession(
                 str(tongue_path), sess_options=opts, providers=["CPUExecutionProvider"]
             )
             self._tongue_in = self._tongue_sess.get_inputs()[0].name
+            self.backend.load(tongue_path)
 
     @property
     def has_emotion_model(self) -> bool:
@@ -335,7 +343,7 @@ class DualFaceExpressionAnalyzer:
             crop = crop_face_tight(bgr_frame, face_landmarks)
             if crop is not None:
                 x_emo = _to_imagenet_nchw(crop)
-                raw = self._emo_sess.run(None, {self._emo_in: x_emo})[0][0]
+                raw = self.backend.run(self._emo_name, self._emo_sess, None, {self._emo_in: x_emo})[0][0]
                 probs = _softmax(raw[:8])
                 out.emotions = {name: float(probs[i]) for i, name in enumerate(EMOTION_NAMES)}
                 best_idx = int(np.argmax(probs))
@@ -351,7 +359,7 @@ class DualFaceExpressionAnalyzer:
             aligned = align_face_libreface(bgr_frame, face_landmarks)
             if aligned is not None:
                 x_au = _to_imagenet_nchw(aligned)
-                feat = self._au_enc.run(None, {"image": x_au})[0].reshape(1, 512)
+                feat = self.backend.run(self._encoder_name, self._au_enc, None, {"image": x_au})[0].reshape(1, 512)
                 raw_int = self._au_int.run(None, {"feature": feat})[0][0]
                 raw_pre = self._au_pre.run(None, {"feature": feat})[0][0]
 
@@ -371,7 +379,7 @@ class DualFaceExpressionAnalyzer:
             fl_crop = crop_face_lens(bgr_frame, face_landmarks)
             if fl_crop is not None:
                 x_t = _to_imagenet_nchw(fl_crop)
-                logits = self._tongue_sess.run(["tongue"], {self._tongue_in: x_t})[0][0]
+                logits = self.backend.run(self._tongue_name, self._tongue_sess, ["tongue"], {self._tongue_in: x_t})[0][0]
                 probs = _softmax(logits[:2])
                 out.tongue_out_score = float(probs[1])
                 out.mouth_dark_frac = compute_mouth_dark_fraction(bgr_frame, face_landmarks)

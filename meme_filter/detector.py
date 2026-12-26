@@ -23,6 +23,7 @@ from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 
 from meme_filter.i18n import tr
+from meme_filter.onnx_utils import InferenceBackend
 from meme_filter.face_expression import DualFaceExpressionAnalyzer, FaceExpressionSignals
 from meme_filter.hand_gesture_ml import (
     HAGRID_FIST_CLASSES,
@@ -1181,6 +1182,7 @@ class MemeDetector:
         detection_mode: str = "hybrid",  # "hybrid", "personal", "auto"
         face_expressions_enabled: bool = True,
         max_people: int = 1,
+        backend: str = "cpu",
     ):
         self.base_dir = Path(base_dir) if base_dir is not None else Path(__file__).resolve().parent.parent
         self.models_dir = Path(models_dir) if models_dir is not None else self.base_dir / "models"
@@ -1207,14 +1209,21 @@ class MemeDetector:
         )
 
         # Upgraded: YOLO11n ONNX detects COCO cup, wine glass, and cell phone in 1 pass
-        self.cup_detector = YoloCupDetector(
-            model_path=self.models_dir / "yolo11n.onnx",
-            score_threshold=0.44,
-            phone_threshold=0.40,
-            num_threads=2,
-        )
-
-        self.face_expr_analyzer = DualFaceExpressionAnalyzer(models_dir=self.models_dir, num_threads=2)
+        self.backend = InferenceBackend(backend)
+        try:
+            self.cup_detector = YoloCupDetector(
+                model_path=self.models_dir / "yolo11n.onnx",
+                score_threshold=0.44,
+                phone_threshold=0.40,
+                num_threads=2,
+                backend=self.backend,
+            )
+            self.face_expr_analyzer = DualFaceExpressionAnalyzer(
+                models_dir=self.models_dir, num_threads=2, backend=self.backend
+            )
+        except BaseException:
+            self.backend.close()
+            raise
 
         prof_path = self._explicit_profile_path or resolve_profile_path(self.pack_id, self.base_dir)
         self.personal = PersonalMemeClassifier(profile_path=prof_path, face_meme_ids=self.pack.face_meme_ids)
@@ -1836,6 +1845,7 @@ class MemeDetector:
     def close(self):
         self._pool.shutdown(wait=True)
         self._bg_pool.shutdown(wait=True)
+        self.backend.close()
         self.face_landmarker.close()
         self.hand_landmarker.close()
         self.hand_gesture_clf.close()

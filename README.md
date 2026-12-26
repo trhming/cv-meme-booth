@@ -2,7 +2,7 @@
 
 **English** · [Tiếng Việt](README.vi.md)
 
-Meme Booth matches your gestures, poses and facial expressions to memes in real time. Use a webcam or phone camera and switch between **Classic** (27 memes), **Thinking Monkey** (17 memes) and **Cat** (29 memes) while streaming. Frames are processed locally on the CPU. Actual FPS depends on the camera, resolution and hardware.
+Meme Booth matches your gestures, poses and facial expressions to memes in real time. Use a webcam or phone camera and switch between **Classic** (27 memes), **Thinking Monkey** (17 memes) and **Cat** (29 memes) while streaming. Frames are processed locally on the CPU by default. Windows users can [try GPU acceleration](#gpu-acceleration-on-windows). Actual FPS depends on the camera, resolution and hardware.
 
 ## Quick start
 
@@ -152,6 +152,25 @@ The interface starts in English by default. Use `--lang vi` to start in Vietname
 - **Phone camera** — The `/phone` page opens in the booth's current language. Its own selector changes the phone interface independently while streaming.
 
 Switching languages preserves calibration and recorded samples.
+
+### GPU acceleration on Windows
+
+In Web Booth or the **App** window, open **Options → AI processor** and select **CPU**, **GPU** or **Automatic**. The highlighted button shows your choice. **Using CPU** or **Using GPU** shows what is running. You can switch without restarting the booth. Detection continues on CPU while the GPU loads. The booth remembers your selection across packs and launches.
+
+If **GPU** is disabled on Windows, run `run.bat --backend directml` to install the optional runtime and launch the booth. The launcher keeps it in a separate directory under `.venv`. The CPU runtime stays installed. To set up and test without opening a camera, run these commands in Command Prompt:
+
+```bat
+run.bat --setup-only --backend directml
+.venv\Scripts\python.exe tests\test_detector.py --directml
+```
+
+The first command checks the runtime. The second requires an active DirectML backend for the bundled photos and then stops the test worker to verify CPU recovery. The following options override the saved choice for one launch:
+
+- `--backend cpu` (initial default) runs all inference on CPU.
+- `--backend directml` requests GPU acceleration for YOLO11n, EmotiEffLib, the LibreFace encoder and the mouth-gated tongue detector. MediaPipe, HaGRIDv2 and both small LibreFace heads stay on CPU. Some model operations can also run on CPU.
+- `--backend auto` tries DirectML only when already installed by the launcher on Windows. It never downloads the optional runtime.
+
+GPU calls run one at a time in a separate process. If setup or initialization fails, the booth uses CPU. If inference fails, the worker exits or a request exceeds three seconds, the booth retries the same input on CPU. Select **GPU** again to retry acceleration. The detection FPS limit and virtual camera settings are unchanged. Performance depends on the GPU and driver.
 
 ### Adjust detection FPS
 

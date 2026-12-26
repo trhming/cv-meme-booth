@@ -869,6 +869,7 @@ button, input, select {
   scroll-margin-block: 12px;
 }
 
+.backend-settings,
 .fps-settings {
   display: grid;
   gap: 8px;
@@ -876,18 +877,45 @@ button, input, select {
   padding: 9px 2px 0;
 }
 
-:is(.fps-settings, .capture-delays) .stamp-tab {
+.backend-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.8rem;
+}
+
+#backendStatus {
+  color: var(--cobalt);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+#backendHint {
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.backend-settings .stamp-tab:disabled {
+  cursor: not-allowed;
+  color: var(--muted);
+  background: var(--paper);
+}
+
+:is(.backend-settings, .fps-settings, .capture-delays) .stamp-tab {
   flex: 1 0 auto;
   justify-content: center;
   padding: 0 7px;
 }
 
-:is(.fps-settings, .capture-delays) .stamp-tab[aria-pressed="true"] {
+:is(.backend-settings, .fps-settings, .capture-delays) .stamp-tab[aria-pressed="true"] {
   background: var(--lemon);
   font-weight: 800;
 }
 
-:is(.fps-settings, .capture-delays) .stamp-tab:focus-visible {
+:is(.backend-settings, .fps-settings, .capture-delays) .stamp-tab:focus-visible {
   outline: 3px solid var(--cobalt);
   outline-offset: -3px;
 }

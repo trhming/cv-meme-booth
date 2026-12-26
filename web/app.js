@@ -129,6 +129,10 @@
   const fpsReadout = document.getElementById("fpsReadout");
   const customFpsLimit = document.getElementById("customFpsLimit");
   const fpsButtons = Array.from(document.querySelectorAll("[data-cv-fps]"));
+  const backendButtons = Array.from(document.querySelectorAll("[data-backend]"));
+  const backendStatus = document.getElementById("backendStatus");
+  const backendHint = document.getElementById("backendHint");
+  let pendingBackend = null;
   const statusDot = document.getElementById("statusDot");
   const statusText = document.getElementById("statusText");
   const holdFill = document.getElementById("holdFill");
@@ -850,6 +854,39 @@
     });
   });
 
+  function syncBackend(state) {
+    if (!state?.backend_preference) return;
+    const choice = pendingBackend || state.backend_preference;
+    const busy = Boolean(pendingBackend || state.backend_switching);
+    for (const button of backendButtons) {
+      const value = button.dataset.backend;
+      button.disabled = busy || (value === "directml" && !state.gpu_available);
+      const pressed = String(choice === value);
+      if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
+    }
+    const status = busy ? t("Switching…") :
+      state.inference_backend === "directml" ? t("Using GPU") : t("Using CPU");
+    if (backendStatus.textContent !== status) backendStatus.textContent = status;
+    let hint = "";
+    if (!state.gpu_supported) hint = t("GPU acceleration requires Windows.");
+    else if (!state.gpu_available) hint = t("To enable GPU, run {} and restart.", "run.bat --setup-only --backend directml");
+    else if (!busy && state.gpu_failed) hint = t("GPU failed. Using CPU. Select GPU to retry.");
+    else if (choice === "auto") hint = t("Uses the GPU when available, otherwise the CPU.");
+    if (backendHint.textContent !== hint) backendHint.textContent = hint;
+    backendHint.classList.toggle("hidden", !hint);
+  }
+
+  for (const button of backendButtons) {
+    button.addEventListener("click", async () => {
+      if (pendingBackend) return;
+      pendingBackend = button.dataset.backend;
+      syncBackend(lastState);
+      const response = await sendControl("inference_backend", pendingBackend);
+      pendingBackend = null;
+      syncBackend(response?.backend_preference ? response : lastState);
+    });
+  }
+
   function syncFpsLimit(limit) {
     if (!Number.isFinite(limit)) return;
     let isPreset = false;
@@ -1315,6 +1352,7 @@
     if (fpsPill.textContent !== fpsLabel) fpsPill.textContent = fpsLabel;
     if (fpsReadout.textContent !== rates) fpsReadout.textContent = rates;
     syncFpsLimit(state.cv_fps_limit);
+    syncBackend(state);
     syncResolutionDropdown(state.cam_w, state.cam_h, state.rotation || 0);
     if (state.camera_label) {
       camSourceLabel.textContent = state.camera_label;

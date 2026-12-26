@@ -2,7 +2,7 @@
 
 [English](README.md) · **Tiếng Việt**
 
-Meme Booth nhận diện cử chỉ, tư thế và biểu cảm qua webcam hoặc camera điện thoại. Bạn có thể chuyển giữa **Bộ Cổ Điển** (27 meme), **Thinking Monkey** (17 meme) và **Bộ Mèo** (29 meme) ngay khi camera đang chạy. Ứng dụng xử lý hình ảnh trên CPU của máy. FPS thực tế phụ thuộc vào camera, độ phân giải và cấu hình máy.
+Meme Booth nhận diện cử chỉ, tư thế và biểu cảm qua webcam hoặc camera điện thoại. Bạn có thể chuyển giữa **Bộ Cổ Điển** (27 meme), **Thinking Monkey** (17 meme) và **Bộ Mèo** (29 meme) ngay khi camera đang chạy. Mặc định, ứng dụng xử lý hình ảnh trên CPU của máy. Trên Windows, bạn có thể [thử tăng tốc bằng GPU](#tăng-tốc-bằng-gpu-trên-windows). FPS thực tế phụ thuộc vào camera, độ phân giải và cấu hình máy.
 
 ## Hướng dẫn nhanh cho lần đầu sử dụng
 
@@ -70,7 +70,7 @@ Chọn ảnh để xem kích thước đầy đủ. Tên camera và chỉ số F
   - **Bộ Mèo** (`cat`) có 29 meme. Thử cầm ly hoặc điện thoại, làm dấu Rock On, giả vờ gọi điện hoặc nháy mắt. Khi bạn không tạo dáng, Zazu sẽ xuất hiện. Bộ này có ảnh động mèo xoay OIIA và hiệu ứng âm thanh riêng cho một số meme.
   - **Nhắc hiệu chuẩn lần đầu (First-Run Calibration Prompt):** Tô vàng nút **Tùy chọn → Hiệu chuẩn 2s** và hiện banner nhắc nhẹ ở đáy khung camera (cùng stamp `[B]` trên Desktop) khi chưa hiệu chuẩn, lưu profile riêng cho từng bộ trong `profiles/<pack>_profile.json`.
   - **Tự tạo bộ meme mới (Pack Spec v2):** Chỉ cần thêm thư mục `packs/<pack_id>/` theo đúng [quy chuẩn Pack Spec v2](packs/PACK_SPEC.md) (thuần JSON với thư viện trigger sẵn có và tùy chọn đồ vật YOLO COCO, hoặc thêm file `rules.py` tùy chọn) — không cần chỉnh sửa các file code bên ngoài.
-- **Nhận diện trên CPU**
+- **Nhận diện trên CPU và tùy chọn tăng tốc bằng GPU**
   - 10 model gọn nhẹ chạy thuần ONNXRuntime / MediaPipe: `FaceLandmarker`, `HandLandmarker` (21 khớp 3D) + **`HaGRIDv2` 34-class Landmark ResMLP ONNX** (khoảng 338 KB, nhận diện 33 cử chỉ tay và `no_gesture`), `PoseLandmarker Full`, `YOLO11n`, `EmotiEffLib` (`enet_b0_8_va_mtl.onnx`), 3 nhánh `LibreFace AU` (`encoder` / `intensity` / `presence`), và **`face-lens` ONNX** (`face_lens_student.onnx`, chỉ chạy khi mở miệng để nhận diện cử chỉ lè lưỡi).
   - `AsyncCVWorker` chạy nhận diện trên luồng riêng. Trên Linux, ứng dụng yêu cầu webcam chạy ở 30 FPS và điều chỉnh bộ đệm cùng chế độ phơi sáng nếu thiết bị hỗ trợ.
   - **Personal Few-Shot Learning (512-dim AU Embedding):** dạy máy học đúng dáng tay hoặc biểu cảm của riêng bạn chỉ trong 2 giây + hiệu chuẩn trạng thái bình thường (`Hiệu chuẩn 2s`).
@@ -142,6 +142,25 @@ Giao diện mặc định dùng tiếng Anh. Để mở bằng tiếng Việt, c
 - **Camera điện thoại** — Trang `/phone` mở theo ngôn ngữ hiện tại của máy tính. Dùng menu trên điện thoại để đổi riêng mà không làm gián đoạn luồng camera.
 
 Đổi ngôn ngữ không làm mất dữ liệu hiệu chuẩn hay các mẫu đã dạy. Thông báo trong terminal luôn dùng tiếng Anh.
+
+### Tăng tốc bằng GPU trên Windows
+
+Trong Web Booth hoặc cửa sổ **App**, mở **Tùy chọn → Bộ xử lý AI** rồi chọn **CPU**, **GPU** hoặc **Tự động**. Nút màu vàng là lựa chọn của bạn. Dòng **Đang dùng CPU** hoặc **Đang dùng GPU** cho biết thiết bị thực sự đang chạy. Bạn có thể chuyển ngay khi đang dùng ứng dụng. CPU tiếp tục nhận diện trong lúc GPU khởi động. Ứng dụng ghi nhớ lựa chọn khi đổi bộ meme và khi mở lại.
+
+Nếu nút **GPU** bị mờ trên Windows, chạy `run.bat --backend directml` để cài DirectML và mở ứng dụng. Trình khởi chạy cài DirectML vào thư mục riêng trong `.venv` và giữ nguyên bản ONNX Runtime cho CPU. Để cài đặt và kiểm thử mà không mở camera, chạy hai lệnh sau trong Command Prompt:
+
+```bat
+run.bat --setup-only --backend directml
+.venv\Scripts\python.exe tests\test_detector.py --directml
+```
+
+Lệnh đầu kiểm tra thư viện DirectML. Lệnh thứ hai yêu cầu DirectML hoạt động khi nhận diện các ảnh mẫu, sau đó dừng tiến trình GPU thử nghiệm để kiểm tra khả năng chuyển về CPU. Các tham số sau được ưu tiên hơn lựa chọn đã lưu cho một lần khởi chạy:
+
+- `--backend cpu` (mặc định ban đầu) chạy toàn bộ model trên CPU.
+- `--backend directml` yêu cầu GPU xử lý YOLO11n, EmotiEffLib, bộ mã hóa LibreFace và model nhận diện lè lưỡi khi mở miệng. MediaPipe, HaGRIDv2 và hai model nhỏ đo cường độ và sự hiện diện của AU vẫn chạy trên CPU. Một số phép tính trong model GPU cũng có thể chạy trên CPU.
+- `--backend auto` chỉ thử DirectML trên Windows khi trình khởi chạy đã cài thư viện này. Chế độ này không tự tải DirectML.
+
+Các tác vụ GPU chạy lần lượt trong một tiến trình riêng. Nếu cài đặt hoặc khởi tạo thất bại, ứng dụng sẽ dùng CPU. Nếu gặp lỗi suy luận, tiến trình GPU thoát hoặc một lượt xử lý mất quá ba giây, ứng dụng sẽ thử lại chính dữ liệu đó bằng CPU. Chọn **GPU** lần nữa để thử bật lại. Giới hạn FPS nhận diện và cài đặt camera ảo giữ nguyên. Hiệu năng tùy thuộc vào GPU và driver.
 
 ### Điều chỉnh FPS nhận diện
 

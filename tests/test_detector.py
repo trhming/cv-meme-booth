@@ -10,6 +10,7 @@ import sys
 import tempfile
 import urllib.request
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
@@ -2062,6 +2063,168 @@ def test_animated_media():
     print("[PASS] Animated GIF & MP4 media loader + Desktop/VirtualCam dynamic playback verified!")
 
 
+def test_backend_launcher():
+    import run
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    with (
+        patch.object(run, "ensure_environment", return_value=Path(sys.executable)),
+        patch.object(run, "ensure_assets"),
+        patch.object(run, "ensure_directml", side_effect=OSError("offline")) as install,
+        patch.object(run.subprocess, "call", return_value=0) as launch,
+        redirect_stdout(StringIO()),
+    ):
+        for args in ([], ["--backend", "auto"]):
+            with patch.object(sys, "argv", ["run.py", *args]):
+                assert run.main() == 0
+        install.assert_not_called()
+        launch.reset_mock()
+        with patch.object(sys, "argv", ["run.py", "--setup-only", "--backend=directml"]):
+            assert run.main() == 1
+            launch.assert_not_called()
+        with patch.object(sys, "argv", ["run.py", "--backend", "directml", "--cv-fps", "15"]):
+            assert run.main() == 0
+            from app import parse_args
+            actual = parse_args(launch.call_args.args[0][2:])
+            assert actual.backend == "cpu" and actual.cv_fps == 15
+
+
+@patch("meme_filter.onnx_utils.log.warning")
+def test_inference_backend(warning):
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app import parse_args
+    from meme_filter.onnx_utils import InferenceBackend
+
+    assert parse_args([]).backend == "cpu"
+    assert parse_args(["--backend", "directml"]).backend == "directml"
+    assert parse_args(["--backend=auto"]).backend == "auto"
+    cpu = Mock()
+    cpu.run.return_value = ["cpu"]
+    feed = {"image": np.zeros((1, 3, 2, 2), np.float32)}
+    model = Path("encoder.onnx")
+    with patch("meme_filter.onnx_utils.DirectMLWorker") as spawn:
+        with patch("meme_filter.onnx_utils.directml_installed", return_value=False):
+            assert InferenceBackend("auto").active == "cpu"
+            assert InferenceBackend("directml").active == "cpu"
+            spawn.assert_not_called()
+        with patch("meme_filter.onnx_utils.directml_installed", return_value=True):
+            assert InferenceBackend().active == "cpu"
+            spawn.assert_not_called()
+            spawn.side_effect = OSError("test startup failure")
+            assert InferenceBackend("directml").active == "cpu"
+            spawn.side_effect = None
+            backend = InferenceBackend("auto")
+            worker = spawn.return_value
+            worker.load.side_effect = RuntimeError("test initialization failure")
+            backend.load(model)
+            assert backend.active == "cpu"
+            worker.close.assert_called_once()
+            assert backend.run(model.name, cpu, None, feed) == ["cpu"]
+
+    # The lock must cover different models, including a caller queued behind a failing run.
+    for fail in (False, True):
+        warning.reset_mock()
+        backend = InferenceBackend()
+        worker = Mock()
+        backend._worker = worker
+        started = threading.Event()
+        release = threading.Event()
+
+        def gpu_run(name, outputs, inputs):
+            if name == "encoder.onnx":
+                started.set()
+                assert release.wait(3)
+                if fail:
+                    raise TimeoutError("test GPU timeout")
+            return ["gpu"]
+
+        worker.run.side_effect = gpu_run
+        cpu.reset_mock()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(backend.run, model.name, cpu, None, feed)
+            assert started.wait(3)
+            second = pool.submit(backend.run, "tongue.onnx", cpu, ["tongue"], feed)
+            time.sleep(0.02)
+            assert worker.run.call_count == 1
+            release.set()
+            assert first.result() == second.result() == (["cpu"] if fail else ["gpu"])
+        if fail:
+            warning.assert_called_once()
+            assert backend.active == "cpu" and worker.run.call_count == 1
+            assert cpu.run.call_count == 2
+            cpu.run.assert_any_call(None, feed)
+            cpu.run.assert_any_call(["tongue"], feed)
+            backend.load(model)
+            worker.load.assert_not_called()
+        else:
+            warning.assert_not_called()
+            assert backend.active == "directml" and worker.run.call_count == 2
+            cpu.run.assert_not_called()
+        backend.close()
+        worker.close.assert_called_once()
+    print("[PASS] DirectML opt-in, serialization, startup failure and CPU retry verified")
+
+
+def test_backend_switching():
+    from app import load_backend, parse_args, save_preference
+    from meme_filter.onnx_utils import InferenceBackend
+    from threading import Event
+    from concurrent.futures import ThreadPoolExecutor
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "profiles" / "inference_backend.txt"
+        assert load_backend(path) == "cpu"
+        for choice in ("cpu", "directml", "auto"):
+            save_preference(path, choice)
+            assert parse_args([], default_backend=load_backend(path)).backend == choice
+        assert parse_args(["--backend", "cpu"], default_backend=load_backend(path)).backend == "cpu"
+        assert load_backend(path) == "auto"
+        path.write_text("broken")
+        assert load_backend(path) == "cpu"
+
+    started, resume = Event(), Event()
+    def slow_load(path):
+        started.set()
+        assert resume.wait(3)
+
+    with (
+        patch("meme_filter.onnx_utils.directml_installed", return_value=True),
+        patch("meme_filter.onnx_utils.DirectMLWorker") as spawn,
+        patch("meme_filter.onnx_utils.log.warning"),
+        ThreadPoolExecutor(max_workers=1) as pool,
+    ):
+        cpu, worker = Mock(), spawn.return_value
+        cpu.run.return_value = ["cpu"]
+        worker.load.side_effect = slow_load
+        backend = InferenceBackend()
+        backend.load(Path("encoder.onnx"))
+        backend.load(Path("yolo.onnx"))
+        change = pool.submit(backend.select, "directml")
+        assert started.wait(3)
+        assert backend.run("encoder.onnx", cpu, None, {}) == ["cpu"]
+        resume.set()
+        change.result(timeout=3)
+        assert backend.active == "directml" and worker.load.call_count == 2
+        backend.select("auto")
+        assert backend.requested == "auto" and backend.active == "directml"
+        spawn.assert_called_once()
+        backend.select("cpu")
+        worker.close.assert_called_once()
+        assert backend.active == "cpu"
+        worker.load.side_effect = RuntimeError("test GPU error")
+        backend.select("directml")
+        assert backend.failed and backend.active == "cpu"
+        worker.load.side_effect = None
+        backend.select("directml")
+        assert not backend.failed and backend.active == "directml"
+        backend.close()
+    print("[PASS] Live CPU/GPU switching, non-blocking initialization, retry and persistence verified")
+
+
 def test_detection_fps():
     from queue import Empty, Queue
 
@@ -2220,7 +2383,7 @@ def test_update_check(port):
     print("[PASS] Stable release comparison, unpublished builds and offline checks verified!")
 
 
-def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
+def run_web_studio_and_gui_tests(run_heavy_integration: bool = True, backend: str = "cpu"):
     # 1. Test Multi-Pack Web Studio HTTP server routes + Pack API + Virtual Cam API + SFX + 4-cut Strip + Snapshots + MJPEG
     renderer = MemeRenderer(base_dir=BASE_DIR, pack_id="classic")
     ctrl_log = []
@@ -2264,6 +2427,8 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
                 ("/", b"fpsReadout"),
                 ("/", b'data-cv-fps="0"'),
                 ("/app.js", b"cv_fps_limit"),
+                ("/", b'data-backend="directml"'),
+                ("/app.js", b"syncBackend"),
                 ("/", b"btnCaptureMenu"),
                 ("/", b"capturePopover"),
                 ("/", b"btnStrip"),
@@ -2375,6 +2540,7 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
             face_expr_every=1,
             video_mode=False,
             face_expressions_enabled=True,
+            backend=backend,
         )
         assert det.face_expr_analyzer.has_emotion_model, "EmotiEffLib ONNX missing!"
         assert det.face_expr_analyzer.has_au_model, "LibreFace AU ONNX missing!"
@@ -2396,11 +2562,21 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True):
             sig = det.extract_signals(img, now=1.0, force_cup_check=True, force_face_expr_check=True)
             got, _, reason, _ = classify_meme(sig, baseline=det.personal.baseline, face_expressions_enabled=True, pack_id="classic")
             assert got == expected, f"Real photo {fname}: expected {expected}, got {got} ({reason})"
+            assert det.backend.active == backend, f"Expected {backend}, got {det.backend.active}"
             print(f"  [REAL MATCH] {fname:30s} -> {got} ({reason})")
 
         # Render Desktop Zine UI previews (held-cup + First-Run Calibration Prompt stamp diff + Thinking Monkey hot-switch!)
         from meme_filter.renderer import draw_debug_on_cam
         im_cup = cv2.imread(str(classic_assets / "hide_the_pain_harold.jpg"))
+        if backend == "directml":
+            # Simulate a native driver crash without touching the user's display driver.
+            proc = det.backend._worker._process
+            proc.kill()
+            proc.wait(timeout=5)
+            det.reset_temporal_state()
+            sig = det.extract_signals(im_cup, force_cup_check=True, force_face_expr_check=True)
+            assert det.backend.active == "cpu" and sig.cup_is_held
+            print("[PASS] GPU worker exit recovered on the same frame using CPU")
         det.reset_temporal_state()
         for step in range(4):
             res_cup = det.process_frame(im_cup, now=2.0 + step * 0.08)
@@ -2727,7 +2903,10 @@ if __name__ == "__main__":
 
     ap = argparse.ArgumentParser(description="Meme Booth automated test suite")
     ap.add_argument("--fast", "--unit-only", dest="fast", action="store_true", help="Skip heavy real-photo AI model downloads (CI fast job)")
+    ap.add_argument("--directml", action="store_true", help="Require Windows DirectML for bundled photos and test worker failure")
     cli = ap.parse_args()
+    if cli.fast and cli.directml:
+        ap.error("--directml requires the full integration suite")
 
     run_unit_tests()
     test_pack_spec_and_declarative_engine()
@@ -2738,6 +2917,9 @@ if __name__ == "__main__":
     test_virtual_camera()
     test_photobooth_strip()
     test_animated_media()
+    test_backend_launcher()
+    test_inference_backend()
+    test_backend_switching()
     test_detection_fps()
     test_multi_person()
-    run_web_studio_and_gui_tests(run_heavy_integration=not cli.fast)
+    run_web_studio_and_gui_tests(run_heavy_integration=not cli.fast, backend="directml" if cli.directml else "cpu")

@@ -23,10 +23,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n>Meme Booth — Automatic pose detection</title>
-  <link rel="stylesheet" href="/styles.css?v=33" />
+  <link rel="stylesheet" href="/styles.css?v=34" />
   <script defer src="/i18n.js"></script>
   <script defer src="/sfx.js?v=25"></script>
-  <script defer src="/app.js?v=38"></script>
+  <script defer src="/app.js?v=39"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -286,6 +286,19 @@
                   <span class="menu-pill" id="pillDebug" data-i18n>OFF</span>
                 </button>
               </div>
+
+              <section class="backend-settings" aria-labelledby="backendTitle">
+                <div class="backend-heading">
+                  <strong id="backendTitle" data-i18n>AI processor</strong>
+                  <span id="backendStatus" role="status"></span>
+                </div>
+                <div class="stamp-group" role="group" aria-labelledby="backendTitle" aria-describedby="backendHint">
+                  <button type="button" class="stamp-tab" data-backend="cpu" aria-pressed="false" disabled data-i18n>CPU</button>
+                  <button type="button" class="stamp-tab" data-backend="directml" aria-pressed="false" disabled data-i18n>GPU</button>
+                  <button type="button" class="stamp-tab" data-backend="auto" aria-pressed="false" disabled data-i18n>Automatic</button>
+                </div>
+                <small id="backendHint" class="hidden"></small>
+              </section>
 
               <section class="fps-settings" aria-labelledby="fpsTitle">
                 <div class="menu-item-copy">

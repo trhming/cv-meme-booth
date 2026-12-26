@@ -12,12 +12,15 @@ Works on Windows, Linux, and macOS using any installed Python 3.8+ (stdlib only)
 
 from __future__ import annotations
 
+import argparse
 import json
 import platform
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from meme_filter.directml import DML_VERSION, runtime_dir
 
 BASE_DIR = Path(__file__).resolve().parent
 VENV_DIR = BASE_DIR / ".venv"
@@ -256,6 +259,27 @@ def ensure_assets(py: Path):
     run_cmd([str(py), "-m", "meme_filter.pack_engine.validator"])
 
 
+def ensure_directml(py: Path):
+    """Install the Windows-only ONNX wheel outside the CPU import path."""
+    if not is_windows():
+        raise RuntimeError("DirectML requires Windows")
+    target = runtime_dir(VENV_DIR)
+    if not (target / "onnxruntime" / "__init__.py").is_file():
+        print("[setup] Installing the optional DirectML runtime...")
+        uv = find_uv()
+        installer = [uv, "pip", "install", "--python", str(py)] if uv else [str(py), "-m", "pip", "install"]
+        run_cmd(installer + [
+            "--target", str(target), "--only-binary", ":all:", "--no-deps",
+            f"onnxruntime-directml=={DML_VERSION}",
+        ])
+    # Check in a fresh interpreter so even a failed DLL import cannot affect CPU startup.
+    run_cmd([str(py), "-c", (
+        "import sys; sys.path.insert(0, sys.argv[1]); import onnxruntime as ort; "
+        "sys.exit(0 if 'DmlExecutionProvider' in ort.get_available_providers() else 1)"
+    ), str(target)])
+    print(f"[ok] DirectML runtime {DML_VERSION} ready")
+
+
 def main() -> int:
     raw_args = sys.argv[1:]
     setup_only = False
@@ -265,6 +289,10 @@ def main() -> int:
             setup_only = True
         else:
             app_args.append(a)
+
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument("--backend", default="cpu", choices=("cpu", "auto", "directml"))
+    options, _ = parser.parse_known_args(app_args)
 
     # Prioritize Web Booth by default unless user explicitly asks for --desktop, --app, or --web
     if not any(flag in app_args for flag in ("--desktop", "--app", "--web")):
@@ -276,6 +304,16 @@ def main() -> int:
     except Exception as e:
         print(f"\n[ERROR] {e}", file=sys.stderr)
         return 1
+
+    if options.backend == "directml":
+        try:
+            ensure_directml(py)
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+            print(f"[warn] DirectML setup failed: {exc}")
+            if setup_only:
+                return 1
+            print("[warn] Starting with CPU inference instead.")
+            app_args.extend(["--backend", "cpu"])
 
     if setup_only:
         print("\n[done] Setup complete! Run again without --setup-only to open Meme Booth Web.")

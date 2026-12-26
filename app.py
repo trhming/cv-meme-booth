@@ -34,6 +34,7 @@ import cv2
 import numpy as np
 
 from meme_filter.i18n import DEFAULT_LANGUAGE, LANGUAGES, get_language, set_language, tr
+from meme_filter.onnx_utils import BACKENDS
 from meme_filter.camera_sources import (
     AndroidUsbCamManager,
     PhoneCameraServer,
@@ -55,6 +56,7 @@ ENGINES = ["hybrid", "personal", "auto"]
 CAMERA_ROTATIONS = (0, 90, 180, 270)
 CV_FPS_PRESETS = (15, 24, 30, 0)
 CV_FPS_PATH = BASE_DIR / "profiles" / "cv_fps.txt"
+BACKEND_PATH = BASE_DIR / "profiles" / "inference_backend.txt"
 RES_PRESETS: list[tuple[int, int]] = [
     (640, 360),
     (640, 480),
@@ -141,18 +143,30 @@ def load_cv_fps(path: Path) -> int:
     return fps if fps in CV_FPS_PRESETS else 0
 
 
-def save_cv_fps(path: Path, fps: int) -> None:
+def load_backend(path: Path) -> str:
+    try:
+        value = path.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        return "cpu"
+    return value if value in BACKENDS else "cpu"
+
+
+def save_preference(path: Path, value: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
     try:
         with tmp:
-            tmp.write(f"{fps}\n".encode("ascii"))
+            tmp.write(f"{value}\n".encode("ascii"))
         Path(tmp.name).replace(path)
     finally:
         Path(tmp.name).unlink(missing_ok=True)
 
 
-def parse_args(argv: list[str] | None = None, *, default_cv_fps: int = 0) -> argparse.Namespace:
+def save_cv_fps(path: Path, fps: int) -> None:
+    save_preference(path, str(fps))
+
+
+def parse_args(argv: list[str] | None = None, *, default_cv_fps: int = 0, default_backend: str = "cpu") -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Meme Booth Multi-Pack CV Studio (Classic 21 + Thinking Monkey 17+1)")
     p.add_argument("--lang", choices=LANGUAGES, default=DEFAULT_LANGUAGE, help="Initial UI language (default: %(default)s)")
     p.add_argument("--pack", default=DEFAULT_PACK_ID, help="Initial meme pack ID from packs/ (default: classic)")
@@ -181,6 +195,8 @@ def parse_args(argv: list[str] | None = None, *, default_cv_fps: int = 0) -> arg
     p.add_argument("--virtual-cam-flip", action="store_true", help="Flip Virtual Camera output horizontally")
     p.add_argument("--two-people", action="store_true", help="Enable simultaneous 2-person detection (up to 2 faces & 4 hands)")
     p.add_argument("--cv-fps", type=float, default=default_cv_fps, help="Override the saved detection FPS limit for this run (0 = unlimited)")
+    p.add_argument("--backend", choices=BACKENDS, default=default_backend,
+                   help="Override the saved ONNX backend for this run (initial default: cpu)")
     args = p.parse_args(argv)
     if not math.isfinite(args.cv_fps) or args.cv_fps < 0:
         p.error("--cv-fps must be a finite, non-negative number")
@@ -436,7 +452,7 @@ def switch_camera_resolution(
 
 
 def main() -> int:
-    args = parse_args(default_cv_fps=load_cv_fps(CV_FPS_PATH))
+    args = parse_args(default_cv_fps=load_cv_fps(CV_FPS_PATH), default_backend=load_backend(BACKEND_PATH))
     init_pack_id = normalize_pack_id(args.pack)
 
     print(f"Initializing Meme Booth Multi-Pack V3 (initial pack: {init_pack_id})...")
@@ -447,7 +463,9 @@ def main() -> int:
         detection_mode=args.engine,
         face_expressions_enabled=not args.no_face_memes,
         max_people=2 if args.two_people else 1,
+        backend=args.backend,
     )
+    print(f"[inference] Active ONNX backend: {detector.backend.active} (requested: {args.backend})")
     renderer = MemeRenderer(base_dir=BASE_DIR, pack_id=init_pack_id)
     print(
         f"Loaded [{renderer.pack.id}] {len(renderer.images)}/{len(renderer.catalog)} images | "
@@ -538,6 +556,19 @@ def main() -> int:
 
     cv_worker = AsyncCVWorker(detector, target_fps=args.cv_fps)
     fps_lock = threading.Lock()
+    backend_lock = threading.Lock()
+
+    def backend_state():
+        backend = detector.backend
+        return {
+            "inference_backend": backend.active,
+            "backend_preference": backend.requested,
+            "backend_switching": backend_lock.locked(),
+            "gpu_available": backend.available,
+            "gpu_failed": backend.failed,
+            "gpu_supported": sys.platform == "win32",
+        }
+
     auto_capture = AutoCapture()
     strip_session = PhotoStripSession(total_shots=4, countdown_sec=5.0, flash_sec=0.22)
     cam_fps_times: deque[float] = deque(maxlen=25)
@@ -748,6 +779,7 @@ def main() -> int:
             "fps": round(display_fps, 1),
             "cv_fps": 0.0,
             "cv_fps_limit": state["cv_fps_limit"],
+            **backend_state(),
             "cam_w": cam_w,
             "cam_h": cam_h,
             "res_presets": [f"{w}x{h}" for w, h in RES_PRESETS],
@@ -971,6 +1003,22 @@ def main() -> int:
                 state["engine_idx"] = (state["engine_idx"] + 1) % len(ENGINES)
                 detector.detection_mode = ENGINES[state["engine_idx"]]
                 set_toast(tr("Engine changed to {}", tr(ENGINE_LABELS[detector.detection_mode])))
+            elif key == "inference_backend":
+                if value not in BACKENDS:
+                    return {"error": "Invalid inference backend"}
+                if not backend_lock.acquire(blocking=False):
+                    return {**backend_state(), "toast": tr("Switching AI processor…")}
+                toast = ""
+                try:
+                    detector.backend.select(value)
+                    if value != "directml" or detector.backend.active == "directml":
+                        try:
+                            save_preference(BACKEND_PATH, value)
+                        except OSError:
+                            toast = tr("Could not save the AI processor setting. It applies to this session only.")
+                finally:
+                    backend_lock.release()
+                return {**backend_state(), "toast": toast}
             elif key == "cv_fps_limit":
                 if value not in {str(fps) for fps in CV_FPS_PRESETS}:
                     return {"error": "Invalid detection FPS preset"}

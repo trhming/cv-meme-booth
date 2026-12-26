@@ -1,4 +1,4 @@
-"""Fast CPU YOLO11n / YOLOv8n ONNX detector for held COCO objects (default: cups, wine glasses & smartphones)."""
+"""YOLO11n / YOLOv8n ONNX detector for held COCO objects (default: cups, wine glasses & smartphones)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
-from meme_filter.onnx_utils import make_onnx_session_options
+from meme_filter.onnx_utils import InferenceBackend, make_onnx_session_options
 
 # Exact COCO 80-class taxonomy matching Ultralytics YOLO11n / YOLOv8n outputs
 COCO_CLASS_NAMES: tuple[str, ...] = (
@@ -130,6 +130,7 @@ class YoloCupDetector:
         phone_threshold: float = 0.40,
         iou_threshold: float = 0.45,
         num_threads: int = 2,
+        backend: InferenceBackend | None = None,
     ):
         self.model_path = Path(model_path)
         self.score_threshold = score_threshold
@@ -146,6 +147,8 @@ class YoloCupDetector:
         inp = self.session.get_inputs()[0]
         self.input_name = inp.name
         self.input_size = int(inp.shape[2]) if isinstance(inp.shape[2], int) else 640
+        self.backend = backend or InferenceBackend()
+        self.backend.load(self.model_path)
 
     def detect_all_objects(
         self,
@@ -159,7 +162,7 @@ class YoloCupDetector:
         rgb = cv2.cvtColor(padded, cv2.COLOR_BGR2RGB)
         blob = (rgb.astype(np.float32) * (1.0 / 255.0)).transpose(2, 0, 1)[None, ...]
 
-        out = self.session.run(None, {self.input_name: blob})[0]
+        out = self.backend.run(self.model_path.name, self.session, None, {self.input_name: blob})[0]
         preds = out[0].T  # [8400, 84]
 
         def _extract_group(
