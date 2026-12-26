@@ -281,7 +281,7 @@ def ensure_directml(py: Path):
 
 
 def ensure_gpu_landmarks(py: Path):
-    """Export only on explicit Full GPU setup, outside the CPU environment."""
+    """Export for explicit Full GPU or NPU landmark setup."""
     if not landmarks_ready(MODELS_DIR):
         target = VENV_DIR / "gpu-convert"
         if not all((target / pkg / "__init__.py").is_file() for pkg in ("tflite", "onnx")):
@@ -340,7 +340,7 @@ def main() -> int:
     if options.npu or (options.backend == "npu" and options.npu is None):
         from meme_filter.npu import qualified
 
-        if setup_only or not qualified(MODELS_DIR):
+        if setup_only or options.include_landmarks or not qualified(MODELS_DIR):
             convert_dir = VENV_DIR / "gpu-convert"
             if not (convert_dir / "onnx" / "__init__.py").is_file():
                 try:
@@ -352,6 +352,10 @@ def main() -> int:
                     print(f"[warn] Optional onnx package install skipped for NPU setup: {exc}")
             probe = [str(py), "-m", "meme_filter.npu"]
             if options.include_landmarks:
+                try:
+                    ensure_gpu_landmarks(py)
+                except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+                    print(f"[warn] Landmark export failed. Testing available groups only: {exc}")
                 probe.append("--include-landmarks")
             rc = subprocess.call(probe, cwd=str(BASE_DIR))
             if setup_only:

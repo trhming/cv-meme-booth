@@ -2130,6 +2130,21 @@ def test_adaptive_object_scans():
         raw, conf, reason, _ = classify_meme(sig, pack_id="classic")
         return sig, det.smoother.update(now, raw, conf, reason)[0]
 
+    # Only missing groups should be submitted to MediaPipe. Empty lists are final.
+    reset()
+    det._pool = ImmediatePool()
+    det.face_landmarker, det.hand_landmarker, det.pose_landmarker = Mock(), Mock(), Mock()
+    old_hand = det.hand_landmarker
+    det.face_landmarker.detect_for_video.return_value = SimpleNamespace(face_landmarks=[])
+    det.pose_landmarker.detect_for_video.return_value = SimpleNamespace(pose_landmarks=[])
+    det.backend.landmarks.return_value = [None, [], None]
+    det.extract_signals(frames[0], now=0)
+    old_hand.close.assert_called_once()
+    old_hand.detect_for_video.assert_not_called()
+    det.face_landmarker.detect_for_video.assert_called_once()
+    det.pose_landmarker.detect_for_video.assert_called_once()
+    assert det.hand_landmarker is None
+
     for fps in (15, 30):
         reset()
         for _ in range(fps):
@@ -2417,7 +2432,7 @@ def test_full_gpu():
         detector.return_value = [[], [], []]
         rgb = np.zeros((120, 160, 3), np.uint8)
         assert backend.landmarks(rgb, 2, 1.0) == [[], [], []]
-        detector.assert_called_once_with(rgb, 2, 1.0)
+        detector.assert_called_once_with(rgb, 2, 1.0, {"face", "hand", "pose"})
         detector.side_effect = TimeoutError("driver stalled")
         assert backend.landmarks(rgb, 2, 1.1) is None
         assert backend.failed and backend.active == "cpu"
@@ -2475,6 +2490,17 @@ def test_npu_backend():
             assert npu.configure(runtime, opts, Path(tmp)) == (VITIS, None)
             opts.add_provider_for_devices.assert_called_once()
 
+    # A small relative error can hide a lost hand or swapped handedness.
+    hand = np.full(65, 100.0, np.float32)
+    hand[63:] = [.92, .8]
+    actual = hand.copy()
+    actual[63:] = 0
+    assert np.linalg.norm(actual - hand) / np.linalg.norm(hand) < .01
+    assert "presence" in npu._landmark_mismatch("hand_landmarks_detector.onnx", actual, hand)
+    actual[63] = hand[63]
+    assert "Handedness" in npu._landmark_mismatch("hand_landmarks_detector.onnx", actual, hand)
+    assert not npu._landmark_mismatch("hand_landmarks_detector.onnx", hand, hand)
+
     ref = np.array([1.0, 2.0, 3.0], dtype=np.float32)
     nodes, err, cos = check_results(
         [{"cat": "Node", "args": {"provider": VITIS}}],
@@ -2523,7 +2549,16 @@ def test_npu_backend():
 
         qual = qualified(models, report)
         assert CORE_MODELS[0] in qual and CORE_MODELS[1] not in qual
-        assert qualified_landmarks(qual)
+        assert qualified_landmarks(qual) == {"face", "hand", "pose"}
+        partial = dict(qual)
+        partial.pop("face_blendshapes.onnx")
+        partial.pop("pose_detector.onnx")
+        assert qualified_landmarks(partial, models) == {"hand"}
+        data["hand_detector.onnx"]["rejection"] = "Slower than CPU"
+        report.write_text(json.dumps(data), encoding="utf-8")
+        assert qualified_landmarks(qualified(models, report)) == {"face", "pose"}
+        del data["hand_detector.onnx"]["rejection"]
+        report.write_text(json.dumps(data), encoding="utf-8")
         with patch("meme_filter.npu._drivers", return_value=["different-driver"]):
             assert not qualified(models, report)
         with patch("meme_filter.npu.RECIPE", "new-recipe"):
@@ -2585,6 +2620,26 @@ def test_npu_backend():
             backend.set_npu(False)
             assert backend.active == "cpu" and not backend.has_landmark_pipeline
             backend.close()
+
+            # Hand can run independently. An empty result must not cause duplicate inference.
+            with patch("meme_filter.onnx_utils.qualified", return_value=partial):
+                hand_tracker, gpu_tracker = Mock(), Mock()
+                hand_tracker.detect.return_value = [None, [], None]
+                gpu_tracker.detect.return_value = [["face"], None, ["pose"]]
+                pipeline.side_effect = [hand_tracker, gpu_tracker]
+                backend = InferenceBackend("cpu", models, npu=True)
+                assert backend.npu_landmark_groups == {"hand"}
+                assert backend.landmarks(rgb, 1, None) == [None, [], None]
+                with patch("meme_filter.onnx_utils.directml_installed", return_value=True):
+                    backend.select("full-gpu")
+                    assert backend.landmarks(rgb, 2, 1.0) == [["face"], [], ["pose"]]
+                    gpu_tracker.detect.assert_called_once_with(rgb, 2, 1.0, {"face", "pose"})
+                    hand_tracker.detect.side_effect = TimeoutError()
+                    gpu_tracker.detect.return_value = [["face"], ["hand"], ["pose"]]
+                    assert backend.landmarks(rgb, 2, 1.1) == [["face"], ["hand"], ["pose"]]
+                    assert not backend.npu_enabled and not backend._gpu_deferred
+                backend.close()
+                pipeline.side_effect = None
 
             with patch("meme_filter.onnx_utils.qualified", return_value={LANDMARK_FILES[0]: VITIS}):
                 backend = InferenceBackend("cpu", models, npu=True)

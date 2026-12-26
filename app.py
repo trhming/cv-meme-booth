@@ -592,6 +592,7 @@ def main() -> int:
             "npu_available": bool(backend.npu_models),
             "npu_models": backend.npu_model_count,
             "npu_landmarks": backend.npu_landmarks_available,
+            "npu_landmark_groups": sorted(backend.npu_landmark_groups),
             "npu_provider": backend.npu_provider,
             "npu_supported": npu_platform_supported(),
             "apple_silicon": sys.platform == "darwin" and platform.machine() == "arm64",

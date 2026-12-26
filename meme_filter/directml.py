@@ -23,7 +23,15 @@ def landmark_paths(models: Path):
     return [models / "full-gpu-v1" / (name + ".onnx") for name in LANDMARK_MODELS]
 
 
-def landmarks_ready(models: Path) -> bool:
+def landmarks_ready(models: Path, group: str | None = None) -> bool:
+    if group is not None:
+        try:
+            task = "pose_landmarker_full" if group == "pose" else f"{group}_landmarker"
+            stamp = (models / f"{task}.task").stat().st_mtime_ns
+            files = [p for p in landmark_paths(models) if p.name.startswith(group + "_")]
+            return bool(files) and all(p.stat().st_mtime_ns >= stamp and p.stat().st_size for p in files)
+        except OSError:
+            return False
     try:
         source_time = max((models / f"{name}.task").stat().st_mtime_ns for name in
                           ("face_landmarker", "hand_landmarker", "pose_landmarker_full"))

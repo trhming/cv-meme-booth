@@ -29,6 +29,10 @@ CORE_MODELS = (
 )
 MODELS = CORE_MODELS
 LANDMARK_FILES = tuple(f"{name}.onnx" for name in LANDMARK_MODELS)
+LANDMARK_GROUPS = {
+    kind: tuple(name for name in LANDMARK_FILES if name.startswith(kind + "_"))
+    for kind in ("face", "hand", "pose")
+}
 ALL_MODELS = CORE_MODELS + LANDMARK_FILES
 
 REPORT = ROOT / "profiles" / "npu-v1.json"
@@ -244,18 +248,51 @@ VALIDATION = ("hide_the_pain_harold.jpg", "the_rock_eyebrow.png", "speed_trying_
               "shocked_black_guy.jpg", "roll_safe.jpg", "absolute_cinema.jpg")
 
 
+def _landmark_samples(src, photos):
+    """Replay the exported tracker on CPU to collect real ROIs and blendshape inputs."""
+    import cv2
+    import onnxruntime as ort
+    from meme_filter.gpu_landmarks import LandmarkPipeline
+    from meme_filter.onnx_utils import make_onnx_session_options
+
+    group = src.name.split("_")[0]
+    sessions, feeds = {}, []
+
+    class Capture:
+        def run(self, name, outputs, feed):
+            if name == src.name:
+                feeds.append({key: value.copy() for key, value in feed.items()})
+            if name not in sessions:
+                sessions[name] = ort.InferenceSession(
+                    str(src.parent / name), sess_options=make_onnx_session_options(2),
+                    providers=["CPUExecutionProvider"])
+            return sessions[name].run(outputs, feed)
+
+    tracker = LandmarkPipeline(Capture(), src.parent.parent, groups=(group,))
+    for photo in photos:
+        image = cv2.imread(str(photo))
+        if image is None:
+            continue
+        h, w = image.shape[:2]
+        if w > 480:
+            image = cv2.resize(image, (480, max(1, int(480 * h / w))), interpolation=cv2.INTER_AREA)
+        tracker.detect(cv2.cvtColor(image, cv2.COLOR_BGR2RGB), 1, None, (group,))
+    if len(feeds) < 3:
+        raise ValueError(f"Insufficient {group} samples ({len(feeds)})")
+    return feeds
+
+
 def _samples(src: Path, input_name: str, shape: list[int], *, validation=False):
     """Use the same face alignment and letterboxing as the live detector."""
     import cv2
     import numpy as np
     from contextlib import ExitStack
 
-    if len(shape) != 4:
-        rng = np.random.default_rng(73 if validation else 42)
-        return [{input_name: rng.random(shape, dtype=np.float32)} for _ in range(6)]
     assets = ROOT / "packs" / "classic" / "assets"
     photos = ([assets / name for name in VALIDATION] if validation else
               sorted(p for p in assets.glob("*.jpg") if p.name not in VALIDATION))
+    if src.name in LANDMARK_FILES:
+        return _landmark_samples(src, photos)
     samples = []
     with ExitStack() as stack:
         if src.name in CORE_MODELS[:3]:
@@ -291,12 +328,7 @@ def _samples(src: Path, input_name: str, shape: list[int], *, validation=False):
                 rgb = cv2.cvtColor(padded, cv2.COLOR_BGR2RGB)
                 tensor = (rgb.astype(np.float32) * (1 / 255)).transpose(2, 0, 1)[None]
             else:
-                h, w = shape[1:3] if shape[-1] == 3 else shape[2:]
-                rgb = cv2.cvtColor(cv2.resize(img, (w, h)), cv2.COLOR_BGR2RGB)
-                tensor = rgb.astype(np.float32) / 255
-                if src.name in ("face_detector.onnx", "pose_detector.onnx"):
-                    tensor = tensor * 2 - 1
-                tensor = (tensor if shape[-1] == 3 else tensor.transpose(2, 0, 1))[None]
+                raise ValueError(f"Unsupported model {src.name}")
             samples.append({input_name: np.ascontiguousarray(tensor)})
     if len(samples) < 3:
         raise ValueError("Insufficient bundled samples for NPU qualification")
@@ -314,6 +346,20 @@ def _prepare_vitis_qdq(src: Path, key: str) -> Path:
         return target
 
     model = onnx.load(str(src))
+    per_channel_landmark = src.name in ("hand_landmarks_detector.onnx", "pose_landmarks_detector.onnx",
+                                        "pose_detector.onnx")
+    if per_channel_landmark:
+        # Per-axis DequantizeLinear requires opset 13. Preserve FP32 output heads.
+        model = onnx.version_converter.convert_version(model, 13)
+    if src.name == "face_blendshapes.onnx":
+        # Vitis requires explicit axes even when ONNX defaults to all axes.
+        sizes = {t.name: t.dims[0] for t in model.graph.initializer if len(t.dims) == 1}
+        for index, node in enumerate(model.graph.node):
+            if node.op_type == "Slice" and len(node.input) == 3:
+                axes = list(range(sizes[node.input[1]]))
+                key = f"slice_axes_{index}"
+                model.graph.initializer.append(onnx.helper.make_tensor(key, onnx.TensorProto.INT64, [len(axes)], axes))
+                node.input.append(key)
     for inp_v in model.graph.input:
         for dim in inp_v.type.tensor_type.shape.dim:
             if dim.dim_param:
@@ -338,6 +384,9 @@ def _prepare_vitis_qdq(src: Path, key: str) -> Path:
         inp = cpu.get_inputs()[0]
         shape = [dim if isinstance(dim, int) and dim > 0 else 1 for dim in inp.shape]
         samples = _samples(src, inp.name, shape)
+        if per_channel_landmark:
+            import numpy as np
+            samples += [{inp.name: np.flip(f[inp.name], axis=2).copy()} for f in samples]
         del cpu
 
         class _Reader(CalibrationDataReader):
@@ -357,11 +406,13 @@ def _prepare_vitis_qdq(src: Path, key: str) -> Path:
             str(tmp_static),
             str(tmp_qdq),
             _Reader(samples),
+            op_types_to_quantize=(["Conv", "Clip", "Add", "Pad", "Relu"] if per_channel_landmark else
+                                  ["Conv"] if src.name == "face_blendshapes.onnx" else []),
             quant_format=QuantFormat.QDQ,
             activation_type=QuantType.QUInt8,
             weight_type=QuantType.QInt8,
             nodes_to_exclude=exclude,
-            per_channel=src.name == "yolo11n.onnx",
+            per_channel=per_channel_landmark or src.name == "yolo11n.onnx",
             extra_options={"ActivationSymmetric": False, "WeightSymmetric": True},
         )
         os.replace(tmp_qdq, target)
@@ -460,7 +511,7 @@ def configure(ort, opts, cache: Path, cache_key: str = "model"):
     raise RuntimeError("No compatible NPU provider found")
 
 
-def check_results(events, provider: str, actual, reference, *, quantized: bool = False):
+def check_results(events, provider: str, actual, reference, *, quantized: bool = False, measure_only=False):
     import numpy as np
 
     nodes = [e for e in events if e.get("cat") == "Node" and e.get("args", {}).get("provider") == provider]
@@ -472,6 +523,10 @@ def check_results(events, provider: str, actual, reference, *, quantized: bool =
     act_norm = float(np.linalg.norm(actual))
     error = float(np.linalg.norm(actual - reference) / max(ref_norm, 1e-6))
     cosine = float(np.dot(actual.ravel(), reference.ravel()) / max(act_norm * ref_norm, 1e-6))
+    if not np.isfinite([error, cosine]).all():
+        raise ValueError("Invalid output comparison")
+    if measure_only:
+        return len(nodes), error, cosine
     if quantized:
         if not (error <= 0.10 and cosine >= 0.99):
             raise ValueError(f"INT8 output drift too high (error {error:.2%}, cosine {cosine:.4f})")
@@ -540,6 +595,31 @@ def _check_detections(actual, reference, index):
             detected.remove(closest)
 
 
+def _landmark_mismatch(name, actual, reference):
+    """Large coordinate arrays can hide broken confidence and handedness outputs."""
+    from meme_filter.gpu_landmarks import weighted_boxes
+
+    if name == "hand_landmarks_detector.onnx":
+        if (actual[63] >= .55) != (reference[63] >= .55):
+            return "Hand presence differs from CPU"
+        if reference[63] >= .55 and (actual[64] > .5) != (reference[64] > .5):
+            return "Handedness differs from CPU"
+    elif name == "pose_landmarks_detector.onnx":
+        if (actual[195] >= .5) != (reference[195] >= .5):
+            return "Pose presence differs from CPU"
+    elif name == "face_landmarks_detector.onnx":
+        if (actual[-1] >= 0) != (reference[-1] >= 0):
+            return "Face presence differs from CPU"
+    elif name.endswith("_detector.onnx"):
+        kind = name.split("_")[0]
+        size = {"face": 128, "hand": 192, "pose": 224}[kind]
+        threshold, overlap, limit = (.58, .3, 2) if kind == "hand" else (.5, .5, 1)
+        counts = [len(list(weighted_boxes(x, size, threshold, overlap, limit))) for x in (actual, reference)]
+        if counts[0] != counts[1]:
+            return f"{kind.title()} count differs from CPU"
+    return ""
+
+
 def _benchmark(cpu, session, outputs, feeds):
     """Interleave CPU and provider runs to limit warm-up and clock bias."""
     import numpy as np
@@ -597,10 +677,17 @@ def verified_session(path: Path):
         providers=["CPUExecutionProvider"],
     )
     error, cosine = 0.0, 1.0
+    rejection = ""
     for i, feed in enumerate(feeds):
         reference, = cpu.run(outputs, feed)
         actual, = session.run(outputs, feed)
-        nodes, drift, similarity = check_results(events, provider, actual, reference, quantized=quantized)
+        if path.name in LANDMARK_FILES:
+            nodes, drift, similarity = check_results(events, provider, actual, reference, quantized=quantized, measure_only=True)
+            if (drift > (0.10 if quantized else 0.05) or (quantized and similarity < 0.99)):
+                rejection = rejection or "Landmark output drift exceeds tolerance"
+            rejection = _landmark_mismatch(path.name, actual, reference) or rejection
+        else:
+            nodes, drift, similarity = check_results(events, provider, actual, reference, quantized=quantized)
         error, cosine = max(error, drift), min(cosine, similarity)
         if path.name == "yolo11n.onnx":
             _check_detections(actual, reference, i)
@@ -609,7 +696,7 @@ def verified_session(path: Path):
 
     (cpu_ms, cpu_p95), (provider_ms, provider_p95) = _benchmark(cpu, session, outputs, feeds)
     if provider_ms >= cpu_ms:
-        raise ValueError(f"Slower than CPU ({provider_ms:.2f} ms vs {cpu_ms:.2f} ms)")
+        rejection = (rejection + ", " if rejection else "") + "Slower than CPU"
 
     return session, {
         "input_name": inp.name,
@@ -622,6 +709,7 @@ def verified_session(path: Path):
         "cosine": round(cosine, 5),
         "quantized": quantized,
         "validation_samples": len(feeds),
+        "rejection": rejection,
         "cpu_p95_ms": cpu_p95,
         "provider_p95_ms": provider_p95,
         "cpu_ms": cpu_ms,
@@ -633,8 +721,9 @@ def verified_session(path: Path):
 
 def fingerprint(path: Path):
     stat = path.stat()
+    recipe = RECIPE + "-tracker4" if path.name in LANDMARK_FILES else RECIPE
     return [stat.st_size, stat.st_mtime_ns, sys.platform, platform.machine(), platform.release(),
-            platform.version(), _drivers(), RECIPE]
+            platform.version(), _drivers(), recipe]
 
 
 def qualified(models: Path, report: Path = REPORT) -> dict[str, str]:
@@ -647,7 +736,7 @@ def qualified(models: Path, report: Path = REPORT) -> dict[str, str]:
             if not isinstance(entry, dict):
                 continue
             provider = entry.get("provider")
-            if provider not in PROVIDERS:
+            if entry.get("rejection") or entry.get("error") or provider not in PROVIDERS:
                 continue
             mp = model_path(models, name)
             if not mp.is_file():
@@ -659,9 +748,11 @@ def qualified(models: Path, report: Path = REPORT) -> dict[str, str]:
         return {}
 
 
-def qualified_landmarks(npu_models: dict[str, str]) -> bool:
-    """Return True when all seven exported MediaPipe landmark ONNX models are qualified."""
-    return all(name in npu_models for name in LANDMARK_FILES)
+def qualified_landmarks(npu_models, models_dir=None):
+    """Return complete, current tracker groups. Partial groups never own a frame."""
+    return frozenset(group for group, files in LANDMARK_GROUPS.items()
+                     if all(name in npu_models for name in files)
+                     and (models_dir is None or landmarks_ready(models_dir, group)))
 
 
 def probe(
@@ -673,8 +764,12 @@ def probe(
     only_models: list[str] | None = None,
 ) -> int:
     candidates: list[str] = list(CORE_MODELS)
-    if include_landmarks and landmarks_ready(models_dir):
-        candidates.extend(LANDMARK_FILES)
+    if include_landmarks:
+        for group, files in LANDMARK_GROUPS.items():
+            if landmarks_ready(models_dir, group):
+                candidates.extend(files)
+            else:
+                print(f"[NPU] Skipping missing or outdated {group} export")
     if only_models:
         allowed = {Path(m).name for m in only_models}
         candidates = [name for name in candidates if name in allowed]
@@ -701,6 +796,8 @@ def probe(
         try:
             result = worker.inspect_model(path, timeout=timeout)
             results[name] = dict(result, fingerprint=fingerprint(path))
+            if result.get("rejection"):
+                print("  Rejected:", result["rejection"], flush=True)
             prec = "INT8" if result.get("quantized") else "FP32"
             print(
                 f"  {result['provider']} [{prec}] {result['nodes']} nodes, "
@@ -727,14 +824,20 @@ def probe(
     qual = qualified(models_dir, report)
     core_q = sum(1 for m in CORE_MODELS if m in qual)
     lm_q = sum(1 for m in LANDMARK_FILES if m in qual)
-    lm_total = len(LANDMARK_FILES) if (include_landmarks and landmarks_ready(models_dir)) else 0
+    lm_total = len(LANDMARK_FILES) if include_landmarks else 0
+    groups = qualified_landmarks(qual, models_dir)
+    if include_landmarks:
+        for group, files in LANDMARK_GROUPS.items():
+            passed = sum(name in qual for name in files)
+            status = "NPU" if group in groups else "base backend"
+            print(f"[NPU] {group}: {passed}/{len(files)} qualified, {status}")
     print(
         f"[NPU] Qualified: {core_q}/{len(CORE_MODELS)} core"
         + (f", {lm_q}/{lm_total} landmarks" if lm_total else "")
         + f" ({len(qual)} total). Report: {report.relative_to(ROOT) if report.is_relative_to(ROOT) else report}",
         flush=True,
     )
-    return 0 if qual else 1
+    return 0 if core_q or groups else 1
 
 
 def main(argv: list[str] | None = None) -> int:

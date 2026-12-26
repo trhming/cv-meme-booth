@@ -177,11 +177,12 @@ def refine_pose(points, heatmap):
 class LandmarkPipeline:
     """One tracker per GPU worker. Discard tracking on mode/stream changes."""
 
-    def __init__(self, worker, models):
+    def __init__(self, worker, models, groups=("face", "hand", "pose")):
         from mediapipe.tasks.python.vision.face_landmarker import Blendshapes
 
         self.worker = worker
-        self.rotation = FaceRotation(models / "face_landmarker.task")
+        self.groups = groups
+        self.rotation = FaceRotation(models / "face_landmarker.task") if "face" in groups else None
         self.names = ["_neutral" if not b.value else b.name.split("_")[0].lower() +
                       "".join(word.title() for word in b.name.split("_")[1:]) for b in Blendshapes]
         self.tracks = {}
@@ -266,7 +267,9 @@ class LandmarkPipeline:
         blend = self.run("face_blendshapes", points[BLEND_POINTS, :2][None])
         return region, (rows(points / [w, h, w]), dict(zip(self.names, blend.tolist())), self.rotation(points, w, h))
 
-    def detect(self, rgb, count, timestamp):
+    def detect(self, rgb, count, timestamp, groups=None):
+        if groups is None:
+            groups = self.groups
         stream = (rgb.shape, count)
         if (timestamp is None or self.last is None or self.stream != stream
                 or not 0 < timestamp - self.last < .5):
@@ -277,6 +280,11 @@ class LandmarkPipeline:
         self.last, self.stream = timestamp, stream
         results = []
         for kind in ("face", "hand", "pose"):
+            if kind not in groups:
+                results.append(None)
+                self.history.pop(kind, None)
+                self.tracks.pop(kind, None)
+                continue
             items, regions = [], []
             limit = count * (2 if kind == "hand" else 1)
             def try_region(roi):

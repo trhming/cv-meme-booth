@@ -1259,66 +1259,71 @@ class MemeDetector:
         self._last_p2_signals: FrameSignals | None = None
         self._fps_times: deque[float] = deque(maxlen=25)
 
-    def _create_landmarkers(self, max_people: int) -> None:
+    def _create_landmarkers(self, max_people: int, groups=("face", "hand", "pose")) -> None:
         cpu_delegate = mp_python.BaseOptions.Delegate.CPU
         run_mode = vision.RunningMode.VIDEO if self.video_mode else vision.RunningMode.IMAGE
         n = 2 if max_people >= 2 else 1
 
-        self.face_landmarker = vision.FaceLandmarker.create_from_options(
-            vision.FaceLandmarkerOptions(
-                base_options=mp_python.BaseOptions(
-                    model_asset_path=str(self.models_dir / "face_landmarker.task"),
-                    delegate=cpu_delegate,
-                ),
-                running_mode=run_mode,
-                num_faces=n,
-                min_face_detection_confidence=0.50,
-                min_face_presence_confidence=0.50,
-                min_tracking_confidence=0.50,
-                output_face_blendshapes=True,
-                output_facial_transformation_matrixes=True,
+        if "face" in groups and self.face_landmarker is None:
+            self.face_landmarker = vision.FaceLandmarker.create_from_options(
+                vision.FaceLandmarkerOptions(
+                    base_options=mp_python.BaseOptions(
+                        model_asset_path=str(self.models_dir / "face_landmarker.task"),
+                        delegate=cpu_delegate,
+                    ),
+                    running_mode=run_mode,
+                    num_faces=n,
+                    min_face_detection_confidence=0.50,
+                    min_face_presence_confidence=0.50,
+                    min_tracking_confidence=0.50,
+                    output_face_blendshapes=True,
+                    output_facial_transformation_matrixes=True,
+                )
             )
-        )
 
-        self.hand_landmarker = vision.HandLandmarker.create_from_options(
-            vision.HandLandmarkerOptions(
-                base_options=mp_python.BaseOptions(
-                    model_asset_path=str(self.models_dir / "hand_landmarker.task"),
-                    delegate=cpu_delegate,
-                ),
-                running_mode=run_mode,
-                num_hands=2 * n,
-                min_hand_detection_confidence=0.58,
-                min_hand_presence_confidence=0.55,
-                min_tracking_confidence=0.50,
+        if "hand" in groups and self.hand_landmarker is None:
+            self.hand_landmarker = vision.HandLandmarker.create_from_options(
+                vision.HandLandmarkerOptions(
+                    base_options=mp_python.BaseOptions(
+                        model_asset_path=str(self.models_dir / "hand_landmarker.task"),
+                        delegate=cpu_delegate,
+                    ),
+                    running_mode=run_mode,
+                    num_hands=2 * n,
+                    min_hand_detection_confidence=0.58,
+                    min_hand_presence_confidence=0.55,
+                    min_tracking_confidence=0.50,
+                )
             )
-        )
 
-        pose_path = self.models_dir / "pose_landmarker_full.task"
-        if not pose_path.exists():
-            pose_path = self.models_dir / "pose_landmarker_lite.task"
-        self.pose_landmarker = vision.PoseLandmarker.create_from_options(
-            vision.PoseLandmarkerOptions(
-                base_options=mp_python.BaseOptions(
-                    model_asset_path=str(pose_path),
-                    delegate=cpu_delegate,
-                ),
-                running_mode=run_mode,
-                num_poses=n,
-                min_pose_detection_confidence=0.50,
-                min_pose_presence_confidence=0.50,
-                min_tracking_confidence=0.50,
+        if "pose" in groups and self.pose_landmarker is None:
+            pose_path = self.models_dir / "pose_landmarker_full.task"
+            if not pose_path.exists():
+                pose_path = self.models_dir / "pose_landmarker_lite.task"
+            self.pose_landmarker = vision.PoseLandmarker.create_from_options(
+                vision.PoseLandmarkerOptions(
+                    base_options=mp_python.BaseOptions(
+                        model_asset_path=str(pose_path),
+                        delegate=cpu_delegate,
+                    ),
+                    running_mode=run_mode,
+                    num_poses=n,
+                    min_pose_detection_confidence=0.50,
+                    min_pose_presence_confidence=0.50,
+                    min_tracking_confidence=0.50,
+                )
             )
-        )
 
-    def _release_landmarkers(self):
-        for lm in (self.face_landmarker, self.hand_landmarker, self.pose_landmarker):
+    def _release_landmarkers(self, groups=("face", "hand", "pose")):
+        for kind in groups:
+            attr = kind + "_landmarker"
+            lm = getattr(self, attr, None)
             if lm is not None:
                 try:
                     lm.close()
                 except Exception:
                     pass
-        self.face_landmarker = self.hand_landmarker = self.pose_landmarker = None
+                setattr(self, attr, None)
 
     def set_max_people(self, max_people: int) -> int:
         """Hot-toggle between 1-person (zero overhead) and 2-person simultaneous detection."""
@@ -1458,18 +1463,18 @@ class MemeDetector:
     def _read_cpu_landmarks(face, hand, pose):
         """Normalize MediaPipe results to the same feature inputs as DirectML."""
         faces, hands, poses = [], [], []
-        matrices = face.facial_transformation_matrixes or []
-        blends = face.face_blendshapes or []
-        for i, points in enumerate(face.face_landmarks):
+        matrices = getattr(face, "facial_transformation_matrixes", None) or []
+        blends = getattr(face, "face_blendshapes", None) or []
+        for i, points in enumerate(getattr(face, "face_landmarks", ())):
             bs = {cat.category_name: float(cat.score) for cat in blends[i]} if i < len(blends) else {}
             mat = np.asarray(matrices[i], dtype=np.float64) if i < len(matrices) else None
             faces.append(([(lm.x, lm.y, lm.z) for lm in points], bs, mat))
-        labels = hand.handedness or []
-        for i, points in enumerate(hand.hand_landmarks):
+        labels = getattr(hand, "handedness", None) or []
+        for i, points in enumerate(getattr(hand, "hand_landmarks", ())):
             label = labels[i][0].category_name if i < len(labels) and labels[i] else "Unknown"
             hands.append(([(lm.x, lm.y, lm.z) for lm in points], label))
         world = getattr(pose, "pose_world_landmarks", None) or []
-        for i, points in enumerate(pose.pose_landmarks):
+        for i, points in enumerate(getattr(pose, "pose_landmarks", ())):
             xyz = [(lm.x, lm.y, lm.z, float(lm.visibility)) for lm in world[i]] if i < len(world) else []
             poses.append(([(lm.x, lm.y, float(lm.visibility)) for lm in points], xyz))
         return faces, hands, poses
@@ -1493,24 +1498,27 @@ class MemeDetector:
         else:
             mp_bgr = bgr_frame
         rgb = cv2.cvtColor(mp_bgr, cv2.COLOR_BGR2RGB)
-        gpu_result = self.backend.landmarks(rgb, self.max_people, now if self.video_mode else None)
+        accelerated = self.backend.landmarks(rgb, self.max_people, now if self.video_mode else None)
 
         run_cup = force_cup_check or (self.cup_detect_every <= 1) or (self._frame_idx % self.cup_detect_every == 1)
 
-        # Only the CV thread changes MediaPipe ownership between frames.
-        # A GPU failure retries the same RGB frame, even on a cold CPU fallback.
-        if gpu_result is not None and self.face_landmarker is not None:
-            self._release_landmarkers()
-        if gpu_result is None:
-            if self.face_landmarker is None:
-                self._create_landmarkers(self.max_people)
+        # A missing group needs CPU inference. An empty group was already processed.
+        groups = ("face", "hand", "pose")
+        accelerated = accelerated or (None, None, None)
+        cpu_groups = {kind for kind, result in zip(groups, accelerated) if result is None}
+        self._release_landmarkers(set(groups) - cpu_groups)
+        futures = {}
+        if cpu_groups:
+            self._create_landmarkers(self.max_people, cpu_groups)
             mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-            models = (self.face_landmarker, self.hand_landmarker, self.pose_landmarker)
             if self.video_mode:
                 self._last_ts_ms = max(self._last_ts_ms + 1, int(now * 1000.0))
-                futures = [self._pool.submit(model.detect_for_video, mp_img, self._last_ts_ms) for model in models]
-            else:
-                futures = [self._pool.submit(model.detect, mp_img) for model in models]
+            for kind in cpu_groups:
+                model = getattr(self, kind + "_landmarker")
+                if self.video_mode:
+                    futures[kind] = self._pool.submit(model.detect_for_video, mp_img, self._last_ts_ms)
+                else:
+                    futures[kind] = self._pool.submit(model.detect, mp_img)
 
         def _update_obj_cache(
             detected_cups: list[CupBox],
@@ -1571,10 +1579,10 @@ class MemeDetector:
         if (force_cup_check or not self.video_mode) and run_cup:
             sync_cup_fut = _submit_object_scan()
 
-        if gpu_result is None:
-            raw_faces, raw_hands, raw_poses = self._read_cpu_landmarks(*(f.result() for f in futures))
-        else:
-            raw_faces, raw_hands, raw_poses = gpu_result
+        if futures:
+            cpu = self._read_cpu_landmarks(*(futures[k].result() if k in futures else None for k in groups))
+            accelerated = [c if a is None else a for c, a in zip(cpu, accelerated)]
+        raw_faces, raw_hands, raw_poses = accelerated
 
         faces_all = [extract_face_features(*face) for face in raw_faces]
         hands_all = []

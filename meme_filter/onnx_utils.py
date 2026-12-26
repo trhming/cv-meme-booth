@@ -9,7 +9,7 @@ from pathlib import Path
 
 import onnxruntime as ort
 
-from meme_filter.npu import LANDMARK_FILES, VITIS, model_path, qualified, qualified_landmarks
+from meme_filter.npu import LANDMARK_FILES, LANDMARK_GROUPS, VITIS, model_path, qualified, qualified_landmarks
 from meme_filter.directml import BACKENDS, ROOT, DirectMLWorker, ModelError, landmark_paths, landmarks_ready, runtime_dir
 
 log = logging.getLogger(__name__)
@@ -59,9 +59,11 @@ class InferenceBackend:
         # Leave that work on DirectML rather than moving the tail back to CPU.
         if self._worker is not None and models.get("yolo11n.onnx") == VITIS:
             del models["yolo11n.onnx"]
-        if not (qualified_landmarks(models) and landmarks_ready(self._models_dir)):
-            for name in LANDMARK_FILES:
-                models.pop(name, None)
+        ready = qualified_landmarks(models, self._models_dir)
+        for group, files in LANDMARK_GROUPS.items():
+            if group not in ready:
+                for name in files:
+                    models.pop(name, None)
         return models
 
     @property
@@ -96,13 +98,16 @@ class InferenceBackend:
                         inputs[name] = info["input_name"], info["input_shape"]
                     except ModelError as exc:
                         log.warning("Skipping NPU model %s: %s", name, exc)
-                if qualified_landmarks(inputs):
+                groups = qualified_landmarks(inputs)
+                incomplete = [name for kind, files in LANDMARK_GROUPS.items() if kind not in groups
+                              for name in files if name in inputs]
+                if incomplete:
+                    worker.unload(incomplete)
+                    for name in incomplete:
+                        inputs.pop(name)
+                if groups:
                     from meme_filter.gpu_landmarks import LandmarkPipeline
-                    pipeline = LandmarkPipeline(worker, self._models_dir)
-                elif self.npu_landmarks_available:
-                    worker.unload(LANDMARK_FILES)
-                    for name in LANDMARK_FILES:
-                        inputs.pop(name, None)
+                    pipeline = LandmarkPipeline(worker, self._models_dir, groups=groups)
                 if not inputs:
                     raise RuntimeError("No usable NPU sessions")
             except Exception as exc:
@@ -120,7 +125,7 @@ class InferenceBackend:
                 # on the same device. Rebuild the GPU worker without duplicate models.
                 release = set(inputs).intersection(self._models)
                 if pipeline is not None and self._pipeline is not None:
-                    release.update(LANDMARK_FILES)
+                    release.update(set(inputs).intersection(LANDMARK_FILES))
                 rebuild = self._worker is not None and bool(release - self._gpu_deferred)
                 if rebuild:
                     self._stop()
@@ -185,7 +190,7 @@ class InferenceBackend:
                 if full:
                     from meme_filter.gpu_landmarks import LandmarkPipeline
                     for path in landmark_paths(self._models_dir):
-                        if self._npu_pipeline is not None:
+                        if path.name in self._npu_inputs:
                             deferred.add(path.name)
                         else:
                             worker.load(path)
@@ -201,8 +206,12 @@ class InferenceBackend:
                 self._cpu_sessions.clear()
 
     @property
+    def npu_landmark_groups(self):
+        return qualified_landmarks(self._npu_inputs if self.npu_enabled else self.npu_models)
+
+    @property
     def npu_landmarks_available(self) -> bool:
-        return qualified_landmarks(self.npu_models) and landmarks_ready(self._models_dir)
+        return bool(self.npu_landmark_groups)
 
     @property
     def npu_model_count(self) -> int:
@@ -223,24 +232,29 @@ class InferenceBackend:
         return "directml" if self._worker is not None else "cpu"
 
     def landmarks(self, rgb, count, timestamp):
-        """Return None to run the original MediaPipe pipeline on this same frame."""
-        if self.has_landmark_pipeline:
-            with self._lock:
-                if self._npu_pipeline is not None:
-                    try:
-                        return self._npu_pipeline.detect(rgb, count, timestamp)
-                    except Exception as exc:
-                        self._stop_npu(exc)
-                if self._pipeline is not None:
-                    try:
-                        if self._gpu_deferred.intersection(LANDMARK_FILES):
-                            for path in landmark_paths(self._models_dir):
-                                self._worker.load(path)
-                            self._gpu_deferred.difference_update(LANDMARK_FILES)
-                        return self._pipeline.detect(rgb, count, timestamp)
-                    except Exception as exc:
-                        self._fallback("landmarks", exc)
-        return None
+        """None delegates a group to MediaPipe. Empty lists mean no detection."""
+        if not self.has_landmark_pipeline:
+            return None
+        with self._lock:
+            result = [None, None, None]
+            if self._npu_pipeline is not None:
+                try:
+                    result = self._npu_pipeline.detect(rgb, count, timestamp)
+                except Exception as exc:
+                    self._stop_npu(exc)
+            remaining = {kind for kind, data in zip(LANDMARK_GROUPS, result) if data is None}
+            if self._pipeline is not None and remaining:
+                try:
+                    for kind in remaining:
+                        for name in LANDMARK_GROUPS[kind]:
+                            if name in self._gpu_deferred:
+                                self._worker.load(model_path(self._models_dir, name))
+                                self._gpu_deferred.remove(name)
+                    gpu = self._pipeline.detect(rgb, count, timestamp, remaining)
+                    result = [g if n is None else n for n, g in zip(result, gpu)]
+                except Exception as exc:
+                    self._fallback("landmarks", exc)
+            return result if any(item is not None for item in result) else None
 
     def reset_tracking(self):
         with self._lock:
