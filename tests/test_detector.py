@@ -2093,6 +2093,16 @@ def test_detection_fps():
     frame = np.zeros((2, 2, 3), dtype=np.uint8)
     worker = AsyncCVWorker(FakeDetector())
     try:
+        # Simulate late Windows timer wakeups without relying on OS timing.
+        worker.set_target_fps(15)
+        with worker._cond:
+            worker._advance_deadline(10.0)
+            for i in range(1, 16):
+                worker._advance_deadline(10.0 + i / 15 + 0.012)
+            assert abs(worker._next_run_ts - (11.0 + 1 / 15)) < 1e-8
+            worker._advance_deadline(20.0)
+            assert abs(worker._next_run_ts - (20.0 + 1 / 15)) < 1e-8
+        worker.set_target_fps(0)
         worker.submit(frame, 1.0)
         assert processed.get(timeout=2) == 1.0
         # A long interval makes a lost wake-up apparent without timing exact FPS in CI.

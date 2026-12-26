@@ -301,13 +301,12 @@ class AutoCapture:
 class AsyncCVWorker:
     """Runs MemeDetector.process_frame() on a dedicated background thread (1-slot latest-frame).
 
-    Keeps webcam capture & MJPEG display locked to full 30 FPS hardware rate (preventing V4L2
-    frame-skip quantization down to 15 FPS) while running AI detection continuously at max speed.
+    Capture can continue while detection runs or waits for its next deadline.
     """
 
     def __init__(self, detector: MemeDetector, target_fps: float = 0.0):
         self.detector = detector
-        self._last_run_ts: float = 0.0
+        self._last_run_ts = 0.0
         self._lock = threading.Lock()
         self._cond = threading.Condition(self._lock)
         self.set_target_fps(target_fps)
@@ -330,6 +329,7 @@ class AsyncCVWorker:
     def set_target_fps(self, fps: float) -> None:
         with self._cond:
             self._min_interval = 1.0 / fps if fps > 0 else 0.0
+            self._next_run_ts = self._last_run_ts + self._min_interval
             self._cond.notify()
 
     def submit(self, frame_bgr: np.ndarray, now: float) -> None:
@@ -360,6 +360,15 @@ class AsyncCVWorker:
             self._result_time = 0.0
             self._result_seq += 1
 
+    def _advance_deadline(self, now: float) -> None:
+        # Keep timer overshoot from accumulating. After a missed period,
+        # restart from this frame instead of catching up in a burst.
+        late = now - self._next_run_ts
+        if late >= self._min_interval:
+            self._next_run_ts = now
+        self._last_run_ts = now
+        self._next_run_ts += self._min_interval
+
     def _run(self) -> None:
         while True:
             with self._cond:
@@ -367,8 +376,10 @@ class AsyncCVWorker:
                     if self._pending is None:
                         self._cond.wait()
                         continue
-                    rem = self._min_interval - (time.monotonic() - self._last_run_ts)
-                    if rem <= 0.002:
+                    now = time.perf_counter()
+                    rem = self._next_run_ts - now
+                    if rem <= 0:
+                        self._advance_deadline(now)
                         break
                     self._cond.wait(timeout=min(rem, threading.TIMEOUT_MAX))
                 if not self._running:
@@ -376,7 +387,6 @@ class AsyncCVWorker:
                 item = self._pending
                 self._pending = None
             frame_bgr, ts = item
-            self._last_run_ts = time.monotonic()
             try:
                 with self.det_lock:
                     res = self.detector.process_frame(frame_bgr, now=ts)
