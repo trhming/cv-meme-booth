@@ -860,8 +860,11 @@
 
   function syncBackend(state) {
     if (!state?.backend_preference) return;
-    const choice = pendingBackend || state.backend_preference;
-    const busy = Boolean(pendingBackend || pendingNpu !== null || state.backend_switching);
+    const gpuPhase = state.gpu_setup;
+    const gpuBusy = ["runtime", "exporting", "loading"].includes(gpuPhase);
+    const gpuReady = gpuPhase ? !["detecting", "unavailable"].includes(gpuPhase) : state.gpu_available;
+    const choice = pendingBackend || (gpuBusy && state.gpu_target) || state.backend_preference;
+    const busy = Boolean(pendingBackend || pendingNpu !== null || state.backend_switching || gpuBusy);
     const accelerator = state.apple_silicon ? t("Core ML") : t("NPU");
     const phase = state.npu_setup;
     const settingUp = ["preparing", "checking", "hands", "loading"].includes(phase);
@@ -880,17 +883,26 @@
     if (npuHint.textContent !== npuStatus) npuHint.textContent = npuStatus;
     for (const button of backendButtons) {
       const value = button.dataset.backend;
-      button.disabled = busy || (value === "directml" && !state.gpu_available) ||
-        (value === "full-gpu" && !state.full_gpu_available);
+      button.disabled = busy || (!gpuReady && (value === "directml" || value === "full-gpu"));
       const pressed = String(choice === value);
       if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
     }
-    const status = busy && !settingUp ? t("Switching…") :
+    const status = busy && !settingUp && !gpuBusy ? t("Switching…") :
       state.inference_backend === "full-gpu" ? t("Using Full GPU") :
       state.inference_backend === "directml" ? t("Using Hybrid") : t("Using CPU");
     if (backendStatus.textContent !== status) backendStatus.textContent = status;
     let hint = "";
-    if (settingUp) {
+    if (gpuPhase === "runtime") {
+      hint = t("Setting up DirectML… You can keep using the booth.");
+    } else if (gpuPhase === "exporting") {
+      hint = t("Preparing face, hand and pose models for Full GPU…");
+    } else if (gpuPhase === "loading") {
+      hint = t("Loading GPU models…");
+    } else if (gpuPhase === "failed" && !busy) {
+      hint = t("GPU failed. Using CPU. Select a GPU mode to retry.");
+    } else if (gpuPhase === "unsaved" && !busy) {
+      hint = t("Could not save the AI processor setting. It applies to this session only.");
+    } else if (settingUp) {
       hint = t("Testing {} in the background. You can keep using the booth.", accelerator);
     } else if (phase === "failed" && !state.npu_enabled) {
       hint = t("{} setup failed. Check the box to retry.", accelerator);
@@ -900,18 +912,22 @@
       hint = t("{} stopped. Check the box to retry.", accelerator);
     } else if (!busy && state.gpu_failed) {
       hint = t("GPU failed. Using CPU. Select a GPU mode to retry.");
+    } else if (gpuPhase === "detecting") {
+      hint = t("Checking GPU compatibility…");
+    } else if (gpuReady && !state.gpu_available && choice === "cpu") {
+      hint = t("Select Hybrid or Full GPU to download and set up DirectML.");
     } else if (state.npu_available && !state.npu_models) {
       hint = t("Check the box to test models on {}. First setup may take a few minutes.", accelerator);
-    } else if (state.gpu_supported && !state.gpu_available) {
-      hint = t("To enable Hybrid, run {} and restart.", "run.bat --setup-only --backend directml");
+    } else if (state.gpu_supported && gpuPhase === "unavailable") {
+      hint = t("No compatible DirectX 12 GPU detected.");
     } else if (choice === "full-gpu") {
       hint = t("Experimental. Tracks faces, hands and poses on GPU. May use more memory.");
     } else if (choice === "directml") {
       hint = t("CPU tracks faces, hands and poses. GPU runs object and expression models.");
     } else if (choice === "auto") {
       hint = t("Uses Hybrid when available, otherwise CPU.");
-    } else if (state.gpu_available && !state.full_gpu_available) {
-      hint = t("To enable Full GPU, run {} and restart.", "run.bat --setup-only --backend full-gpu");
+    } else if (gpuReady && !state.full_gpu_available) {
+      hint = t("Select Full GPU to prepare tracking models on this device.");
     }
     if (backendHint.textContent !== hint) backendHint.textContent = hint;
     backendHint.classList.toggle("hidden", !hint);

@@ -35,6 +35,7 @@ import numpy as np
 
 from meme_filter.i18n import DEFAULT_LANGUAGE, LANGUAGES, get_language, set_language, tr
 from meme_filter.npu import npu_platform_supported
+from meme_filter.gpu_setup import GpuSetup
 from meme_filter.npu_setup import NpuSetup
 from meme_filter.onnx_utils import BACKENDS
 from meme_filter.camera_sources import (
@@ -581,6 +582,7 @@ def main() -> int:
     cv_worker = AsyncCVWorker(detector, target_fps=args.cv_fps)
     fps_lock = threading.Lock()
     backend_lock = threading.Lock()
+    gpu_setup = GpuSetup(detector.backend, backend_lock, lambda mode: save_preference(BACKEND_PATH, mode))
     npu_setup = NpuSetup(detector.backend, backend_lock, lambda: save_preference(NPU_PATH, "1"))
 
     def backend_state():
@@ -598,6 +600,8 @@ def main() -> int:
             "npu_provider": backend.npu_provider,
             "npu_supported": npu_platform_supported(),
             "apple_silicon": sys.platform == "darwin" and platform.machine() == "arm64",
+            "gpu_setup": gpu_setup.phase,
+            "gpu_target": gpu_setup.target,
             "gpu_available": backend.available,
             "full_gpu_available": backend.full_available,
             "gpu_failed": backend.failed,
@@ -1016,6 +1020,7 @@ def main() -> int:
 
     use_web = not args.desktop or args.web or args.app
     if use_web:
+        gpu_setup.start()
         npu_setup.start()
 
         def on_web_control(key: str, value: str) -> dict:
@@ -1044,6 +1049,9 @@ def main() -> int:
                 toggle = key == "npu_enabled"
                 if (toggle and value not in ("0", "1")) or (not toggle and value not in BACKENDS):
                     return {"error": "Invalid inference backend"}
+                if not toggle and value in ("directml", "full-gpu"):
+                    gpu_setup.request(value)
+                    return backend_state()
                 if ((toggle and value == "1") or value == "npu") and npu_setup.needs_setup():
                     npu_setup.request()
                     return backend_state()
@@ -1058,7 +1066,9 @@ def main() -> int:
                         path, setting = NPU_PATH, str(int(enabled))
                     else:
                         detector.backend.select(value)
-                        applied = value in ("cpu", "auto") or detector.backend.active == value
+                        if gpu_setup.phase in ("failed", "unsaved"):
+                            gpu_setup.phase = "ready"
+                        applied = True
                         path, setting = BACKEND_PATH, value
                     if applied:
                         try:
@@ -1820,6 +1830,7 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        gpu_setup.closed.set()
         npu_setup.closed.set()
         cv_worker.stop()
         virtual_cam.stop()

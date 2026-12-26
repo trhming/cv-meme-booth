@@ -6,7 +6,9 @@ Chạy các lệnh từ thư mục gốc của dự án sau khi cài đặt. Cá
 
 ## DirectML trên Windows
 
-Nếu nút **Kết hợp** bị mờ trên Windows, chạy `run.bat --backend directml` để cài DirectML và mở ứng dụng. Trình khởi chạy cài DirectML vào thư mục riêng trong `.venv` và giữ nguyên bản ONNX Runtime cho CPU. Để cài đặt và kiểm thử mà không mở camera, chạy hai lệnh sau trong Command Prompt.
+Web Booth và cửa sổ App dùng tiến trình riêng để kiểm tra Direct3D 12 trên GPU mặc định. Hai nút GPU bị mờ trong lúc kiểm tra hoặc khi máy không vượt qua bước này. Chọn **Kết hợp** hoặc **Full GPU** để cài DirectML riêng trong `.venv`, giữ nguyên thư viện cho CPU. Full GPU còn chuẩn bị các model theo dõi. Ứng dụng tiếp tục xử lý hình ảnh trong lúc cài, tự chuyển khi sẵn sàng và dùng CPU nếu có lỗi. Nếu cài thất bại, hãy kiểm tra kết nối mạng và trình điều khiển GPU rồi chọn lại chế độ.
+
+Bạn cũng có thể chạy `run.bat --backend directml` để cài và mở chế độ Kết hợp. Để cài đặt và kiểm thử mà không mở camera, chạy hai lệnh sau trong Command Prompt.
 
 ```bat
 run.bat --setup-only --backend directml
@@ -21,7 +23,7 @@ Lệnh đầu kiểm tra thư viện DirectML. Lệnh thứ hai yêu cầu Direc
 - `--backend auto` dùng Kết hợp khi đã cài DirectML trên Windows, nếu không sẽ dùng CPU.
 - Thêm `--npu` hoặc `--no-npu` để bật hoặc tắt NPU cho một lần chạy. Ví dụ, `run.bat --backend full-gpu --npu` giữ Full GPU cho các model còn lại. Cú pháp cũ `--backend npu` chọn CPU và bật NPU.
 
-Để bật **Full GPU** và kiểm thử mà không mở camera, chạy hai lệnh dưới đây rồi mở lại ứng dụng. Trình khởi chạy cài công cụ chuyển đổi riêng trong `.venv` và tạo 7 model ONNX ngay trên máy từ các file `.task` có sẵn. Nếu thay file `.task`, hãy chạy lại lệnh cài đặt.
+Chọn **Full GPU** trong giao diện để ứng dụng tự thiết lập mà không cần khởi động lại. Bạn cũng có thể chạy hai lệnh dưới đây để cài trước và kiểm thử mà không mở camera. Trình khởi chạy cài công cụ chuyển đổi riêng trong `.venv` và tạo 7 model ONNX ngay trên máy từ các file `.task` có sẵn. Nếu thay file `.task`, hãy chạy lại lệnh cài đặt.
 
 ```bat
 run.bat --setup-only --backend full-gpu

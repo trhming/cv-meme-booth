@@ -149,11 +149,11 @@ Trong Web Booth hoặc cửa sổ **App**, mở **Tùy chọn → Bộ xử lý 
 
 Lần đầu bạn tích ô khi chưa có kết quả, ứng dụng chuẩn bị gói chuyển đổi cho AMD nếu cần rồi kiểm tra bốn model chính dưới nền. Bạn có thể tiếp tục sử dụng ứng dụng và xem tiến trình trong Tùy chọn. Khi có model đạt yêu cầu và nạp thành công, ứng dụng bật tăng tốc và lưu lựa chọn này riêng với chế độ chính. Nếu thiết lập thất bại, chế độ chính vẫn hoạt động và bạn có thể tích lại để thử lại. Bạn vẫn có thể dùng `--npu` để thiết lập trước khi mở ứng dụng hoặc `--setup-only --npu` để chỉ thiết lập.
 
-Trên Windows, nếu **Kết hợp** hoặc **Full GPU** bị mờ, chạy lệnh tương ứng từ thư mục dự án rồi mở lại ứng dụng.
+Trên Windows, ứng dụng tự kiểm tra GPU mặc định có hỗ trợ DirectX 12 hay không. Chọn **Kết hợp** hoặc **Full GPU** để cài các thành phần còn thiếu. Lần đầu có thể cần kết nối Internet. Bạn vẫn có thể dùng ứng dụng và xem tiến trình trong Tùy chọn. Khi nạp model thành công, ứng dụng tự chuyển chế độ và lưu lựa chọn mà không cần khởi động lại. Nếu thiết lập thất bại, ứng dụng dùng CPU. Chọn lại chế độ để thử lại.
 
-- **Kết hợp** dùng DirectML cho một số model. Cài bằng `run.bat --setup-only --backend directml`.
-- **Full GPU** chuyển thêm phần theo dõi mặt, tay và cơ thể sang GPU. Cài bằng `run.bat --setup-only --backend full-gpu`.
-- **Tự động** dùng Kết hợp khi DirectML đã được cài trên Windows, nếu không sẽ dùng CPU.
+- **Kết hợp** dùng DirectML cho một số model.
+- **Full GPU** chuyển thêm phần theo dõi mặt, tay và cơ thể sang GPU. Ứng dụng tự xuất model theo dõi trên máy trong lần thiết lập đầu tiên.
+- **Tự động** dùng Kết hợp khi DirectML đã được cài trên Windows, nếu không sẽ dùng CPU. Chế độ này không tự cài DirectML.
 
 Trên Windows dùng AMD Ryzen AI, chọn **CPU** và tích **Dùng NPU** để kiểm tra thêm model tay đi kèm. Số model được bật tùy máy và chế độ đã chọn. Nếu NPU gặp lỗi, ứng dụng thử lại bằng chế độ chính. Nếu DirectML gặp lỗi, CPU tiếp quản.
 

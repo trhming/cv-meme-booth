@@ -2495,6 +2495,96 @@ def test_landmark_trials():
     )
 
 
+def test_gpu_setup():
+    import threading
+    from meme_filter import gpu_setup
+
+    backend = Mock(active="cpu", available=False, full_available=False)
+    lock, save = threading.Lock(), Mock()
+    with patch.object(sys, "platform", "linux"):
+        setup = gpu_setup.GpuSetup(backend, lock, save)
+        setup.request("directml")
+        assert setup.phase == "unavailable" and not lock.locked()
+    with patch.object(sys, "platform", "win32"):
+        setup = gpu_setup.GpuSetup(backend, lock, save)
+    assert setup.phase == "detecting"
+    with patch.object(gpu_setup.subprocess, "run") as probe:
+        probe.return_value.returncode = 1
+        setup._detect()
+        setup.request("full-gpu")
+        assert setup.phase == "unavailable" and not lock.locked()
+        probe.return_value.returncode = 0
+        setup._detect()
+        assert setup.phase == "ready"
+    backend.select.assert_not_called()
+
+    def wait():
+        assert lock.acquire(timeout=5)
+        lock.release()
+
+    def select(mode):
+        backend.active = mode
+
+    backend.select.side_effect = select
+    entered, finish = threading.Event(), threading.Event()
+
+    def install(py):
+        assert py == Path(sys.executable)
+        entered.set()
+        assert finish.wait(4)
+        backend.available = True
+
+    with (patch("run.ensure_directml", side_effect=install) as runtime,
+          patch("run.ensure_gpu_landmarks") as export,
+          patch.object(gpu_setup.log, "warning")):
+        setup.request("auto")
+        assert not lock.locked()
+        setup.request("directml")
+        try:
+            assert entered.wait(3)
+            assert setup.phase == "runtime" and backend.active == "cpu"
+            setup.request("full-gpu")
+            assert setup.target == "directml" and lock.locked()
+            save.assert_not_called()
+        finally:
+            finish.set()
+        wait()
+        assert setup.phase == "ready" and backend.active == "directml"
+        save.assert_called_once_with("directml")
+        export.assert_not_called()
+        export.side_effect = OSError("offline")
+        setup.request("full-gpu")
+        wait()
+        assert setup.phase == "failed" and backend.active == "cpu"
+        assert save.call_count == 1
+
+        def prepare(py):
+            assert setup.phase == "exporting" and backend.active == "cpu"
+            backend.full_available = True
+
+        export.side_effect = prepare
+        setup.request("full-gpu")
+        wait()
+        assert setup.phase == "ready" and backend.active == "full-gpu"
+        save.assert_called_with("full-gpu")
+        runtime.assert_called_once()
+        backend.select.side_effect = lambda mode: select("cpu")
+        setup.request("full-gpu")
+        wait()
+        assert setup.phase == "failed" and backend.active == "cpu"
+        assert export.call_count == 2 and save.call_count == 2
+        backend.available = False
+        runtime.side_effect = OSError("offline")
+        setup.request("directml")
+        wait()
+        assert setup.phase == "failed" and backend.active == "cpu"
+        assert save.call_count == 2
+        setup.closed.set()
+        setup.request("directml")
+        assert runtime.call_count == 2 and not lock.locked()
+    print("[PASS] GPU discovery, on-demand setup, retries and CPU fallback verified")
+
+
 def test_npu_discovery():
     import threading
     from meme_filter import npu, npu_setup
@@ -3731,6 +3821,7 @@ if __name__ == "__main__":
     test_backend_switching()
     test_full_gpu()
     test_landmark_trials()
+    test_gpu_setup()
     test_npu_discovery()
     test_bundled_hand_setup()
     test_npu_backend()

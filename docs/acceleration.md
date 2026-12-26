@@ -6,7 +6,9 @@ Run the commands from the repository root after setup. The tests below use bundl
 
 ## DirectML on Windows
 
-If **Hybrid** is disabled on Windows, run `run.bat --backend directml` to install the optional runtime and launch the booth. The launcher keeps it in a separate directory under `.venv`. The CPU runtime stays installed. To set up and test without opening a camera, run these commands in Command Prompt.
+Web Booth and the App window check Direct3D 12 support on the default adapter in a separate process. The GPU buttons stay disabled during discovery and if the check fails. Selecting **Hybrid** or **Full GPU** installs DirectML under `.venv` separately from the CPU runtime. Full GPU also prepares tracking models. The booth keeps processing frames during setup, switches when ready and falls back to CPU on failure. If setup fails, check your network connection and GPU driver before retrying.
+
+You can also run `run.bat --backend directml` to install and launch Hybrid. To set up and test without opening a camera, run these commands in Command Prompt.
 
 ```bat
 run.bat --setup-only --backend directml
@@ -21,7 +23,7 @@ The first command checks the runtime. The second requires an active DirectML bac
 - `--backend auto` uses Hybrid if DirectML is installed on Windows, otherwise CPU.
 - Add `--npu` or `--no-npu` to override the checkbox for one launch. For example, `run.bat --backend full-gpu --npu` keeps Full GPU for the remaining models. The legacy `--backend npu` selects CPU with NPU enabled.
 
-To enable **Full GPU** and test it without a camera, run the commands below and restart the booth. Setup installs the optional conversion tools under `.venv` and exports seven ONNX networks locally from the existing `.task` files. Run setup again after replacing the bundles.
+Selecting **Full GPU** in the booth starts setup without a restart. You can also use the commands below to prepare and test it without opening a camera. Setup installs the optional conversion tools under `.venv` and exports seven ONNX networks locally from the existing `.task` files. Run setup again after replacing the bundles.
 
 ```bat
 run.bat --setup-only --backend full-gpu

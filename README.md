@@ -159,11 +159,11 @@ In Web Booth or the **App** window, open **Options → AI processor** and select
 
 The first time you check the box without existing results, the booth prepares any required AMD conversion package and tests the four core models in the background. The options panel shows progress. You can keep using the booth during setup. When a model qualifies and loads, the booth enables acceleration and remembers your choice separately from the base mode. If setup fails, the base mode stays active and you can check the box again to retry. The explicit `--npu` and `--setup-only --npu` commands still run setup before launch or without opening the booth, respectively.
 
-On Windows, if **Hybrid** or **Full GPU** is disabled, run the corresponding command from the repository root and restart the booth.
+On Windows, the booth checks the default GPU for DirectX 12 support in the background. Select **Hybrid** or **Full GPU** to install any missing components. The first setup may require internet access. You can keep using the booth while the options panel shows progress. The booth switches and saves your choice when the models load. If setup fails, it uses CPU. Select the mode again to retry.
 
-- **Hybrid** uses DirectML for selected models. Install it with `run.bat --setup-only --backend directml`.
-- **Full GPU** also moves face, hand and pose tracking to the GPU. Install it with `run.bat --setup-only --backend full-gpu`.
-- **Automatic** uses Hybrid when DirectML is installed on Windows and CPU otherwise.
+- **Hybrid** uses DirectML for selected models.
+- **Full GPU** also moves face, hand and pose tracking to the GPU. The first setup exports the tracking models locally.
+- **Automatic** uses Hybrid when DirectML is installed on Windows and CPU otherwise. It never initiates an install.
 
 On Windows with AMD Ryzen AI, select **CPU** and check **Use NPU** to test the bundled hand model as well. The active model count depends on your hardware and base mode. If the NPU fails, the booth retries using the base mode. If DirectML fails, CPU takes over.
 
