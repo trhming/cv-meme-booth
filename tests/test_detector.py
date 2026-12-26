@@ -2495,6 +2495,122 @@ def test_landmark_trials():
     )
 
 
+def test_npu_discovery():
+    import threading
+    from meme_filter import npu, npu_setup
+
+    runtime = Mock()
+    runtime.get_available_providers.return_value = ["CPUExecutionProvider"]
+    with patch.object(npu.sys, "platform", "linux"):
+        assert not npu_setup.detect_provider(runtime)
+        runtime.get_available_providers.return_value = [npu.OPENVINO]
+        device = Mock(ep_name=npu.OPENVINO)
+        device.device.type.name = "NPU"
+        runtime.get_ep_devices.return_value = [device]
+        assert npu_setup.detect_provider(runtime) == npu.OPENVINO
+    with patch.object(npu.sys, "platform", "darwin"), patch.object(npu.platform, "machine", return_value="arm64"):
+        runtime.get_available_providers.return_value = [npu.COREML]
+        assert npu_setup.detect_provider(runtime) == npu.COREML
+    runtime.InferenceSession.assert_not_called()
+
+    backend = Mock(npu_enabled=False, npu_models={}, npu_provider="", requested="cpu")
+    lock, save = threading.Lock(), Mock()
+    setup = npu_setup.NpuSetup(backend, lock, save)
+    with patch.object(npu_setup, "discover", return_value=""), patch.object(npu, "probe") as probe:
+        setup._detect()
+        assert not setup.state()["npu_available"]
+        setup.request()
+        probe.assert_not_called()
+    with patch.object(npu_setup, "discover", return_value=npu.VITIS), patch.object(npu, "probe") as probe:
+        setup._detect()
+        assert setup.state()["npu_available"] and not backend.npu_enabled
+        probe.assert_not_called()
+
+    def wait_for_setup():
+        assert lock.acquire(timeout=5)
+        lock.release()
+
+    entered, finish = threading.Event(), threading.Event()
+
+    def qualify(*, only_models, progress):
+        assert only_models == list(npu.CORE_MODELS)
+        progress(2)
+        entered.set()
+        assert finish.wait(4)
+        return 0
+
+    def activate(enabled):
+        backend.npu_enabled = enabled
+        backend.npu_models = {npu.CORE_MODELS[0]: npu.VITIS}
+        backend.npu_provider = npu.VITIS
+
+    with (patch("run.ensure_npu_converter"), patch("run.ensure_tuned_hand") as hand,
+          patch.object(npu, "probe", return_value=1) as probe):
+        setup.request()
+        wait_for_setup()
+        assert setup.phase == "failed" and not backend.npu_enabled
+        save.assert_not_called()
+        backend.set_npu.assert_not_called()
+        hand.assert_not_called()
+        backend.set_npu.side_effect = activate
+        probe.side_effect = qualify
+        setup.request()
+        try:
+            assert entered.wait(3)
+            assert setup.phase == "checking" and setup.state()["npu_setup_index"] == 2
+            setup.request()
+            assert probe.call_count == 2
+        finally:
+            finish.set()
+        wait_for_setup()
+        assert setup.phase == "ready" and backend.npu_enabled
+        save.assert_called_once_with()
+        hand.assert_called_once()
+        assert not setup.needs_setup()
+    with patch.object(npu_setup, "discover") as discover:
+        cached = npu_setup.NpuSetup(backend, lock, save)
+        cached.start()
+        assert cached.phase == "ready" and cached.state()["npu_available"]
+        discover.assert_not_called()
+        backend.npu_enabled = False
+        backend.requested = "full-gpu"
+        assert not cached.needs_setup()
+        backend.requested = "cpu"
+        assert cached.needs_setup()
+        with patch("run.ensure_tuned_hand") as hand, patch.object(npu, "probe") as probe:
+            cached.request()
+            wait_for_setup()
+            hand.assert_called_once()
+            probe.assert_not_called()
+            assert backend.npu_enabled and not cached.needs_setup()
+
+
+def test_bundled_hand_setup():
+    import run
+    from meme_filter import npu
+
+    candidate = run.MODELS_DIR / npu.TUNED_HAND
+    assert candidate.is_file()
+    with (patch.object(run.sys, "platform", "win32"),
+          patch.object(npu, "qualified", return_value={"yolo11n.onnx": npu.VITIS}) as qualified,
+          patch.object(npu, "tuned_hand_ready", return_value=False) as ready,
+          patch.object(run, "ensure_gpu_landmarks") as export, patch.object(run, "run_cmd") as command):
+        py = Path("python")
+        run.ensure_tuned_hand(py)
+        export.assert_called_once_with(py, hand_only=True)
+        assert command.call_args.args[0][-2:] == ["--candidate", str(candidate)]
+        ready.return_value = True
+        run.ensure_tuned_hand(py)
+        ready.return_value = False
+        qualified.return_value = {"yolo11n.onnx": npu.OPENVINO}
+        run.ensure_tuned_hand(py)
+        export.assert_called_once()
+        qualified.return_value = {"yolo11n.onnx": npu.VITIS}
+        export.side_effect = RuntimeError("simulated export failure")
+        run.ensure_tuned_hand(py)
+        assert export.call_count == 2 and command.call_count == 1
+
+
 def test_npu_backend():
     import json
     from meme_filter.directml import ModelError, landmark_paths
@@ -3615,6 +3731,8 @@ if __name__ == "__main__":
     test_backend_switching()
     test_full_gpu()
     test_landmark_trials()
+    test_npu_discovery()
+    test_bundled_hand_setup()
     test_npu_backend()
     test_detection_fps()
     test_multi_person()

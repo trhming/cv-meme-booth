@@ -35,6 +35,7 @@ import numpy as np
 
 from meme_filter.i18n import DEFAULT_LANGUAGE, LANGUAGES, get_language, set_language, tr
 from meme_filter.npu import npu_platform_supported
+from meme_filter.npu_setup import NpuSetup
 from meme_filter.onnx_utils import BACKENDS
 from meme_filter.camera_sources import (
     AndroidUsbCamManager,
@@ -580,6 +581,7 @@ def main() -> int:
     cv_worker = AsyncCVWorker(detector, target_fps=args.cv_fps)
     fps_lock = threading.Lock()
     backend_lock = threading.Lock()
+    npu_setup = NpuSetup(detector.backend, backend_lock, lambda: save_preference(NPU_PATH, "1"))
 
     def backend_state():
         backend = detector.backend
@@ -589,7 +591,7 @@ def main() -> int:
             "backend_switching": backend_lock.locked(),
             "npu_enabled": backend.npu_enabled,
             "npu_failed": backend.npu_failed,
-            "npu_available": bool(backend.npu_models),
+            **npu_setup.state(),
             "npu_models": backend.npu_model_count,
             "npu_landmarks": backend.npu_landmarks_available,
             "npu_landmark_groups": sorted(backend.npu_landmark_groups),
@@ -1014,6 +1016,8 @@ def main() -> int:
 
     use_web = not args.desktop or args.web or args.app
     if use_web:
+        npu_setup.start()
+
         def on_web_control(key: str, value: str) -> dict:
             meme_ids = pack_ctx["meme_ids"]
             train_targets = pack_ctx["train_targets"]
@@ -1040,6 +1044,9 @@ def main() -> int:
                 toggle = key == "npu_enabled"
                 if (toggle and value not in ("0", "1")) or (not toggle and value not in BACKENDS):
                     return {"error": "Invalid inference backend"}
+                if ((toggle and value == "1") or value == "npu") and npu_setup.needs_setup():
+                    npu_setup.request()
+                    return backend_state()
                 if not backend_lock.acquire(blocking=False):
                     return {**backend_state(), "toast": tr("Switching AI processor…")}
                 toast = ""
@@ -1813,6 +1820,7 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        npu_setup.closed.set()
         cv_worker.stop()
         virtual_cam.stop()
         if web_server is not None:

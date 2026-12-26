@@ -863,12 +863,21 @@
     const choice = pendingBackend || state.backend_preference;
     const busy = Boolean(pendingBackend || pendingNpu !== null || state.backend_switching);
     const accelerator = state.apple_silicon ? t("Core ML") : t("NPU");
-    const setup = state.gpu_supported ? "run.bat --setup-only --npu" : "python3 run.py --setup-only --npu";
-    npuToggle.disabled = busy || !state.npu_available;
-    npuToggle.checked = pendingNpu ?? Boolean(state.npu_enabled);
+    const phase = state.npu_setup;
+    const settingUp = ["preparing", "checking", "hands", "loading"].includes(phase);
+    npuToggle.disabled = busy || settingUp || !state.npu_available;
+    npuToggle.checked = pendingNpu ?? (settingUp || Boolean(state.npu_enabled));
     npuLabel.textContent = state.apple_silicon ? t("Use Core ML (experimental)") : t("Use NPU (experimental)");
-    npuHint.textContent = !state.npu_available ? t("Unavailable") :
-      state.npu_enabled ? t("Active models: {}", state.npu_models) : t("Eligible models: {}", state.npu_models);
+    const progress = phase === "preparing" ? t("Preparing…") :
+      phase === "checking" ? t("Model {} of {}", state.npu_setup_index, state.npu_setup_total) :
+      phase === "hands" ? t("Testing hands…") :
+      phase === "loading" ? t("Loading…") : "";
+    const npuStatus = progress || (phase === "detecting" ? t("Detecting…") :
+      !state.npu_available ? t("Unavailable") :
+      state.npu_enabled ? t("Active models: {}", state.npu_models) :
+      state.npu_models ? t("Eligible models: {}", state.npu_models) :
+      phase === "failed" ? t("Retry setup") : t("Detected"));
+    if (npuHint.textContent !== npuStatus) npuHint.textContent = npuStatus;
     for (const button of backendButtons) {
       const value = button.dataset.backend;
       button.disabled = busy || (value === "directml" && !state.gpu_available) ||
@@ -876,23 +885,29 @@
       const pressed = String(choice === value);
       if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
     }
-    const status = busy ? t("Switching…") :
+    const status = busy && !settingUp ? t("Switching…") :
       state.inference_backend === "full-gpu" ? t("Using Full GPU") :
       state.inference_backend === "directml" ? t("Using Hybrid") : t("Using CPU");
     if (backendStatus.textContent !== status) backendStatus.textContent = status;
     let hint = "";
-    if (!busy && state.npu_failed) {
+    if (settingUp) {
+      hint = t("Testing {} in the background. You can keep using the booth.", accelerator);
+    } else if (phase === "failed" && !state.npu_enabled) {
+      hint = t("{} setup failed. Check the box to retry.", accelerator);
+    } else if (phase === "unsaved" && state.npu_enabled) {
+      hint = t("Could not save the AI processor setting. It applies to this session only.");
+    } else if (!busy && state.npu_failed) {
       hint = t("{} stopped. Check the box to retry.", accelerator);
     } else if (!busy && state.gpu_failed) {
       hint = t("GPU failed. Using CPU. Select a GPU mode to retry.");
+    } else if (state.npu_available && !state.npu_models) {
+      hint = t("Check the box to test models on {}. First setup may take a few minutes.", accelerator);
     } else if (state.gpu_supported && !state.gpu_available) {
       hint = t("To enable Hybrid, run {} and restart.", "run.bat --setup-only --backend directml");
     } else if (choice === "full-gpu") {
       hint = t("Experimental. Tracks faces, hands and poses on GPU. May use more memory.");
     } else if (choice === "directml") {
       hint = t("CPU tracks faces, hands and poses. GPU runs object and expression models.");
-    } else if (state.npu_supported && !state.npu_available) {
-      hint = t("To enable {}, run {} and restart.", accelerator, setup);
     } else if (choice === "auto") {
       hint = t("Uses Hybrid when available, otherwise CPU.");
     } else if (state.gpu_available && !state.full_gpu_available) {

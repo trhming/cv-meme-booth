@@ -19,7 +19,7 @@
 ### Entrypoints & Launchers
 - `run.py` (wrapped by `run.sh`, `run.command`, `run.bat`): cross-platform stdlib-only launcher that provisions `.venv` (Python 3.12 via `uv`), installs dependencies, downloads AI models, and launches `app.py`.
 - `app.py`: main orchestrator — CLI parsing, camera capture loop, `AsyncCVWorker` background inference thread, hot pack switching, calibration/few-shot triggers, auto-capture (3s pose hold), 4-cut photo strip session, Web Booth server, Desktop OpenCV loop, and Virtual Camera pump.
-- `download_models.py`: downloads external `.task` and `.onnx` models into `models/` (all ignored by git except `models/hagridv2_landmarks.onnx`).
+- `download_models.py`: downloads external `.task` and `.onnx` models into `models/` (downloaded weights are ignored by Git).
 
 ### Core Package (`meme_filter/`)
 - `detector.py`: `MemeDetector`, landmark feature extraction (`HandFeatures`, `FaceFeatures`, `PoseFeatures`), `SpeechMotionTracker`, `SixSevenMotionTracker`, `MemeSmoother`, `split_signals_by_person()` (for 2-person mode), and `classify_meme()`.
@@ -128,7 +128,7 @@ On Windows, substitute `.venv\Scripts\python.exe` for `.venv/bin/python`.
 
 ### Git and CI
 
-- Keep `profiles/`, `snapshots/`, `certs/`, and downloaded models out of Git. The only tracked model is `models/hagridv2_landmarks.onnx`.
+- Keep `profiles/`, `snapshots/`, `certs/`, and downloaded models out of Git. The only tracked models are `models/hagridv2_landmarks.onnx` and `models/hand_landmarks_tuned_v1.onnx`. Keep machine-specific NPU validation reports and compiled caches local.
 - `.github/workflows/ci.yml` runs `fast-tests` followed by `integration-tests` on pushes to `main` and `feat/**` and on pull requests.
 
 #### Commit Messages

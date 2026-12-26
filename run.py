@@ -280,20 +280,52 @@ def ensure_directml(py: Path):
     print(f"[ok] DirectML runtime {DML_VERSION} ready")
 
 
-def ensure_gpu_landmarks(py: Path):
+def ensure_converter_packages(py: Path, *packages: str) -> None:
+    target = VENV_DIR / "gpu-convert"
+    missing = [pkg for pkg in packages if not (target / pkg.split("==")[0] / "__init__.py").is_file()]
+    if missing:
+        uv = find_uv()
+        installer = [uv, "pip", "install", "--python", str(py)] if uv else [str(py), "-m", "pip", "install"]
+        run_cmd(installer + ["--target", str(target), "--only-binary", ":all:", "--no-deps", *missing])
+
+
+def ensure_gpu_landmarks(py: Path, *, hand_only=False):
     """Export for explicit Full GPU or NPU landmark setup."""
-    if not landmarks_ready(MODELS_DIR):
-        target = VENV_DIR / "gpu-convert"
-        if not all((target / pkg / "__init__.py").is_file() for pkg in ("tflite", "onnx")):
-            uv = find_uv()
-            installer = [uv, "pip", "install", "--python", str(py)] if uv else [str(py), "-m", "pip", "install"]
-            run_cmd(installer + ["--target", str(target), "--only-binary", ":all:", "--no-deps",
-                                 "tflite==2.18.0", "onnx==1.17.0"])
+    group = "hand" if hand_only else None
+    if not landmarks_ready(MODELS_DIR, group):
+        ensure_converter_packages(py, "tflite==2.18.0", "onnx==1.17.0")
         output = landmark_paths(MODELS_DIR)[0].parent
-        run_cmd([str(py), str(BASE_DIR / "scripts" / "convert_landmarks.py"), str(output)])
-        if not landmarks_ready(MODELS_DIR):
+        command = [str(py), str(BASE_DIR / "scripts" / "convert_landmarks.py"), str(output)]
+        run_cmd(command + (["--hand-only"] if hand_only else []))
+        if not landmarks_ready(MODELS_DIR, group):
             raise RuntimeError("Incomplete landmark export")
-    print("[ok] Full GPU landmark models ready")
+    print("[ok] Hand landmark models ready" if hand_only else "[ok] Full GPU landmark models ready")
+
+
+def ensure_tuned_hand(py: Path) -> None:
+    """Qualify the optional hand path independently of the core models."""
+    from meme_filter import npu
+
+    candidate = MODELS_DIR / npu.TUNED_HAND
+    if sys.platform != "win32" or not candidate.is_file():
+        return
+    try:
+        models = npu.qualified(MODELS_DIR)
+        if (npu.VITIS not in models.values() or "hand" in npu.qualified_landmarks(models, MODELS_DIR)
+                or npu.tuned_hand_ready(MODELS_DIR)):
+            return
+        ensure_gpu_landmarks(py, hand_only=True)
+        run_cmd([str(py), "-m", "scripts.tune_landmarks", "install-hand", "hand",
+                 "--candidate", str(candidate)])
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        print(f"[warn] Optional NPU hand setup failed. Keeping core models: {exc}")
+
+
+def ensure_npu_converter(py: Path) -> None:
+    try:
+        ensure_converter_packages(py, "onnx==1.17.0")
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        print(f"[warn] Optional onnx package install skipped for NPU setup: {exc}")
 
 
 def main() -> int:
@@ -340,16 +372,9 @@ def main() -> int:
     if options.npu or (options.backend == "npu" and options.npu is None):
         from meme_filter.npu import qualified
 
+        rc = 0
         if setup_only or options.include_landmarks or not qualified(MODELS_DIR):
-            convert_dir = VENV_DIR / "gpu-convert"
-            if not (convert_dir / "onnx" / "__init__.py").is_file():
-                try:
-                    uv = find_uv()
-                    installer = [uv, "pip", "install", "--python", str(py)] if uv else [str(py), "-m", "pip", "install"]
-                    run_cmd(installer + ["--target", str(convert_dir), "--only-binary", ":all:", "--no-deps",
-                                         "onnx==1.17.0"])
-                except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
-                    print(f"[warn] Optional onnx package install skipped for NPU setup: {exc}")
+            ensure_npu_converter(py)
             probe = [str(py), "-m", "meme_filter.npu"]
             if options.include_landmarks:
                 try:
@@ -358,13 +383,15 @@ def main() -> int:
                     print(f"[warn] Landmark export failed. Testing available groups only: {exc}")
                 probe.append("--include-landmarks")
             rc = subprocess.call(probe, cwd=str(BASE_DIR))
-            if setup_only:
-                return rc
-            if rc != 0:
-                print("[warn] NPU setup failed. Keeping the selected base backend.")
-                app_args.append("--no-npu")
-                if options.backend == "npu":
-                    app_args.extend(["--backend", "cpu"])
+        if rc == 0 and options.backend in ("cpu", "npu"):
+            ensure_tuned_hand(py)
+        if setup_only:
+            return rc
+        if rc != 0:
+            print("[warn] NPU setup failed. Keeping the selected base backend.")
+            app_args.append("--no-npu")
+            if options.backend == "npu":
+                app_args.extend(["--backend", "cpu"])
 
     if setup_only:
         print("\n[done] Setup complete! Run again without --setup-only to open Meme Booth Web.")

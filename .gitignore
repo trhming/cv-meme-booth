@@ -17,9 +17,10 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# Auto-downloaded AI weights (keep compact bundled HaGRIDv2 landmark classifier tracked!)
+# Keep only the bundled classifiers and tuned hand weights
 models/*
 !models/hagridv2_landmarks.onnx
+!models/hand_landmarks_tuned_v1.onnx
 memes_catalog.json
 
 # Personal calibration / few-shot pose data, local HTTPS certs & user snapshots

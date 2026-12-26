@@ -799,6 +799,7 @@ def probe(
     include_landmarks: bool = False,
     timeout: float = 75.0,
     only_models: list[str] | None = None,
+    progress=None,
 ) -> int:
     candidates: list[str] = list(CORE_MODELS)
     if include_landmarks:
@@ -823,7 +824,9 @@ def probe(
         except (OSError, ValueError):
             results = {}
 
-    for name in candidates:
+    for index, name in enumerate(candidates, 1):
+        if progress is not None:
+            progress(index)
         path = model_path(models_dir, name)
         if not path.is_file():
             print(f"[NPU] Skipping missing model {name}", flush=True)

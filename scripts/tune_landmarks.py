@@ -355,8 +355,10 @@ def install_hand(source, candidate):
     if target.exists() and target.read_bytes() != candidate.read_bytes():
         raise FileExistsError("A different hand candidate is already installed")
     with tempfile.TemporaryDirectory(dir=models) as folder:
-        staged = Path(folder) / target.name
-        shutil.copy2(candidate, staged)
+        staged = target
+        if not target.exists():
+            staged = Path(folder) / target.name
+            shutil.copy2(candidate, staged)
         worker = DirectMLWorker(npu=True)
         try:
             info = worker.inspect_model(source, timeout=180, trial=staged)
@@ -373,9 +375,10 @@ def install_hand(source, candidate):
         signature[target.name] = hashlib.sha256(staged.read_bytes()).hexdigest()
         report = dict(version=1, signature=signature, fingerprint=npu.fingerprint(staged),
                       cache_key=info["cache_key"], validation=validation)
-        staged_report = staged.with_suffix(".json")
+        staged_report = Path(folder) / target.with_suffix(".json").name
         staged_report.write_text(json.dumps(report, indent=2), encoding="utf-8")
-        staged.replace(target)
+        if staged != target:
+            staged.replace(target)
         staged_report.replace(target.with_suffix(".json"))
         print(f"Qualified {target.name} on {sum(r['samples'] for r in validation.values())} crops")
 
