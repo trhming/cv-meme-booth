@@ -34,6 +34,7 @@ import cv2
 import numpy as np
 
 from meme_filter.i18n import DEFAULT_LANGUAGE, LANGUAGES, get_language, set_language, tr
+from meme_filter.npu import npu_platform_supported
 from meme_filter.onnx_utils import BACKENDS
 from meme_filter.camera_sources import (
     AndroidUsbCamManager,
@@ -56,6 +57,7 @@ ENGINES = ["hybrid", "personal", "auto"]
 CAMERA_ROTATIONS = (0, 90, 180, 270)
 CV_FPS_PRESETS = (15, 24, 30, 0)
 CV_FPS_PATH = BASE_DIR / "profiles" / "cv_fps.txt"
+NPU_PATH = BASE_DIR / "profiles" / "npu_enabled.txt"
 BACKEND_PATH = BASE_DIR / "profiles" / "inference_backend.txt"
 RES_PRESETS: list[tuple[int, int]] = [
     (640, 360),
@@ -195,6 +197,8 @@ def parse_args(argv: list[str] | None = None, *, default_cv_fps: int = 0, defaul
     p.add_argument("--virtual-cam-flip", action="store_true", help="Flip Virtual Camera output horizontally")
     p.add_argument("--two-people", action="store_true", help="Enable simultaneous 2-person detection (up to 2 faces & 4 hands)")
     p.add_argument("--cv-fps", type=float, default=default_cv_fps, help="Override the saved detection FPS limit for this run (0 = unlimited)")
+    p.add_argument("--npu", action=argparse.BooleanOptionalAction, default=None,
+                   help="Enable or disable qualified NPU models independently of the base backend")
     p.add_argument("--backend", choices=BACKENDS, default=default_backend,
                    help="Override the saved AI backend for this run (initial default: cpu)")
     p.add_argument("--opencv-threads", type=int, default=0, help="OpenCV processing threads (0 = keep library default)")
@@ -457,12 +461,23 @@ def switch_camera_resolution(
 
 
 def main() -> int:
-    args = parse_args(default_cv_fps=load_cv_fps(CV_FPS_PATH), default_backend=load_backend(BACKEND_PATH))
+    saved_backend = load_backend(BACKEND_PATH)
+    args = parse_args(default_cv_fps=load_cv_fps(CV_FPS_PATH),
+                      default_backend="cpu" if saved_backend == "npu" else saved_backend)
     if args.opencv_threads:
         cv2.setNumThreads(args.opencv_threads)
     init_pack_id = normalize_pack_id(args.pack)
 
     print(f"Initializing Meme Booth Multi-Pack V3 (initial pack: {init_pack_id})...")
+    if args.backend == "npu":
+        args.backend = "cpu"
+        if args.npu is None:
+            args.npu = True
+    if args.npu is None:
+        try:
+            args.npu = NPU_PATH.read_text(encoding="ascii").strip() == "1"
+        except (OSError, UnicodeError):
+            args.npu = saved_backend == "npu"
     detector = MemeDetector(
         models_dir=BASE_DIR / "models",
         pack_id=init_pack_id,
@@ -471,8 +486,9 @@ def main() -> int:
         face_expressions_enabled=not args.no_face_memes,
         max_people=2 if args.two_people else 1,
         backend=args.backend,
+        npu=args.npu,
     )
-    print(f"[inference] Active AI backend: {detector.backend.active} (requested: {args.backend})")
+    print(f"[inference] Active AI backend: {detector.backend.active} (requested: {args.backend}, NPU: {detector.backend.npu_enabled})")
     renderer = MemeRenderer(base_dir=BASE_DIR, pack_id=init_pack_id)
     print(
         f"Loaded [{renderer.pack.id}] {len(renderer.images)}/{len(renderer.catalog)} images | "
@@ -571,6 +587,14 @@ def main() -> int:
             "inference_backend": backend.active,
             "backend_preference": backend.requested,
             "backend_switching": backend_lock.locked(),
+            "npu_enabled": backend.npu_enabled,
+            "npu_failed": backend.npu_failed,
+            "npu_available": bool(backend.npu_models),
+            "npu_models": backend.npu_model_count,
+            "npu_landmarks": backend.npu_landmarks_available,
+            "npu_provider": backend.npu_provider,
+            "npu_supported": npu_platform_supported(),
+            "apple_silicon": sys.platform == "darwin" and platform.machine() == "arm64",
             "gpu_available": backend.available,
             "full_gpu_available": backend.full_available,
             "gpu_failed": backend.failed,
@@ -1011,17 +1035,26 @@ def main() -> int:
                 state["engine_idx"] = (state["engine_idx"] + 1) % len(ENGINES)
                 detector.detection_mode = ENGINES[state["engine_idx"]]
                 set_toast(tr("Engine changed to {}", tr(ENGINE_LABELS[detector.detection_mode])))
-            elif key == "inference_backend":
-                if value not in BACKENDS:
+            elif key in ("inference_backend", "npu_enabled"):
+                toggle = key == "npu_enabled"
+                if (toggle and value not in ("0", "1")) or (not toggle and value not in BACKENDS):
                     return {"error": "Invalid inference backend"}
                 if not backend_lock.acquire(blocking=False):
                     return {**backend_state(), "toast": tr("Switching AI processor…")}
                 toast = ""
                 try:
-                    detector.backend.select(value)
-                    if value in ("cpu", "auto") or detector.backend.active == value:
+                    if toggle or value == "npu":
+                        enabled = value != "0"
+                        detector.backend.set_npu(enabled)
+                        applied = detector.backend.npu_enabled == enabled
+                        path, setting = NPU_PATH, str(int(enabled))
+                    else:
+                        detector.backend.select(value)
+                        applied = value in ("cpu", "auto") or detector.backend.active == value
+                        path, setting = BACKEND_PATH, value
+                    if applied:
                         try:
-                            save_preference(BACKEND_PATH, value)
+                            save_preference(path, setting)
                         except OSError:
                             toast = tr("Could not save the AI processor setting. It applies to this session only.")
                 finally:

@@ -1,4 +1,4 @@
-"""CPU sessions with optional serialized, fail-safe DirectML inference."""
+"""CPU inference with independent DirectML and NPU workers."""
 
 from __future__ import annotations
 
@@ -9,7 +9,8 @@ from pathlib import Path
 
 import onnxruntime as ort
 
-from meme_filter.directml import BACKENDS, ROOT, DirectMLWorker, landmark_paths, landmarks_ready, runtime_dir
+from meme_filter.npu import LANDMARK_FILES, VITIS, model_path, qualified, qualified_landmarks
+from meme_filter.directml import BACKENDS, ROOT, DirectMLWorker, ModelError, landmark_paths, landmarks_ready, runtime_dir
 
 log = logging.getLogger(__name__)
 
@@ -33,21 +34,127 @@ def make_onnx_session_options(num_threads: int = 1) -> ort.SessionOptions:
 
 
 class InferenceBackend:
-    """All GPU models in one detector share the same lock and failure state."""
+    """Serialize inference while allowing new workers to load off the camera thread."""
 
-    def __init__(self, requested: str = "cpu", models_dir: Path = ROOT / "models"):
+    def __init__(self, requested: str = "cpu", models_dir: Path = ROOT / "models", *, npu=False):
         self._models_dir = models_dir
-        self._pipeline = None
         self._lock = threading.Lock()
-        self._switch_lock = threading.Lock()
+        self._switch_lock = threading.RLock()
         self._models: dict[str, tuple[Path, int]] = {}
         self._cpu_sessions: dict[str, ort.InferenceSession] = {}
-        self._worker = None
+        self._worker = self._pipeline = None
+        self._gpu_deferred = set()
+        self._npu_worker = self._npu_pipeline = None
+        self._npu_inputs = {}
+        self.npu_failed = False
         self._closed = False
-        self.select(requested)
+        self.npu_models = {}
+        self.select("cpu" if requested == "npu" else requested)
+        if npu or requested == "npu":
+            self.set_npu(True)
+
+    def _eligible(self):
+        models = dict(qualified(self._models_dir))
+        # Vitis partitions YOLO around the attention block and detection head.
+        # Leave that work on DirectML rather than moving the tail back to CPU.
+        if self._worker is not None and models.get("yolo11n.onnx") == VITIS:
+            del models["yolo11n.onnx"]
+        if not (qualified_landmarks(models) and landmarks_ready(self._models_dir)):
+            for name in LANDMARK_FILES:
+                models.pop(name, None)
+        return models
+
+    @property
+    def npu_enabled(self):
+        return self._npu_worker is not None
+
+    def set_npu(self, enabled: bool):
+        """Change only the overlay. Keep the base backend available for retries."""
+        with self._switch_lock:
+            if self._closed:
+                raise RuntimeError("Inference backend is closed")
+            self.npu_failed = False
+            if not enabled:
+                with self._lock:
+                    self._stop_npu()
+                return
+            if self.npu_enabled:
+                return
+            self.npu_models = self._eligible()
+            if not self.npu_models:
+                log.warning("No eligible NPU models. Run setup with --setup-only --npu.")
+                return
+            worker = pipeline = None
+            inputs = {}
+            try:
+                worker = DirectMLWorker(npu=True)
+                for name, provider in self.npu_models.items():
+                    try:
+                        info = worker.load_info(model_path(self._models_dir, name))
+                        if info["provider"] != provider:
+                            raise ModelError("NPU provider changed. Repeat NPU setup.")
+                        inputs[name] = info["input_name"], info["input_shape"]
+                    except ModelError as exc:
+                        log.warning("Skipping NPU model %s: %s", name, exc)
+                if qualified_landmarks(inputs):
+                    from meme_filter.gpu_landmarks import LandmarkPipeline
+                    pipeline = LandmarkPipeline(worker, self._models_dir)
+                elif self.npu_landmarks_available:
+                    worker.unload(LANDMARK_FILES)
+                    for name in LANDMARK_FILES:
+                        inputs.pop(name, None)
+                if not inputs:
+                    raise RuntimeError("No usable NPU sessions")
+            except Exception as exc:
+                self._close_worker(worker)
+                self.npu_failed = True
+                log.warning("NPU initialization failed. Keeping %s: %s", self.active, exc)
+                return
+            with self._lock:
+                self._npu_inputs = inputs
+                self._npu_worker = worker
+                self._npu_pipeline = pipeline
+                for name in inputs:
+                    self._cpu_sessions.pop(name, None)
+                # Destroying one live DirectML session can invalidate other sessions
+                # on the same device. Rebuild the GPU worker without duplicate models.
+                release = set(inputs).intersection(self._models)
+                if pipeline is not None and self._pipeline is not None:
+                    release.update(LANDMARK_FILES)
+                rebuild = self._worker is not None and bool(release - self._gpu_deferred)
+                if rebuild:
+                    self._stop()
+            if rebuild:
+                self._select_base(self.requested)
+
+    def _stop_npu(self, error=None):
+        if error is not None:
+            self.npu_failed = True
+            log.warning("NPU failed. Retrying on %s: %s", self.active, error)
+        if self._npu_pipeline is not None and self._pipeline is not None:
+            self._pipeline.last = None
+        self._npu_pipeline = None
+        self._npu_inputs = {}
+        worker, self._npu_worker = self._npu_worker, None
+        self._close_worker(worker)
 
     def select(self, requested: str):
         """Prepare a replacement in the control thread while CPU detection continues."""
+        if requested == "npu":
+            self.set_npu(True)
+            return
+        with self._switch_lock:
+            self._select_base(requested)
+            eligible = self._eligible()
+            if eligible != self.npu_models:
+                restart = self.npu_enabled
+                if restart:
+                    self.set_npu(False)
+                self.npu_models = eligible
+                if restart and eligible:
+                    self.set_npu(True)
+
+    def _select_base(self, requested):
         if requested not in BACKENDS:
             raise ValueError(f"Unknown inference backend: {requested}")
         with self._switch_lock:
@@ -59,10 +166,8 @@ class InferenceBackend:
             self.failed = False
             full = requested == "full-gpu"
             if requested == "cpu" or not self.available or (full and not self.full_available):
-                if full:
-                    log.warning("Full GPU unavailable. Using CPU. On Windows run run.bat --setup-only --backend full-gpu.")
-                elif requested == "directml":
-                    log.warning("DirectML unavailable. Using CPU. On Windows run run.bat --setup-only --backend directml.")
+                if requested in ("directml", "full-gpu"):
+                    log.warning("%s unavailable. Using CPU. Run setup with --backend %s.", requested, requested)
                 with self._lock:
                     self._stop()
                 return
@@ -70,25 +175,46 @@ class InferenceBackend:
                 if self._worker is not None and full == (self._pipeline is not None):
                     return
                 self._stop()
+                deferred = set(self._models).intersection(self._npu_inputs)
             worker = pipeline = None
             try:
                 worker = DirectMLWorker()
-                for path, _ in self._models.values():
-                    worker.load(path)
+                for name, (path, _) in self._models.items():
+                    if name not in deferred:
+                        worker.load(path)
                 if full:
                     from meme_filter.gpu_landmarks import LandmarkPipeline
                     for path in landmark_paths(self._models_dir):
-                        worker.load(path)
+                        if self._npu_pipeline is not None:
+                            deferred.add(path.name)
+                        else:
+                            worker.load(path)
                     pipeline = LandmarkPipeline(worker, self._models_dir)
             except Exception as exc:
                 self._fallback("startup", exc)
                 self._close_worker(worker)
                 return
             with self._lock:
+                self._gpu_deferred = deferred
                 self._worker = worker
                 self._pipeline = pipeline
-                # In-flight CPU calls retain a local reference until run() returns.
                 self._cpu_sessions.clear()
+
+    @property
+    def npu_landmarks_available(self) -> bool:
+        return qualified_landmarks(self.npu_models) and landmarks_ready(self._models_dir)
+
+    @property
+    def npu_model_count(self) -> int:
+        return len(self._npu_inputs if self.npu_enabled else self.npu_models)
+
+    @property
+    def npu_provider(self) -> str:
+        return next(iter(self.npu_models.values()), "")
+
+    @property
+    def has_landmark_pipeline(self) -> bool:
+        return self._pipeline is not None or self._npu_pipeline is not None
 
     @property
     def active(self) -> str:
@@ -98,10 +224,19 @@ class InferenceBackend:
 
     def landmarks(self, rgb, count, timestamp):
         """Return None to run the original MediaPipe pipeline on this same frame."""
-        if self._pipeline is not None:
+        if self.has_landmark_pipeline:
             with self._lock:
+                if self._npu_pipeline is not None:
+                    try:
+                        return self._npu_pipeline.detect(rgb, count, timestamp)
+                    except Exception as exc:
+                        self._stop_npu(exc)
                 if self._pipeline is not None:
                     try:
+                        if self._gpu_deferred.intersection(LANDMARK_FILES):
+                            for path in landmark_paths(self._models_dir):
+                                self._worker.load(path)
+                            self._gpu_deferred.difference_update(LANDMARK_FILES)
                         return self._pipeline.detect(rgb, count, timestamp)
                     except Exception as exc:
                         self._fallback("landmarks", exc)
@@ -109,11 +244,14 @@ class InferenceBackend:
 
     def reset_tracking(self):
         with self._lock:
+            if self._npu_pipeline is not None:
+                self._npu_pipeline.last = None
             if self._pipeline is not None:
                 self._pipeline.last = None
 
     def _stop(self):
         self._pipeline = None
+        self._gpu_deferred.clear()
         worker, self._worker = self._worker, None
         self._close_worker(worker)
 
@@ -123,17 +261,18 @@ class InferenceBackend:
             try:
                 worker.close()
             except Exception:
-                log.exception("Could not close DirectML worker")
+                log.exception("Could not close inference worker")
 
     def _fallback(self, name: str, exc: Exception):
         self.failed = True
-        log.warning("DirectML failed (%s, %s: %s). Switching all models to CPU.",
-                    name, type(exc).__name__, exc)
+        log.warning("%s failed (%s, %s: %s). Switching GPU models to CPU.",
+                    self.requested, name, type(exc).__name__, exc)
         self._stop()
 
     def close(self):
         with self._switch_lock, self._lock:
             self._closed = True
+            self._stop_npu()
             self._stop()
             self._cpu_sessions.clear()
 
@@ -151,6 +290,10 @@ class InferenceBackend:
         """Read input metadata from the active runtime without loading a second copy."""
         with self._switch_lock, self._lock:
             self._models[path.name] = path, num_threads
+            if path.name in self._npu_inputs:
+                if self._worker is not None:
+                    self._gpu_deferred.add(path.name)
+                return self._npu_inputs[path.name]
             if self._worker is not None:
                 try:
                     return self._worker.load(path)
@@ -163,8 +306,22 @@ class InferenceBackend:
         with self._lock:
             if self._closed:
                 raise RuntimeError("Inference backend is closed")
+            if name in self._npu_inputs:
+                try:
+                    return self._npu_worker.run(name, outputs, feed)
+                except ModelError as exc:
+                    self._npu_inputs.pop(name, None)
+                    if self._npu_inputs:
+                        log.warning("NPU model %s failed. Retrying on %s: %s", name, self.active, exc)
+                    else:
+                        self._stop_npu(exc)
+                except Exception as exc:
+                    self._stop_npu(exc)
             if self._worker is not None:
                 try:
+                    if name in self._gpu_deferred:
+                        self._worker.load(self._models[name][0])
+                        self._gpu_deferred.remove(name)
                     return self._worker.run(name, outputs, feed)
                 except Exception as exc:
                     self._fallback(name, exc)

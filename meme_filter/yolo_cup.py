@@ -154,6 +154,13 @@ class YoloCupDetector:
         blob = (rgb.astype(np.float32) * (1.0 / 255.0)).transpose(2, 0, 1)[None, ...]
 
         out = self.backend.run(self.model_path.name, None, {self.input_name: blob})[0]
+        return self.decode(out, w_orig, h_orig, scale, pad_x, pad_y, extra_objects,
+                           self.score_threshold, self.phone_threshold, self.iou_threshold)
+
+    @staticmethod
+    def decode(out, w_orig, h_orig, scale, pad_x, pad_y, extra_objects, score_threshold,
+               phone_threshold, iou_threshold):
+        """Decode a prediction with the same thresholds for live and qualification runs."""
         preds = out[0].T  # [8400, 84]
 
         def _extract_group(
@@ -180,7 +187,7 @@ class YoloCupDetector:
             y2 = (cy + bh * 0.5 - pad_y) / scale
 
             boxes_xywh = np.stack([x1, y1, x2 - x1, y2 - y1], axis=1).tolist()
-            indices = cv2.dnn.NMSBoxes(boxes_xywh, sel_scores.tolist(), thr, self.iou_threshold)
+            indices = cv2.dnn.NMSBoxes(boxes_xywh, sel_scores.tolist(), thr, iou_threshold)
             if len(indices) == 0:
                 return []
 
@@ -212,8 +219,8 @@ class YoloCupDetector:
             items.sort(key=lambda b: b.score, reverse=True)
             return items[:3]
 
-        cups = _extract_group([COCO_CUP, COCO_WINE_GLASS], self.score_threshold)
-        phones = _extract_group([COCO_CELL_PHONE], self.phone_threshold)
+        cups = _extract_group([COCO_CUP, COCO_WINE_GLASS], score_threshold)
+        phones = _extract_group([COCO_CELL_PHONE], phone_threshold)
         extras: dict[str, list[YoloCupBox]] = {}
         for raw_name in extra_objects:
             norm_name = normalize_yolo_object_name(raw_name)
@@ -222,7 +229,7 @@ class YoloCupDetector:
             cids = YOLO_OBJECT_GROUPS.get(norm_name)
             if not cids:
                 continue
-            extras[norm_name] = _extract_group(list(cids), self.score_threshold, override_kind=norm_name)
+            extras[norm_name] = _extract_group(list(cids), score_threshold, override_kind=norm_name)
         return cups, phones, extras
 
     def detect_objects(self, bgr: np.ndarray) -> tuple[list[YoloCupBox], list[YoloCupBox]]:

@@ -132,6 +132,10 @@
   const backendButtons = Array.from(document.querySelectorAll("[data-backend]"));
   const backendStatus = document.getElementById("backendStatus");
   const backendHint = document.getElementById("backendHint");
+  const npuToggle = document.getElementById("npuToggle");
+  const npuLabel = document.getElementById("npuLabel");
+  const npuHint = document.getElementById("npuHint");
+  let pendingNpu = null;
   let pendingBackend = null;
   const statusDot = document.getElementById("statusDot");
   const statusText = document.getElementById("statusText");
@@ -857,7 +861,14 @@
   function syncBackend(state) {
     if (!state?.backend_preference) return;
     const choice = pendingBackend || state.backend_preference;
-    const busy = Boolean(pendingBackend || state.backend_switching);
+    const busy = Boolean(pendingBackend || pendingNpu !== null || state.backend_switching);
+    const accelerator = state.apple_silicon ? t("Core ML") : t("NPU");
+    const setup = state.gpu_supported ? "run.bat --setup-only --npu" : "python3 run.py --setup-only --npu";
+    npuToggle.disabled = busy || !state.npu_available;
+    npuToggle.checked = pendingNpu ?? Boolean(state.npu_enabled);
+    npuLabel.textContent = state.apple_silicon ? t("Use Core ML (experimental)") : t("Use NPU (experimental)");
+    npuHint.textContent = !state.npu_available ? t("Unavailable") :
+      state.npu_enabled ? t("Active models: {}", state.npu_models) : t("Eligible models: {}", state.npu_models);
     for (const button of backendButtons) {
       const value = button.dataset.backend;
       button.disabled = busy || (value === "directml" && !state.gpu_available) ||
@@ -870,16 +881,34 @@
       state.inference_backend === "directml" ? t("Using Hybrid") : t("Using CPU");
     if (backendStatus.textContent !== status) backendStatus.textContent = status;
     let hint = "";
-    if (!state.gpu_supported) hint = t("GPU acceleration requires Windows.");
-    else if (!state.gpu_available) hint = t("To enable Hybrid, run {} and restart.", "run.bat --setup-only --backend directml");
-    else if (!busy && state.gpu_failed) hint = t("GPU failed. Using CPU. Select a GPU mode to retry.");
-    else if (!state.full_gpu_available) hint = t("To enable Full GPU, run {} and restart.", "run.bat --setup-only --backend full-gpu");
-    else if (choice === "full-gpu") hint = t("Experimental. Tracks faces, hands and poses on GPU. May use more memory.");
-    else if (choice === "directml") hint = t("CPU tracks faces, hands and poses. GPU runs object and expression models.");
-    else if (choice === "auto") hint = t("Uses Hybrid when available, otherwise CPU.");
+    if (!busy && state.npu_failed) {
+      hint = t("{} stopped. Check the box to retry.", accelerator);
+    } else if (!busy && state.gpu_failed) {
+      hint = t("GPU failed. Using CPU. Select a GPU mode to retry.");
+    } else if (state.gpu_supported && !state.gpu_available) {
+      hint = t("To enable Hybrid, run {} and restart.", "run.bat --setup-only --backend directml");
+    } else if (choice === "full-gpu") {
+      hint = t("Experimental. Tracks faces, hands and poses on GPU. May use more memory.");
+    } else if (choice === "directml") {
+      hint = t("CPU tracks faces, hands and poses. GPU runs object and expression models.");
+    } else if (state.npu_supported && !state.npu_available) {
+      hint = t("To enable {}, run {} and restart.", accelerator, setup);
+    } else if (choice === "auto") {
+      hint = t("Uses Hybrid when available, otherwise CPU.");
+    } else if (state.gpu_available && !state.full_gpu_available) {
+      hint = t("To enable Full GPU, run {} and restart.", "run.bat --setup-only --backend full-gpu");
+    }
     if (backendHint.textContent !== hint) backendHint.textContent = hint;
     backendHint.classList.toggle("hidden", !hint);
   }
+
+  npuToggle.addEventListener("change", async () => {
+    pendingNpu = npuToggle.checked;
+    syncBackend(lastState);
+    const response = await sendControl("npu_enabled", pendingNpu ? "1" : "0");
+    pendingNpu = null;
+    syncBackend(response?.backend_preference ? response : lastState);
+  });
 
   for (const button of backendButtons) {
     button.addEventListener("click", async () => {

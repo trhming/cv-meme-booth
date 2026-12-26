@@ -2249,6 +2249,39 @@ def test_backend_launcher():
             assert run.main() == 0
             export.assert_called_once_with(Path(sys.executable))
             launch.assert_not_called()
+        with tempfile.TemporaryDirectory() as fake_venv:
+            (Path(fake_venv) / "gpu-convert" / "onnx").mkdir(parents=True)
+            (Path(fake_venv) / "gpu-convert" / "onnx" / "__init__.py").touch()
+            with (
+                patch.object(run, "VENV_DIR", Path(fake_venv)),
+                patch.object(run.subprocess, "call", return_value=0) as npu_call,
+                patch.object(sys, "argv", ["run.py", "--setup-only", "--backend=npu"]),
+            ):
+                assert run.main() == 0
+                npu_call.assert_called_once()
+                assert npu_call.call_args.args[0][1:] == ["-m", "meme_filter.npu"]
+            launch.reset_mock()
+            with (
+                patch.object(run, "VENV_DIR", Path(fake_venv)),
+                patch("meme_filter.npu.qualified", return_value={}),
+                patch.object(run.subprocess, "call", side_effect=[1, 0]) as npu_launch,
+                patch.object(sys, "argv", ["run.py", "--backend", "npu"]),
+            ):
+                assert run.main() == 0
+                assert npu_launch.call_count == 2
+                from app import parse_args
+                actual = parse_args(npu_launch.call_args.args[0][2:])
+                assert actual.backend == "cpu" and actual.npu is False
+            with (
+                patch.object(run, "VENV_DIR", Path(fake_venv)),
+                patch("meme_filter.npu.qualified", return_value={}),
+                patch.object(run, "ensure_gpu_landmarks"),
+                patch.object(run.subprocess, "call", side_effect=[1, 0]) as combined,
+                patch.object(sys, "argv", ["run.py", "--backend", "full-gpu", "--npu"]),
+            ):
+                assert run.main() == 0
+                actual = parse_args(combined.call_args.args[0][2:])
+                assert actual.backend == "full-gpu" and actual.npu is False
 
 
 @patch("meme_filter.onnx_utils.ort.InferenceSession")
@@ -2269,7 +2302,10 @@ def test_inference_backend(warning, session):
     cpu.get_inputs.return_value = [Mock(shape=[1, 3, 2, 2])]
     feed = {"image": np.zeros((1, 3, 2, 2), np.float32)}
     model = Path("encoder.onnx")
-    with patch("meme_filter.onnx_utils.DirectMLWorker") as spawn:
+    with (
+        patch("meme_filter.onnx_utils.DirectMLWorker") as spawn,
+        patch("meme_filter.onnx_utils.qualified", return_value={}),
+    ):
         with patch("meme_filter.onnx_utils.directml_installed", return_value=False):
             assert InferenceBackend("auto").active == "cpu"
             assert InferenceBackend("directml").active == "cpu"
@@ -2393,6 +2429,219 @@ def test_full_gpu():
     print("[PASS] Full GPU export readiness, opt-in, geometry, fallback and retry verified")
 
 
+def test_npu_backend():
+    import json
+    from meme_filter.directml import ModelError, landmark_paths
+    from meme_filter import npu
+    from meme_filter.npu import (
+        CORE_MODELS,
+        LANDMARK_FILES,
+        VITIS,
+        check_results,
+        fingerprint,
+        model_path,
+        qualified,
+        qualified_landmarks,
+    )
+    from meme_filter.onnx_utils import InferenceBackend
+
+    # Verify provider options without importing vendor binaries or requiring an NPU in CI.
+    with tempfile.TemporaryDirectory() as tmp:
+        for system, provider, key, value in (
+            ("darwin", npu.COREML, "MLComputeUnits", "CPUAndNeuralEngine"),
+            ("linux", npu.OPENVINO, "device_type", "NPU"),
+            ("win32", npu.QNN, "backend_type", "htp"),
+            ("linux", npu.VITIS, "enable_cache_file_io_in_mem", "0"),
+        ):
+            runtime = Mock()
+            runtime.get_available_providers.return_value = [provider, "CPUExecutionProvider"]
+            with patch.object(npu.sys, "platform", system), patch.object(npu.platform, "machine", return_value="arm64"):
+                selected, options = npu.configure(runtime, Mock(), Path(tmp))
+                assert selected == provider and options[0][1][key] == value
+
+        # A dynamically registered EP appears in ORT's provider list after the first model.
+        # The second session must still bind via the same NPU device.
+        runtime = Mock()
+        runtime.get_available_providers.return_value = [VITIS, "CPUExecutionProvider"]
+        device = Mock(ep_name=VITIS)
+        device.device.type.name = "NPU"
+        runtime.get_ep_devices.return_value = [device]
+        opts = Mock()
+        with (
+            patch.object(npu.sys, "platform", "win32"),
+            patch.object(npu, "_plugin", VITIS),
+            patch.object(npu, "_runtime_versions", return_value=["test", ["CPUExecutionProvider"]]),
+        ):
+            assert npu.configure(runtime, opts, Path(tmp)) == (VITIS, None)
+            opts.add_provider_for_devices.assert_called_once()
+
+    ref = np.array([1.0, 2.0, 3.0], dtype=np.float32)
+    nodes, err, cos = check_results(
+        [{"cat": "Node", "args": {"provider": VITIS}}],
+        VITIS,
+        np.array([1.01, 2.0, 2.99], dtype=np.float32),
+        ref,
+    )
+    assert nodes == 1 and err < 0.05 and cos > 0.999
+    nodes_q, err_q, cos_q = check_results(
+        [{"cat": "Node", "args": {"provider": VITIS}}],
+        VITIS,
+        np.array([1.08, 2.16, 3.24], dtype=np.float32),
+        ref,
+        quantized=True,
+    )
+    assert nodes_q == 1 and err_q <= 0.10 and cos_q >= 0.99
+    for bad_events, bad_actual, is_q in (
+        ([{"cat": "Node", "args": {"provider": "CPUExecutionProvider"}}], ref, False),
+        ([{"cat": "Node", "args": {"provider": VITIS}}], np.array([np.nan, 2.0, 3.0], dtype=np.float32), False),
+        ([{"cat": "Node", "args": {"provider": VITIS}}], np.array([2.0, 4.0, 6.0], dtype=np.float32), False),
+        ([{"cat": "Node", "args": {"provider": VITIS}}], np.array([1.0, 2.0, 1.5], dtype=np.float32), True),
+    ):
+        try:
+            check_results(bad_events, VITIS, bad_actual, ref, quantized=is_q)
+        except (RuntimeError, ValueError):
+            pass
+        else:
+            raise AssertionError("Expected check_results failure")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        models = Path(tmp)
+        report = models / "npu-v1.json"
+        for task in ("hand_landmarker", "face_landmarker", "pose_landmarker_full"):
+            (models / (task + ".task")).touch()
+        for name in CORE_MODELS:
+            (models / name).write_bytes(b"core")
+        lm_paths = landmark_paths(models)
+        lm_paths[0].parent.mkdir()
+        for p in lm_paths:
+            p.write_bytes(b"landmark")
+
+        data = {}
+        for name in (CORE_MODELS[0], *LANDMARK_FILES):
+            data[name] = {"provider": VITIS, "fingerprint": fingerprint(model_path(models, name))}
+        report.write_text(json.dumps(data), encoding="utf-8")
+
+        qual = qualified(models, report)
+        assert CORE_MODELS[0] in qual and CORE_MODELS[1] not in qual
+        assert qualified_landmarks(qual)
+        with patch("meme_filter.npu._drivers", return_value=["different-driver"]):
+            assert not qualified(models, report)
+        with patch("meme_filter.npu.RECIPE", "new-recipe"):
+            assert not qualified(models, report)
+
+        # Mutate model size to verify fingerprint invalidation.
+        (models / CORE_MODELS[0]).write_bytes(b"core-changed")
+        assert CORE_MODELS[0] not in qualified(models, report)
+        (models / CORE_MODELS[0]).write_bytes(b"core")
+        data[CORE_MODELS[0]]["fingerprint"] = fingerprint(model_path(models, CORE_MODELS[0]))
+        report.write_text(json.dumps(data), encoding="utf-8")
+        qual = qualified(models, report)
+
+        with (
+            patch("meme_filter.onnx_utils.ort.InferenceSession") as cpu_sess,
+            patch("meme_filter.onnx_utils.directml_installed", return_value=False),
+            patch("meme_filter.onnx_utils.qualified", return_value=qual),
+            patch("meme_filter.onnx_utils.DirectMLWorker") as spawn,
+            patch("meme_filter.gpu_landmarks.LandmarkPipeline") as pipeline,
+            patch("meme_filter.onnx_utils.log.warning"),
+        ):
+            cpu = cpu_sess.return_value
+            cpu.get_inputs.return_value = [Mock(shape=[1, 3, 2, 2])]
+            cpu.run.return_value = ["cpu"]
+            worker = spawn.return_value
+            worker.load_info.side_effect = lambda p: {
+                "input_name": "image",
+                "input_shape": [1, 3, 2, 2],
+                "provider": VITIS,
+            }
+            worker.run.return_value = ["npu"]
+
+            backend = InferenceBackend("auto", models)
+            assert backend.active == "cpu" and not backend.npu_enabled
+            backend.set_npu(True)
+            assert backend.active == "cpu" and backend.npu_enabled and backend.has_landmark_pipeline
+            assert backend.npu_landmarks_available and backend.npu_provider == VITIS
+            assert worker.inspect_model.call_count == 0
+            assert worker.load_info.call_count == 1 + len(LANDMARK_FILES)
+
+            backend.load(models / CORE_MODELS[0])
+            backend.load(models / CORE_MODELS[1])
+            assert backend.run(CORE_MODELS[0], None, {}) == ["npu"]
+            assert backend.run(CORE_MODELS[1], None, {}) == ["cpu"]
+
+            rgb = np.zeros((32, 32, 3), np.uint8)
+            pipeline.return_value.detect.return_value = [[], [], []]
+            assert backend.landmarks(rgb, 1, 1.0) == [[], [], []]
+
+            worker.run.side_effect = TimeoutError("NPU stall")
+            assert backend.run(CORE_MODELS[0], None, {}) == ["cpu"]
+            assert backend.npu_failed and backend.active == "cpu" and not backend.has_landmark_pipeline
+
+            worker.run.side_effect = None
+            backend.set_npu(True)
+            assert not backend.npu_failed and backend.npu_enabled and backend.has_landmark_pipeline
+            backend.select("cpu")
+            assert backend.npu_enabled
+            backend.set_npu(False)
+            assert backend.active == "cpu" and not backend.has_landmark_pipeline
+            backend.close()
+
+            with patch("meme_filter.onnx_utils.qualified", return_value={LANDMARK_FILES[0]: VITIS}):
+                backend = InferenceBackend("cpu", models, npu=True)
+                assert not backend.npu_models and not backend.npu_enabled and backend.active == "cpu"
+                backend.close()
+
+            with (
+                patch("meme_filter.onnx_utils.qualified", return_value={CORE_MODELS[0]: VITIS}),
+                patch("meme_filter.onnx_utils.directml_installed", return_value=True),
+            ):
+                gpu = Mock()
+                gpu.run.return_value = ["gpu"]
+                spawn.side_effect = lambda npu=False: worker if npu else gpu
+                backend = InferenceBackend("directml", models, npu=True)
+                backend.load(models / CORE_MODELS[0])
+                backend.load(models / CORE_MODELS[1])
+                assert backend.run(CORE_MODELS[0], None, {}) == ["npu"]
+                assert backend.run(CORE_MODELS[1], None, {}) == ["gpu"]
+                backend.select("full-gpu")
+                assert backend.npu_enabled and backend.active == "full-gpu"
+                worker.run.side_effect = TimeoutError("NPU stall")
+                assert backend.run(CORE_MODELS[0], None, {}) == ["gpu"]
+                assert backend.active == "full-gpu" and not backend.failed and backend.npu_failed
+                assert not backend.npu_enabled and backend.has_landmark_pipeline
+                worker.run.side_effect = None
+                backend.set_npu(True)
+                assert CORE_MODELS[0] in backend._gpu_deferred
+                assert backend.active == "full-gpu"
+                gpu.run.side_effect = RuntimeError("GPU lost")
+                assert backend.run(CORE_MODELS[1], None, {}) == ["cpu"]
+                assert backend.run(CORE_MODELS[0], None, {}) == ["npu"]
+                backend.close()
+            with (
+                patch("meme_filter.onnx_utils.qualified",
+                      return_value={CORE_MODELS[0]: VITIS, "yolo11n.onnx": VITIS}),
+                patch("meme_filter.onnx_utils.directml_installed", return_value=True),
+            ):
+                gpu.run.side_effect = None
+                worker.run.side_effect = [ModelError("single bad model"), ["npu"]]
+                backend = InferenceBackend("cpu", models, npu=True)
+                backend.load(models / CORE_MODELS[0])
+                backend.load(models / "yolo11n.onnx")
+                assert backend.npu_model_count == 2
+                assert backend.run("yolo11n.onnx", None, {}) == ["cpu"]
+                assert backend.npu_enabled and backend.npu_model_count == 1
+                assert backend.run(CORE_MODELS[0], None, {}) == ["npu"]
+                worker.run.side_effect = None
+                backend.select("directml")
+                assert backend.npu_model_count == 1
+                assert backend.run("yolo11n.onnx", None, {}) == ["gpu"]
+                backend.select("cpu")
+                assert backend.npu_model_count == 2
+                assert backend.run("yolo11n.onnx", None, {}) == ["npu"]
+                backend.close()
+    print("[PASS] NPU verification, fingerprint cache, partial/landmark offload, auto & fallback verified")
+
+
 @patch("meme_filter.onnx_utils.ort.InferenceSession")
 def test_backend_switching(session):
     from app import load_backend, parse_args, save_preference
@@ -2403,11 +2652,13 @@ def test_backend_switching(session):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "profiles" / "inference_backend.txt"
         assert load_backend(path) == "cpu"
-        for choice in ("cpu", "directml", "full-gpu", "auto"):
+        for choice in ("cpu", "directml", "full-gpu", "npu", "auto"):
             save_preference(path, choice)
             assert parse_args([], default_backend=load_backend(path)).backend == choice
         assert parse_args(["--backend", "cpu"], default_backend=load_backend(path)).backend == "cpu"
         assert load_backend(path) == "auto"
+        assert parse_args(["--backend", "full-gpu", "--npu"]).npu is True
+        assert parse_args(["--no-npu"]).npu is False
         path.write_text("broken")
         assert load_backend(path) == "cpu"
 
@@ -2798,7 +3049,11 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True, backend: st
             sig = det.extract_signals(img, now=1.0, force_cup_check=True, force_face_expr_check=True)
             got, _, reason, _ = classify_meme(sig, baseline=det.personal.baseline, face_expressions_enabled=True, pack_id="classic")
             assert got == expected, f"Real photo {fname}: expected {expected}, got {got} ({reason})"
-            assert det.backend.active == backend, f"Expected {backend}, got {det.backend.active}"
+            if backend == "npu":
+                assert det.backend.npu_enabled and det.backend.active == "cpu"
+                assert det.backend.npu_model_count == len(det.backend.npu_models), "Qualified NPU model fell back"
+            else:
+                assert det.backend.active == backend, f"Expected {backend}, got {det.backend.active}"
             print(f"  [REAL MATCH] {fname:30s} -> {got} ({reason})")
 
         # Render Desktop Zine UI previews (held-cup + First-Run Calibration Prompt stamp diff + Thinking Monkey hot-switch!)
@@ -2819,16 +3074,26 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True, backend: st
                 assert det.backend.landmarks(np.zeros_like(frame), count, 1.2) == [[], [], []]
                 assert det.backend.landmarks(frame, count, 1.3)[0]
             print("[PASS] Full GPU tracking, blank frame recovery and two-person input verified")
-        if backend in ("directml", "full-gpu"):
+        if backend in ("directml", "full-gpu", "npu"):
             # Simulate a native driver crash without touching the user's display driver.
-            proc = det.backend._worker._process
+            proc = (det.backend._npu_worker if backend == "npu" else det.backend._worker)._process
             proc.kill()
             proc.wait(timeout=5)
             det.reset_temporal_state()
-            sig = det.extract_signals(im_cup, force_cup_check=True, force_face_expr_check=True)
-            assert det.backend.active == "cpu" and sig.cup_is_held
+            recovery_img = (
+                cv2.imread(str(classic_assets / "the_rock_eyebrow.png"))
+                if backend == "npu"
+                else im_cup
+            )
+            sig = det.extract_signals(recovery_img, force_cup_check=True, force_face_expr_check=True)
+            assert det.backend.active == "cpu"
+            assert det.backend.npu_failed if backend == "npu" else det.backend.failed
             assert det.face_landmarker is not None and det.backend._cpu_sessions
-            print("[PASS] GPU worker exit recovered on the same frame using CPU")
+            if backend == "npu":
+                assert sig.face_expr is not None and sig.face_expr.has_au
+            else:
+                assert sig.cup_is_held
+            print(f"[PASS] {backend} worker exit recovered on the same frame using CPU")
             if backend == "full-gpu":
                 det.backend.select("full-gpu")
                 sig = det.extract_signals(im_cup, force_cup_check=True, force_face_expr_check=True)
@@ -3167,12 +3432,14 @@ if __name__ == "__main__":
     ap.add_argument("--fast", "--unit-only", dest="fast", action="store_true", help="Skip heavy real-photo AI model downloads (CI fast job)")
     ap.add_argument("--directml", action="store_true", help="Require Windows DirectML for bundled photos and test worker failure")
     ap.add_argument("--full-gpu", action="store_true", help="Require the experimental DirectML landmark pipeline")
+    ap.add_argument("--npu", action="store_true", help="Require a qualified NPU backend for bundled photos and test worker failure")
     cli = ap.parse_args()
-    if cli.directml and cli.full_gpu:
-        ap.error("Choose only one GPU backend")
-    backend = "full-gpu" if cli.full_gpu else "directml" if cli.directml else "cpu"
+    selected = sum((cli.directml, cli.full_gpu, cli.npu))
+    if selected > 1:
+        ap.error("Choose only one accelerator backend")
+    backend = "full-gpu" if cli.full_gpu else "directml" if cli.directml else "npu" if cli.npu else "cpu"
     if cli.fast and backend != "cpu":
-        ap.error("GPU checks require the full integration suite")
+        ap.error("Accelerator checks require the full integration suite")
 
     run_unit_tests()
     test_pack_spec_and_declarative_engine()
@@ -3189,6 +3456,7 @@ if __name__ == "__main__":
     test_inference_backend()
     test_backend_switching()
     test_full_gpu()
+    test_npu_backend()
     test_detection_fps()
     test_multi_person()
     run_web_studio_and_gui_tests(run_heavy_integration=not cli.fast, backend=backend)

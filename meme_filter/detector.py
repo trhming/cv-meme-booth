@@ -1188,6 +1188,7 @@ class MemeDetector:
         face_expressions_enabled: bool = True,
         max_people: int = 1,
         backend: str = "cpu",
+        npu: bool = False,
     ):
         self.base_dir = Path(base_dir) if base_dir is not None else Path(__file__).resolve().parent.parent
         self.models_dir = Path(models_dir) if models_dir is not None else self.base_dir / "models"
@@ -1214,9 +1215,9 @@ class MemeDetector:
         )
 
         # Upgraded: YOLO11n ONNX detects COCO cup, wine glass, and cell phone in 1 pass
-        self.backend = InferenceBackend(backend, self.models_dir)
+        self.backend = InferenceBackend(backend, self.models_dir, npu=npu)
         try:
-            if self.backend.active != "full-gpu":
+            if not self.backend.has_landmark_pipeline:
                 self._create_landmarkers(self.max_people)
             self.cup_detector = YoloCupDetector(
                 model_path=self.models_dir / "yolo11n.onnx",
@@ -1326,7 +1327,7 @@ class MemeDetector:
             return self.max_people
         self._release_landmarkers()
         self.max_people = target
-        if self.backend.active != "full-gpu":
+        if not self.backend.has_landmark_pipeline:
             self._create_landmarkers(target)
         self.reset_temporal_state()
         return self.max_people

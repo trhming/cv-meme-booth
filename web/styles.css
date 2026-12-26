@@ -911,6 +911,35 @@ button, input, select {
   border: 0;
 }
 
+.npu-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.npu-option input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--cobalt);
+  cursor: inherit;
+}
+
+.npu-option:has(:disabled) {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+#npuHint {
+  margin-left: auto;
+  font-size: 0.72rem;
+  text-align: right;
+  color: var(--muted);
+}
+
 .backend-settings .stamp-tab:disabled {
   cursor: not-allowed;
   color: var(--muted);

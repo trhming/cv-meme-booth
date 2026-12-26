@@ -2,7 +2,7 @@
 
 [English](README.md) · **Tiếng Việt**
 
-Meme Booth nhận diện cử chỉ, tư thế và biểu cảm qua webcam hoặc camera điện thoại. Bạn có thể chuyển giữa **Bộ Cổ Điển** (27 meme), **Thinking Monkey** (17 meme) và **Bộ Mèo** (29 meme) ngay khi camera đang chạy. Mặc định, ứng dụng xử lý hình ảnh trên CPU của máy. Trên Windows, bạn có thể [thử tăng tốc bằng GPU](#tăng-tốc-bằng-gpu-trên-windows). FPS thực tế phụ thuộc vào camera, độ phân giải và cấu hình máy.
+Meme Booth nhận diện cử chỉ, tư thế và biểu cảm qua webcam hoặc camera điện thoại. Bạn có thể chuyển giữa **Bộ Cổ Điển** (27 meme), **Thinking Monkey** (17 meme) và **Bộ Mèo** (29 meme) ngay khi camera đang chạy. Mặc định, ứng dụng xử lý hình ảnh trên CPU của máy. Trên Windows, bạn có thể [thử tăng tốc bằng GPU](#tăng-tốc-bằng-gpu-và-npu). FPS thực tế phụ thuộc vào camera, độ phân giải và cấu hình máy.
 
 ## Hướng dẫn nhanh cho lần đầu sử dụng
 
@@ -143,9 +143,9 @@ Giao diện mặc định dùng tiếng Anh. Để mở bằng tiếng Việt, c
 
 Đổi ngôn ngữ không làm mất dữ liệu hiệu chuẩn hay các mẫu đã dạy. Thông báo trong terminal luôn dùng tiếng Anh.
 
-### Tăng tốc bằng GPU trên Windows
+### Tăng tốc bằng GPU và NPU
 
-Trong Web Booth hoặc cửa sổ **App**, mở **Tùy chọn → Bộ xử lý AI** rồi chọn **CPU**, **Kết hợp** (Hybrid), **Full GPU** hoặc **Tự động**. Nút màu vàng là lựa chọn của bạn. Dòng trạng thái cho biết bộ xử lý đang hoạt động. Bạn có thể chuyển ngay khi đang dùng ứng dụng. CPU tiếp tục nhận diện trong lúc GPU khởi động. Ứng dụng ghi nhớ lựa chọn khi đổi bộ meme và khi mở lại.
+Trong Web Booth hoặc cửa sổ **App**, mở **Tùy chọn → Bộ xử lý AI** rồi chọn **CPU**, **Kết hợp** (Hybrid), **Full GPU** hoặc **Tự động**. Tích **Dùng NPU (thử nghiệm)** (**Dùng Core ML (thử nghiệm)** trên Apple Silicon) để chuyển các model đạt yêu cầu sang bộ tăng tốc. Ô này mặc định tắt và chỉ cho phép chọn sau khi thiết lập tìm thấy model tương thích. Khi đổi chế độ, ô vẫn giữ nguyên trạng thái. Ứng dụng lưu riêng hai lựa chọn.
 
 Nếu nút **Kết hợp** bị mờ trên Windows, chạy `run.bat --backend directml` để cài DirectML và mở ứng dụng. Trình khởi chạy cài DirectML vào thư mục riêng trong `.venv` và giữ nguyên bản ONNX Runtime cho CPU. Để cài đặt và kiểm thử mà không mở camera, chạy hai lệnh sau trong Command Prompt:
 
@@ -159,7 +159,8 @@ Lệnh đầu kiểm tra thư viện DirectML. Lệnh thứ hai yêu cầu Direc
 - `--backend cpu` (mặc định ban đầu) chạy toàn bộ model trên CPU.
 - `--backend directml` chọn chế độ **Kết hợp**. GPU xử lý YOLO11n, EmotiEffLib, bộ mã hóa LibreFace và model nhận diện lè lưỡi khi mở miệng. MediaPipe, HaGRIDv2 và hai model nhỏ đo cường độ và sự hiện diện của AU vẫn chạy trên CPU. Một số phép tính trong model GPU cũng có thể chạy trên CPU.
 - `--backend full-gpu` chuyển thêm phần phát hiện và xác định các điểm mốc trên mặt, tay, cơ thể cùng model tính biểu cảm khuôn mặt sang GPU. Chế độ thử nghiệm này có thể cho kết quả khác MediaPipe khi bạn di chuyển vì dùng thuật toán theo dõi riêng. CPU vẫn cắt ảnh, làm mượt chuyển động, chạy các model nhỏ như HaGRIDv2, xử lý camera và dựng hình. Full GPU giải phóng các model xác định điểm mốc trên CPU sau khi xử lý thành công khung hình đầu tiên.
-- `--backend auto` dùng **Kết hợp** khi đã cài DirectML trên Windows, nếu không sẽ dùng **CPU**. Ứng dụng chỉ dùng **Full GPU** khi bạn chọn chế độ này.
+- `--backend auto` dùng Kết hợp khi đã cài DirectML trên Windows, nếu không sẽ dùng CPU.
+- Thêm `--npu` hoặc `--no-npu` để bật hoặc tắt NPU cho một lần chạy. Ví dụ, `run.bat --backend full-gpu --npu` giữ Full GPU cho các model còn lại. Cú pháp cũ `--backend npu` chọn CPU và bật NPU.
 
 Để bật **Full GPU** và kiểm thử mà không mở camera, chạy hai lệnh dưới đây rồi mở lại ứng dụng. Trình khởi chạy cài công cụ chuyển đổi riêng trong `.venv` và tạo 7 model ONNX ngay trên máy từ các file `.task` có sẵn. Nếu thay file `.task`, hãy chạy lại lệnh cài đặt.
 
@@ -168,7 +169,34 @@ run.bat --setup-only --backend full-gpu
 .venv\Scripts\python.exe tests\test_detector.py --full-gpu
 ```
 
-Các tác vụ GPU chạy lần lượt trong một tiến trình riêng. Nếu cài đặt hoặc khởi tạo thất bại, ứng dụng sẽ dùng CPU. Nếu gặp lỗi suy luận, tiến trình GPU thoát hoặc một lượt xử lý mất quá ba giây, ứng dụng sẽ thử lại chính dữ liệu đó bằng CPU. Cả hai chế độ GPU đều giải phóng bản sao trên CPU của các model ONNX đã chuyển sang GPU để giảm RAM. Khi bạn chuyển về CPU hoặc GPU gặp lỗi, quá trình nhận diện có thể tạm dừng trong lúc nạp lại model. Chọn lại chế độ GPU mong muốn để thử lại. Giới hạn FPS nhận diện và cài đặt camera ảo giữ nguyên. Hiệu năng tùy thuộc vào GPU và driver.
+#### Hỗ trợ backend NPU
+
+| Hệ điều hành | Phần cứng | Provider |
+| --- | --- | --- |
+| Windows | AMD Ryzen AI | `VitisAIExecutionProvider` (Windows ML) |
+| Windows | Intel Core Ultra | `OpenVINOExecutionProvider` (Windows ML hoặc runtime đã cài) |
+| Windows | Snapdragon X | `QNNExecutionProvider` (Windows ML hoặc runtime đã cài) |
+| Linux | Intel Core Ultra | `OpenVINOExecutionProvider` |
+| Linux | AMD Ryzen AI | `VitisAIExecutionProvider` |
+| macOS | Apple Silicon | `CoreMLExecutionProvider` (CPU và Neural Engine) |
+
+Để kiểm chứng các model trên NPU và chạy kiểm thử mà không mở camera:
+
+```bash
+# Windows Command Prompt
+run.bat --setup-only --npu
+.venv\Scripts\python.exe tests\test_detector.py --npu
+
+# Linux / macOS
+python3 run.py --setup-only --npu
+.venv/bin/python tests/test_detector.py --npu
+```
+
+Trình thiết lập kiểm tra từng model ONNX chính trong tiến trình riêng. Thêm `--include-landmarks` để kiểm tra cả 7 model điểm mốc đã xuất trước đó. Cả 7 phải đạt yêu cầu thì NPU mới đảm nhận việc theo dõi. Ứng dụng dùng hai nhóm ảnh riêng để hiệu chuẩn và kiểm tra. Báo cáo `profiles/npu-v1.json` ghi sai lệch tương đối lớn nhất, độ trễ trung vị và phân vị 95 (P95) qua 20 lượt đo cho mỗi bộ xử lý. Các số đo này chưa tính thời gian truyền dữ liệu sang tiến trình riêng. Chạy lại thiết lập sau khi đổi driver, thư viện suy luận hoặc model. Máy cần có trình điều khiển và thư viện tương thích. Trên Apple Silicon, Core ML có thể phân bổ công việc cho CPU hoặc Neural Engine.
+
+Với AMD Vitis AI, chế độ CPU có thể chuyển một phần YOLO11n sang NPU. CPU vẫn xử lý khối attention và giải mã khung vật thể. Chế độ Kết hợp và Full GPU giữ YOLO trên DirectML để tránh chuyển phần việc đó về CPU. Vì vậy số model hỗ trợ có thể thay đổi theo chế độ chính.
+
+NPU và GPU dùng hai tiến trình riêng nên có thể tốn thêm RAM. Khi chuyển model sang NPU, ứng dụng giải phóng phiên chạy model đó trên CPU và DirectML. Nếu một model lỗi, ứng dụng thử lại dữ liệu đó bằng chế độ chính. Nếu cả tiến trình gặp sự cố hoặc quá thời gian chờ, tất cả model trên tiến trình đó cùng chuyển về chế độ chính. Bỏ tích để chủ động trả các model về chế độ đó. Nếu DirectML lỗi, CPU sẽ tiếp nhận phần việc của GPU. Khung hình đầu sau khi chuyển có thể chậm hơn trong lúc nạp lại model. Hiệu năng phụ thuộc vào phần cứng và trình điều khiển.
 
 ### Điều chỉnh FPS nhận diện
 

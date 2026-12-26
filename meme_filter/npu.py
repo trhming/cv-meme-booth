@@ -1,0 +1,758 @@
+"""Cross-platform NPU qualification and runtime loader.
+
+Native runtimes and Windows ML plugin EPs are imported only inside isolated
+worker processes so the main CPU runtime stays unaffected.
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import hashlib
+from functools import lru_cache
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from meme_filter.directml import LANDMARK_MODELS, ROOT, DirectMLWorker, landmarks_ready
+
+CORE_MODELS = (
+    "libreface_au_encoder.onnx",
+    "enet_b0_8_va_mtl.onnx",
+    "face_lens_student.onnx",
+    "yolo11n.onnx",
+)
+MODELS = CORE_MODELS
+LANDMARK_FILES = tuple(f"{name}.onnx" for name in LANDMARK_MODELS)
+ALL_MODELS = CORE_MODELS + LANDMARK_FILES
+
+REPORT = ROOT / "profiles" / "npu-v1.json"
+RUNTIME = Path(sys.prefix) / "npu-runtime"
+CACHE = Path(sys.prefix) / "npu-cache"
+
+VITIS = "VitisAIExecutionProvider"
+COREML = "CoreMLExecutionProvider"
+OPENVINO = "OpenVINOExecutionProvider"
+QNN = "QNNExecutionProvider"
+PROVIDERS = (VITIS, OPENVINO, COREML, QNN)
+
+_WINML_EPS = (
+    (VITIS, "WindowsWorkload.EP.AMD.VitisAI.Framework.*", "onnxruntime_vitisai_ep.dll", True),
+    (OPENVINO, "WindowsWorkload.EP.Intel.OpenVINO.*", "onnxruntime_providers_openvino.dll", False),
+    (QNN, "WindowsWorkload.EP.Qualcomm.QNN.*", "onnxruntime_providers_qnn.dll", False),
+)
+
+_plugin: str | None = None
+_dll_dir = None
+
+
+def npu_platform_supported() -> bool:
+    """Return True on platforms with a supported NPU backend target."""
+    if sys.platform in ("win32", "linux"):
+        return True
+    return sys.platform == "darwin" and platform.machine() == "arm64"
+
+
+def model_path(models_dir: Path, name: str) -> Path:
+    """Resolve a core or exported landmark ONNX model path under models_dir."""
+    if name in LANDMARK_FILES:
+        return models_dir / "full-gpu-v1" / name
+    return models_dir / name
+
+
+def _safe_npu_dir(path: Path) -> Path:
+    """Return a space-free path on Windows so Peano/aiecompiler VFS does not fail."""
+    path.mkdir(parents=True, exist_ok=True)
+    if sys.platform != "win32":
+        return path
+    resolved = str(path.resolve())
+    if " " not in resolved:
+        return path.resolve()
+    buf_len = ctypes.windll.kernel32.GetShortPathNameW(resolved, None, 0)
+    if buf_len > 0:
+        buf = ctypes.create_unicode_buffer(buf_len)
+        if ctypes.windll.kernel32.GetShortPathNameW(resolved, buf, buf_len) > 0 and " " not in buf.value:
+            return Path(buf.value)
+    fallback_root = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "cv_meme_booth_npu" / path.name
+    fallback_root.mkdir(parents=True, exist_ok=True)
+    resolved_fb = str(fallback_root.resolve())
+    if " " not in resolved_fb:
+        return fallback_root.resolve()
+    return path.resolve()
+
+
+# Bump when the calibration set, preprocessing or quantization recipe changes.
+RECIPE = "aligned-v2"
+
+
+def _drivers():
+    """Use version information only, never hardware serial numbers."""
+    versions = []
+    if sys.platform == "win32":
+        import winreg
+        root = r"SYSTEM\CurrentControlSet\Control\Class\{f01a9d53-3ff6-48d2-9f97-c8a7004be10c}"
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, root) as key:
+                for index in range(winreg.QueryInfoKey(key)[0]):
+                    name = winreg.EnumKey(key, index)
+                    if name.isdigit():
+                        try:
+                            with winreg.OpenKey(key, name) as device:
+                                versions.append(winreg.QueryValueEx(device, "DriverVersion")[0])
+                        except OSError:
+                            continue
+        except OSError:
+            pass
+    elif sys.platform == "linux":
+        for module in Path("/sys/class/accel").glob("accel*/device/driver/module"):
+            for field in ("version", "srcversion"):
+                try:
+                    versions.append((module / field).read_text().strip())
+                except OSError:
+                    continue
+    return sorted(versions)
+
+
+@lru_cache(maxsize=1)
+def _runtime_versions():
+    """Capture the initial provider list before registering any Windows ML plugin."""
+    import onnxruntime as ort
+
+    versions = [ort.__version__, ort.get_available_providers(), ort.get_build_info()]
+    if sys.platform == "win32" and hasattr(ort, "register_execution_provider_library"):
+        for _, pattern, _, _ in _WINML_EPS:
+            package = _query_winml_package(pattern)
+            if package:
+                versions.append(package[0])
+                break
+    return versions
+
+
+def _runtime_key(path: Path):
+    with path.open("rb") as f:
+        digest = hashlib.sha256()
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(block)
+    digest.update(json.dumps([fingerprint(path), _runtime_versions()]).encode())
+    return digest.hexdigest()[:24]
+
+
+def _model_cache(path: Path) -> tuple[Path, str]:
+    """Return (cache_root, cache_key) for persistent compiled NPU artifacts."""
+    cache_root = _safe_npu_dir(CACHE)
+    cache_key = f"{path.stem}-{_runtime_key(path)}"
+    return cache_root, cache_key
+
+
+def _stage_winml_ep(src_dir: Path, ep_name: str, version: str) -> Path:
+    """Stage a WindowsApps EP directory into a local space-free folder.
+
+    AMD's Peano compiler fails to load its VFS when registered directly from
+    C:\\Program Files\\WindowsApps\\. Staging into .venv/npu-runtime avoids that.
+    """
+    safe_runtime = _safe_npu_dir(RUNTIME)
+    safe_version = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in version) or "default"
+    stage_parent = safe_runtime / ep_name.lower().replace("executionprovider", "-ep")
+    target = stage_parent / safe_version
+    marker = target / ".staged"
+    if marker.is_file() and marker.read_text(encoding="utf-8").strip() == version:
+        return target
+    stage_parent.mkdir(parents=True, exist_ok=True)
+    tmp_target = stage_parent / f".staging-{safe_version}-{os.getpid()}"
+    if tmp_target.exists():
+        shutil.rmtree(tmp_target, ignore_errors=True)
+    shutil.copytree(src_dir, tmp_target)
+    (tmp_target / ".staged").write_text(version, encoding="utf-8")
+    if target.exists():
+        shutil.rmtree(target, ignore_errors=True)
+    try:
+        tmp_target.replace(target)
+    except OSError:
+        # Another worker may have staged the exact same version concurrently.
+        shutil.rmtree(tmp_target, ignore_errors=True)
+        if not marker.is_file():
+            raise
+    return target
+
+
+@lru_cache(maxsize=4)
+def _query_winml_package(pattern: str) -> tuple[str, str] | None:
+    """Return (version, install_location) for the newest matching AppX EP package."""
+    script = (
+        f"$p = Get-AppxPackage '{pattern}' | Sort-Object Version -Descending | Select-Object -First 1; "
+        "if ($p) { \"$($p.Version)|$($p.InstallLocation)\" }"
+    )
+    try:
+        out = subprocess.check_output(
+            ["powershell.exe", "-NonInteractive", "-NoProfile", "-Command", script],
+            text=True,
+            timeout=10,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not out or "|" not in out:
+        return None
+    version, location = out.split("|", 1)
+    if not location:
+        return None
+    return version.strip(), location.strip()
+
+
+def prepare_runtime():
+    if sys.platform == "win32":
+        ctypes.windll.kernel32.SetErrorMode(0x8003)
+    if RUNTIME.is_dir():
+        sys.path.insert(0, str(RUNTIME))
+    # Allow onnxruntime.quantization to import onnx from the optional converter folder.
+    convert_dir = Path(sys.prefix) / "gpu-convert"
+    if convert_dir.is_dir() and str(convert_dir) not in sys.path:
+        sys.path.append(str(convert_dir))
+    cache_root = _safe_npu_dir(CACHE)
+    os.chdir(cache_root)
+
+
+def _uses_vitis(ort) -> bool:
+    """Return True when VitisAIExecutionProvider is the selected backend."""
+    available = _runtime_versions()[1] if _plugin else ort.get_available_providers()
+    if sys.platform == "darwin" and platform.machine() == "arm64" and COREML in available:
+        return False
+    if OPENVINO in available or QNN in available:
+        return False
+    if VITIS in available:
+        return True
+    if sys.platform == "win32" and hasattr(ort, "register_execution_provider_library"):
+        if _plugin is not None:
+            return _plugin == VITIS
+        return _query_winml_package(_WINML_EPS[0][1]) is not None
+    return False
+
+
+def _qdq_path(path: Path, key: str) -> Path:
+    models_cache = _safe_npu_dir(CACHE) / "models"
+    models_cache.mkdir(parents=True, exist_ok=True)
+    return models_cache / f"{key}-qdq.onnx"
+
+
+# Keep validation photos out of INT8 calibration, including the held-cup case.
+VALIDATION = ("hide_the_pain_harold.jpg", "the_rock_eyebrow.png", "speed_trying_not_to_laugh.jpg",
+              "shocked_black_guy.jpg", "roll_safe.jpg", "absolute_cinema.jpg")
+
+
+def _samples(src: Path, input_name: str, shape: list[int], *, validation=False):
+    """Use the same face alignment and letterboxing as the live detector."""
+    import cv2
+    import numpy as np
+    from contextlib import ExitStack
+
+    if len(shape) != 4:
+        rng = np.random.default_rng(73 if validation else 42)
+        return [{input_name: rng.random(shape, dtype=np.float32)} for _ in range(6)]
+    assets = ROOT / "packs" / "classic" / "assets"
+    photos = ([assets / name for name in VALIDATION] if validation else
+              sorted(p for p in assets.glob("*.jpg") if p.name not in VALIDATION))
+    samples = []
+    with ExitStack() as stack:
+        if src.name in CORE_MODELS[:3]:
+            import mediapipe as mp
+            from mediapipe.tasks.python import vision, BaseOptions
+            from meme_filter.face_expression import (
+                _to_imagenet_nchw, align_face_libreface, crop_face_lens, crop_face_tight,
+            )
+            crop = (align_face_libreface, crop_face_tight, crop_face_lens)[CORE_MODELS.index(src.name)]
+            opts = vision.FaceLandmarkerOptions(
+                base_options=BaseOptions(model_asset_path=str(src.parent / "face_landmarker.task"),
+                                         delegate=BaseOptions.Delegate.CPU))
+            detector = stack.enter_context(vision.FaceLandmarker.create_from_options(opts))
+        for photo in photos:
+            img = cv2.imread(str(photo))
+            if img is None:
+                continue
+            if src.name in CORE_MODELS[:3]:
+                if not validation and src.name == "libreface_au_encoder.onnx":
+                    # Include a wider range of background intensities as well as aligned crops.
+                    samples.append({input_name: _to_imagenet_nchw(cv2.resize(img, (224, 224)))})
+                rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+                result = detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
+                if not result.face_landmarks:
+                    continue
+                face = crop(img, [(p.x, p.y, p.z) for p in result.face_landmarks[0]])
+                if face is None:
+                    continue
+                tensor = _to_imagenet_nchw(face)
+            elif src.name == "yolo11n.onnx":
+                from meme_filter.yolo_cup import _letterbox
+                padded, *_ = _letterbox(img, shape[2])
+                rgb = cv2.cvtColor(padded, cv2.COLOR_BGR2RGB)
+                tensor = (rgb.astype(np.float32) * (1 / 255)).transpose(2, 0, 1)[None]
+            else:
+                h, w = shape[1:3] if shape[-1] == 3 else shape[2:]
+                rgb = cv2.cvtColor(cv2.resize(img, (w, h)), cv2.COLOR_BGR2RGB)
+                tensor = rgb.astype(np.float32) / 255
+                if src.name in ("face_detector.onnx", "pose_detector.onnx"):
+                    tensor = tensor * 2 - 1
+                tensor = (tensor if shape[-1] == 3 else tensor.transpose(2, 0, 1))[None]
+            samples.append({input_name: np.ascontiguousarray(tensor)})
+    if len(samples) < 3:
+        raise ValueError("Insufficient bundled samples for NPU qualification")
+    return samples
+
+
+def _prepare_vitis_qdq(src: Path, key: str) -> Path:
+    """Create or reuse a static INT8 QDQ ONNX model for AMD AIE2P DPU compilation."""
+    import onnx
+    import onnxruntime as ort
+    from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantType, quantize_static
+
+    target = _qdq_path(src, key)
+    if target.is_file() and target.stat().st_size > 0:
+        return target
+
+    model = onnx.load(str(src))
+    for inp_v in model.graph.input:
+        for dim in inp_v.type.tensor_type.shape.dim:
+            if dim.dim_param:
+                dim.ClearField("dim_param")
+                dim.dim_value = 1
+
+    tmp_static = target.with_name(f".static-{os.getpid()}-{target.name}")
+    tmp_qdq = target.with_name(f".tmp-{os.getpid()}-{target.name}")
+    try:
+        onnx.save(model, str(tmp_static))
+        if src.name == "face_lens_student.onnx":
+            # Only the tongue head is consumed. Fold constant FP16 weight casts before QDQ.
+            from onnx.utils import Extractor
+            model = Extractor(model).extract_model([model.graph.input[0].name], ["tongue"])
+            onnx.save(model, str(tmp_static))
+            opts = ort.SessionOptions()
+            opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+            opts.optimized_model_filepath = str(tmp_qdq)
+            ort.InferenceSession(str(tmp_static), sess_options=opts, providers=["CPUExecutionProvider"])
+            os.replace(tmp_qdq, tmp_static)
+        cpu = ort.InferenceSession(str(tmp_static), providers=["CPUExecutionProvider"])
+        inp = cpu.get_inputs()[0]
+        shape = [dim if isinstance(dim, int) and dim > 0 else 1 for dim in inp.shape]
+        samples = _samples(src, inp.name, shape)
+        del cpu
+
+        class _Reader(CalibrationDataReader):
+            def __init__(self, items):
+                self._it = iter(items)
+
+            def get_next(self):
+                return next(self._it, None)
+
+        exclude = []
+        if src.name == "yolo11n.onnx":
+            # Quantizing C2PSA loses the held cup. Keep attention and the final
+            # Split/DFL decoder in FP32, but accelerate the head convolutions.
+            blocks = tuple(f"/model.{i}/" for i in range(23) if i != 10) + ("/model.23/cv",)
+            exclude = [n.name for n in model.graph.node if not n.name.startswith(blocks)]
+        quantize_static(
+            str(tmp_static),
+            str(tmp_qdq),
+            _Reader(samples),
+            quant_format=QuantFormat.QDQ,
+            activation_type=QuantType.QUInt8,
+            weight_type=QuantType.QInt8,
+            nodes_to_exclude=exclude,
+            per_channel=src.name == "yolo11n.onnx",
+            extra_options={"ActivationSymmetric": False, "WeightSymmetric": True},
+        )
+        os.replace(tmp_qdq, target)
+    finally:
+        for leftover in (tmp_static, tmp_qdq):
+            if leftover.exists():
+                try:
+                    leftover.unlink()
+                except OSError:
+                    pass
+    return target
+
+
+def _winml_ep_options(ep_name: str, cache: Path, cache_key: str) -> dict[str, str]:
+    if ep_name == VITIS:
+        return {
+            "cache_dir": str(cache),
+            "cache_key": cache_key,
+            "enable_cache_file_io_in_mem": "0",
+        }
+    if ep_name == OPENVINO:
+        return {"device_type": "NPU", "cache_dir": str(cache)}
+    if ep_name == QNN:
+        return {"backend_type": "htp", "htp_performance_mode": "burst"}
+    return {}
+
+
+def configure(ort, opts, cache: Path, cache_key: str = "model"):
+    """Select and register the best available NPU execution provider."""
+    global _plugin, _dll_dir
+    available = _runtime_versions()[1] if _plugin else ort.get_available_providers()
+    if sys.platform == "darwin" and platform.machine() == "arm64" and COREML in available:
+        model_cache = cache / cache_key
+        model_cache.mkdir(parents=True, exist_ok=True)
+        return COREML, [(COREML, {
+            "ModelFormat": "MLProgram",
+            "MLComputeUnits": "CPUAndNeuralEngine",
+            "ModelCacheDirectory": str(model_cache),
+        })]
+    if OPENVINO in available:
+        model_cache = cache / cache_key
+        model_cache.mkdir(parents=True, exist_ok=True)
+        return OPENVINO, [(OPENVINO, {"device_type": "NPU", "cache_dir": str(model_cache)})]
+    if QNN in available:
+        model_cache = cache / cache_key
+        model_cache.mkdir(parents=True, exist_ok=True)
+        opts.add_session_config_entry("ep.context_enable", "1")
+        opts.add_session_config_entry("ep.context_file_path", str(model_cache / f"{cache_key}_ctx.onnx"))
+        return QNN, [(QNN, {"backend_type": "htp", "htp_performance_mode": "burst"})]
+    if VITIS in available:
+        return VITIS, [(VITIS, {
+            "cache_dir": str(cache),
+            "cache_key": cache_key,
+            "enable_cache_file_io_in_mem": "0",
+        })]
+    if sys.platform == "win32" and hasattr(ort, "register_execution_provider_library"):
+        if _plugin is None:
+            for ep_name, pkg_pattern, dll_name, needs_stage in _WINML_EPS:
+                pkg = _query_winml_package(pkg_pattern)
+                if not pkg:
+                    continue
+                version, install_loc = pkg
+                src_dir = Path(install_loc) / "ExecutionProvider"
+                if not (src_dir / dll_name).is_file():
+                    continue
+                ep_dir = _stage_winml_ep(src_dir, ep_name, version) if needs_stage else src_dir
+                dll = ep_dir / dll_name
+                if not dll.is_file():
+                    continue
+                try:
+                    _dll_dir = os.add_dll_directory(str(ep_dir))
+                    ort.register_execution_provider_library(ep_name, str(dll))
+                except Exception:
+                    continue
+                devices = [
+                    d for d in ort.get_ep_devices()
+                    if d.ep_name == ep_name and d.device.type.name == "NPU"
+                ]
+                if devices:
+                    _plugin = ep_name
+                    break
+        if _plugin:
+            devices = [
+                d for d in ort.get_ep_devices()
+                if d.ep_name == _plugin and d.device.type.name == "NPU"
+            ]
+            if devices:
+                ep_opts = _winml_ep_options(_plugin, cache, cache_key)
+                if _plugin == QNN:
+                    model_cache = cache / cache_key
+                    model_cache.mkdir(parents=True, exist_ok=True)
+                    opts.add_session_config_entry("ep.context_enable", "1")
+                    opts.add_session_config_entry("ep.context_file_path", str(model_cache / f"{cache_key}_ctx.onnx"))
+                opts.add_provider_for_devices(devices[:1], ep_opts)
+                return _plugin, None
+    raise RuntimeError("No compatible NPU provider found")
+
+
+def check_results(events, provider: str, actual, reference, *, quantized: bool = False):
+    import numpy as np
+
+    nodes = [e for e in events if e.get("cat") == "Node" and e.get("args", {}).get("provider") == provider]
+    if not nodes:
+        raise RuntimeError("No model nodes executed by " + provider)
+    if actual.shape != reference.shape or actual.dtype != np.float32 or not np.isfinite(actual).all():
+        raise ValueError("Invalid accelerated output")
+    ref_norm = float(np.linalg.norm(reference))
+    act_norm = float(np.linalg.norm(actual))
+    error = float(np.linalg.norm(actual - reference) / max(ref_norm, 1e-6))
+    cosine = float(np.dot(actual.ravel(), reference.ravel()) / max(act_norm * ref_norm, 1e-6))
+    if quantized:
+        if not (error <= 0.10 and cosine >= 0.99):
+            raise ValueError(f"INT8 output drift too high (error {error:.2%}, cosine {cosine:.4f})")
+    elif not error <= 0.05:
+        raise ValueError(f"Relative output error {error:.2%} exceeds 5%")
+    return len(nodes), error, cosine
+
+
+def open_session(path: Path):
+    """Fast production NPU session load using the persistent compiled cache."""
+    import onnxruntime as ort
+    from meme_filter.onnx_utils import make_onnx_session_options
+
+    path = Path(path)
+    cache_root, base_key = _model_cache(path)
+    entry = json.loads(REPORT.read_text(encoding="utf-8")).get(path.name, {})
+    if entry.get("cache_key") != base_key:
+        raise RuntimeError("NPU environment changed. Repeat NPU setup.")
+    qdq = _qdq_path(path, base_key)
+    if _uses_vitis(ort):
+        if not qdq.is_file():
+            raise RuntimeError("Missing qualified INT8 model. Repeat NPU setup.")
+        model_to_load = qdq
+        cache_key = f"{base_key}-qdq"
+    else:
+        model_to_load = path
+        cache_key = base_key
+    opts = make_onnx_session_options(2)
+    provider, providers = configure(ort, opts, cache_root, cache_key)
+    session = ort.InferenceSession(str(model_to_load), sess_options=opts, providers=providers)
+    session.disable_fallback()
+    if provider not in session.get_providers():
+        raise RuntimeError("Provider initialization fell back to CPU")
+    inp = session.get_inputs()[0]
+    return session, {
+        "input_name": inp.name,
+        "input_shape": inp.shape,
+        "provider": provider,
+    }
+
+
+def _check_detections(actual, reference, index):
+    """Compare final cup and phone detections, including negative examples."""
+    import cv2
+    from meme_filter.yolo_cup import YoloCupDetector, _letterbox
+
+    image = cv2.imread(str(ROOT / "packs" / "classic" / "assets" / VALIDATION[index]))
+    height, width = image.shape[:2]
+    _, scale, dx, dy = _letterbox(image)
+
+    def decode(output):
+        return YoloCupDetector.decode(output, width, height, scale, dx, dy, (), 0.44, 0.40, 0.45)[:2]
+
+    for detected, expected in zip(decode(actual), decode(reference)):
+        if len(detected) != len(expected):
+            raise ValueError("Cup or phone count differs from CPU")
+        for box in expected:
+            def overlap(other):
+                w = max(0, min(box.x2, other.x2) - max(box.x1, other.x1))
+                h = max(0, min(box.y2, other.y2) - max(box.y1, other.y1))
+                return w * h / max(1e-8, box.width * box.height + other.width * other.height - w * h)
+
+            closest = max(detected, key=overlap)
+            if overlap(closest) < 0.75:
+                raise ValueError("Cup or phone location differs from CPU")
+            detected.remove(closest)
+
+
+def _benchmark(cpu, session, outputs, feeds):
+    """Interleave CPU and provider runs to limit warm-up and clock bias."""
+    import numpy as np
+
+    timings = [[], []]
+    for i in range(24):
+        for j in ((0, 1) if i % 2 else (1, 0)):
+            engine = (cpu, session)[j]
+            feed = feeds[i % len(feeds)]
+            start = time.perf_counter()
+            engine.run(outputs, feed)
+            if i >= 4:
+                timings[j].append((time.perf_counter() - start) * 1000)
+    return [tuple(float(round(v, 3)) for v in np.percentile(row, [50, 95])) for row in timings]
+
+
+def verified_session(path: Path):
+    """Compile/load on NPU, verify accuracy & speedup vs CPU, and persist cache."""
+    import onnxruntime as ort
+    from meme_filter.onnx_utils import make_onnx_session_options
+
+    path = Path(path)
+    cache_root, base_key = _model_cache(path)
+    quantized = False
+    model_to_load = path
+    cache_key = base_key
+    if _uses_vitis(ort):
+        model_to_load = _prepare_vitis_qdq(path, base_key)
+        cache_key = f"{base_key}-qdq"
+        quantized = True
+
+    opts = make_onnx_session_options(2)
+    provider, providers = configure(ort, opts, cache_root, cache_key)
+    # Keep temporary profile directory inside cache_root while cwd stays at cache_root
+    # so Windows cleans up the temp directory cleanly on exit.
+    t_compile = time.perf_counter()
+    with tempfile.TemporaryDirectory(dir=cache_root) as tmp:
+        opts.enable_profiling = True
+        opts.profile_file_prefix = str(Path(tmp) / "trace")
+        session = ort.InferenceSession(str(model_to_load), sess_options=opts, providers=providers)
+        session.disable_fallback()
+        if provider not in session.get_providers():
+            raise RuntimeError("Provider initialization fell back to CPU")
+        compile_sec = round(time.perf_counter() - t_compile, 2)
+        inp = session.get_inputs()[0]
+        shape = [dim if isinstance(dim, int) and dim > 0 else 1 for dim in inp.shape]
+        feeds = _samples(path, inp.name, shape, validation=True)
+        outputs = ["tongue"] if path.name == "face_lens_student.onnx" else None
+        session.run(outputs, feeds[0])
+        trace_file = session.end_profiling()
+        events = json.loads(Path(trace_file).read_text(encoding="utf-8"))
+    cpu = ort.InferenceSession(
+        str(path),
+        sess_options=make_onnx_session_options(2),
+        providers=["CPUExecutionProvider"],
+    )
+    error, cosine = 0.0, 1.0
+    for i, feed in enumerate(feeds):
+        reference, = cpu.run(outputs, feed)
+        actual, = session.run(outputs, feed)
+        nodes, drift, similarity = check_results(events, provider, actual, reference, quantized=quantized)
+        error, cosine = max(error, drift), min(cosine, similarity)
+        if path.name == "yolo11n.onnx":
+            _check_detections(actual, reference, i)
+        if path.name in CORE_MODELS[1:3] and actual[0, :8].argmax() != reference[0, :8].argmax():
+            raise ValueError("Expression class differs from CPU")
+
+    (cpu_ms, cpu_p95), (provider_ms, provider_p95) = _benchmark(cpu, session, outputs, feeds)
+    if provider_ms >= cpu_ms:
+        raise ValueError(f"Slower than CPU ({provider_ms:.2f} ms vs {cpu_ms:.2f} ms)")
+
+    return session, {
+        "input_name": inp.name,
+        "input_shape": inp.shape,
+        "provider": provider,
+        "nodes": nodes,
+        "cpu_nodes": sum(e.get("cat") == "Node" and e.get("args", {}).get("provider") == "CPUExecutionProvider"
+                         for e in events),
+        "relative_error": round(error, 6),
+        "cosine": round(cosine, 5),
+        "quantized": quantized,
+        "validation_samples": len(feeds),
+        "cpu_p95_ms": cpu_p95,
+        "provider_p95_ms": provider_p95,
+        "cpu_ms": cpu_ms,
+        "provider_ms": provider_ms,
+        "compile_sec": compile_sec,
+        "cache_key": base_key,
+    }
+
+
+def fingerprint(path: Path):
+    stat = path.stat()
+    return [stat.st_size, stat.st_mtime_ns, sys.platform, platform.machine(), platform.release(),
+            platform.version(), _drivers(), RECIPE]
+
+
+def qualified(models: Path, report: Path = REPORT) -> dict[str, str]:
+    """Return {model_filename: provider} for qualified models whose fingerprint matches."""
+    try:
+        results = json.loads(report.read_text(encoding="utf-8"))
+        out: dict[str, str] = {}
+        for name in ALL_MODELS:
+            entry = results.get(name)
+            if not isinstance(entry, dict):
+                continue
+            provider = entry.get("provider")
+            if provider not in PROVIDERS:
+                continue
+            mp = model_path(models, name)
+            if not mp.is_file():
+                continue
+            if entry.get("fingerprint") == fingerprint(mp):
+                out[name] = provider
+        return out
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def qualified_landmarks(npu_models: dict[str, str]) -> bool:
+    """Return True when all seven exported MediaPipe landmark ONNX models are qualified."""
+    return all(name in npu_models for name in LANDMARK_FILES)
+
+
+def probe(
+    models_dir: Path = ROOT / "models",
+    report: Path = REPORT,
+    *,
+    include_landmarks: bool = False,
+    timeout: float = 75.0,
+    only_models: list[str] | None = None,
+) -> int:
+    candidates: list[str] = list(CORE_MODELS)
+    if include_landmarks and landmarks_ready(models_dir):
+        candidates.extend(LANDMARK_FILES)
+    if only_models:
+        allowed = {Path(m).name for m in only_models}
+        candidates = [name for name in candidates if name in allowed]
+        if not candidates:
+            print("[NPU] No matching models to probe.", flush=True)
+            return 1
+
+    results: dict[str, dict] = {}
+    if only_models and report.is_file():
+        try:
+            loaded = json.loads(report.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                results = loaded
+        except (OSError, ValueError):
+            results = {}
+
+    for name in candidates:
+        path = model_path(models_dir, name)
+        if not path.is_file():
+            print(f"[NPU] Skipping missing model {name}", flush=True)
+            continue
+        print(f"[NPU] Checking {name} ...", flush=True)
+        worker = DirectMLWorker(npu=True)
+        try:
+            result = worker.inspect_model(path, timeout=timeout)
+            results[name] = dict(result, fingerprint=fingerprint(path))
+            prec = "INT8" if result.get("quantized") else "FP32"
+            print(
+                f"  {result['provider']} [{prec}] {result['nodes']} nodes, "
+                f"err {result['relative_error']:.2%}, cos {result.get('cosine', 0):.4f}, "
+                f"CPU {result['cpu_ms']} ms -> NPU {result['provider_ms']} ms, "
+                f"P95 {result['cpu_p95_ms']} -> {result['provider_p95_ms']} ms, "
+                f"{result['validation_samples']} samples, compile {result.get('compile_sec', '?')} s",
+                flush=True,
+            )
+        except Exception as exc:
+            reason = f"Timeout after {int(timeout)} seconds" if isinstance(exc, TimeoutError) else str(exc)
+            print("  CPU fallback:", reason, flush=True)
+            results[name] = {"error": reason}
+            if "No compatible NPU provider" in reason:
+                break
+        finally:
+            worker.close()
+
+    report.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=report.parent, delete=False) as f:
+        json.dump(results, f, indent=2)
+    os.replace(f.name, report)
+
+    qual = qualified(models_dir, report)
+    core_q = sum(1 for m in CORE_MODELS if m in qual)
+    lm_q = sum(1 for m in LANDMARK_FILES if m in qual)
+    lm_total = len(LANDMARK_FILES) if (include_landmarks and landmarks_ready(models_dir)) else 0
+    print(
+        f"[NPU] Qualified: {core_q}/{len(CORE_MODELS)} core"
+        + (f", {lm_q}/{lm_total} landmarks" if lm_total else "")
+        + f" ({len(qual)} total). Report: {report.relative_to(ROOT) if report.is_relative_to(ROOT) else report}",
+        flush=True,
+    )
+    return 0 if qual else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Qualify ONNX models for NPU execution")
+    parser.add_argument("--timeout", type=float, default=75.0, help="Per-model compile timeout in seconds")
+    parser.add_argument(
+        "--include-landmarks",
+        action="store_true",
+        help="Also probe the 7 exported MediaPipe landmark ONNX models",
+    )
+    parser.add_argument("--models", nargs="+", default=None, help="Re-probe specific model filenames only")
+    args = parser.parse_args(argv)
+    return probe(
+        include_landmarks=args.include_landmarks,
+        timeout=max(10.0, args.timeout),
+        only_models=args.models,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

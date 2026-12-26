@@ -2,7 +2,7 @@
 
 **English** · [Tiếng Việt](README.vi.md)
 
-Meme Booth matches your gestures, poses and facial expressions to memes in real time. Use a webcam or phone camera and switch between **Classic** (27 memes), **Thinking Monkey** (17 memes) and **Cat** (29 memes) while streaming. Frames are processed locally on the CPU by default. Windows users can [try GPU acceleration](#gpu-acceleration-on-windows). Actual FPS depends on the camera, resolution and hardware.
+Meme Booth matches your gestures, poses and facial expressions to memes in real time. Use a webcam or phone camera and switch between **Classic** (27 memes), **Thinking Monkey** (17 memes) and **Cat** (29 memes) while streaming. Frames are processed locally on the CPU by default. Windows users can [try GPU acceleration](#gpu-and-npu-acceleration). Actual FPS depends on the camera, resolution and hardware.
 
 ## Quick start
 
@@ -153,9 +153,9 @@ The interface starts in English by default. Use `--lang vi` to start in Vietname
 
 Switching languages preserves calibration and recorded samples.
 
-### GPU acceleration on Windows
+### GPU and NPU acceleration
 
-In Web Booth or the **App** window, open **Options → AI processor** and select **CPU**, **Hybrid**, **Full GPU** or **Automatic**. The highlighted button shows your choice. The status shows the active processor. You can switch without restarting the booth. Detection continues on CPU while the GPU loads. The booth remembers your selection across packs and launches.
+In Web Booth or the **App** window, open **Options → AI processor** and select **CPU**, **Hybrid**, **Full GPU** or **Automatic**. Check **Use NPU (experimental)** (**Use Core ML (experimental)** on Apple Silicon) to move eligible models to the accelerator. The checkbox is off by default and disabled until setup finds a compatible model. It stays checked when you change modes. The booth saves both settings independently.
 
 If **Hybrid** is disabled on Windows, run `run.bat --backend directml` to install the optional runtime and launch the booth. The launcher keeps it in a separate directory under `.venv`. The CPU runtime stays installed. To set up and test without opening a camera, run these commands in Command Prompt:
 
@@ -169,7 +169,8 @@ The first command checks the runtime. The second requires an active DirectML bac
 - `--backend cpu` (initial default) runs all inference on CPU.
 - `--backend directml` selects **Hybrid** and requests GPU acceleration for YOLO11n, EmotiEffLib, the LibreFace encoder and the mouth-gated tongue detector. MediaPipe, HaGRIDv2 and both small LibreFace heads stay on CPU. Some model operations can also run on CPU.
 - `--backend full-gpu` adds GPU inference for face, hand and pose detection, their landmarks and face blendshapes. This experimental mode uses a custom tracker. Results on moving subjects can differ from MediaPipe. Cropping, smoothing, small classifiers including HaGRIDv2, camera I/O and rendering still use CPU. Full GPU releases the CPU landmark models after its first successful frame.
-- `--backend auto` uses **Hybrid** when DirectML is already installed on Windows, otherwise **CPU**. Full GPU requires explicit selection.
+- `--backend auto` uses Hybrid if DirectML is installed on Windows, otherwise CPU.
+- Add `--npu` or `--no-npu` to override the checkbox for one launch. For example, `run.bat --backend full-gpu --npu` keeps Full GPU for the remaining models. The legacy `--backend npu` selects CPU with NPU enabled.
 
 To enable **Full GPU** and test it without a camera, run the commands below and restart the booth. Setup installs the optional conversion tools under `.venv` and exports seven ONNX networks locally from the existing `.task` files. Run setup again after replacing the bundles.
 
@@ -178,7 +179,34 @@ run.bat --setup-only --backend full-gpu
 .venv\Scripts\python.exe tests\test_detector.py --full-gpu
 ```
 
-GPU calls run one at a time in a separate process. If setup or initialization fails, the booth uses CPU. If inference fails, the worker exits or a request exceeds three seconds, the booth retries the same input on CPU. To save memory, both GPU modes release duplicate CPU copies of the accelerated ONNX models. When switching back to CPU or recovering from a GPU failure, detection can pause briefly while the models reload. Select the desired GPU mode again to retry acceleration. The detection FPS limit and virtual camera settings are unchanged. Performance depends on the GPU and driver.
+#### NPU backend support
+
+| Operating system | Hardware | Provider |
+| --- | --- | --- |
+| Windows | AMD Ryzen AI | `VitisAIExecutionProvider` (Windows ML) |
+| Windows | Intel Core Ultra | `OpenVINOExecutionProvider` (Windows ML or installed runtime) |
+| Windows | Snapdragon X | `QNNExecutionProvider` (Windows ML or installed runtime) |
+| Linux | Intel Core Ultra | `OpenVINOExecutionProvider` |
+| Linux | AMD Ryzen AI | `VitisAIExecutionProvider` |
+| macOS | Apple Silicon | `CoreMLExecutionProvider` (CPU and Neural Engine) |
+
+To qualify models on your NPU and test without opening a camera, run:
+
+```bash
+# Windows Command Prompt
+run.bat --setup-only --npu
+.venv\Scripts\python.exe tests\test_detector.py --npu
+
+# Linux / macOS
+python3 run.py --setup-only --npu
+.venv/bin/python tests/test_detector.py --npu
+```
+
+Setup checks the core ONNX models in isolated workers. Add `--include-landmarks` to test the seven previously exported landmark models as a group. All seven must pass before tracking moves to the NPU. Setup uses separate calibration and validation photos. The report in `profiles/npu-v1.json` records the largest relative output difference, median latency and P95 latency over 20 timed runs per engine. These are model timings and exclude transfer to the worker. Repeat setup after changing drivers, runtimes or models. A compatible provider and driver are required. On Apple Silicon, Core ML can schedule work on the CPU or Neural Engine.
+
+With AMD Vitis AI, CPU mode can offload parts of YOLO11n. Attention and box decoding stay on CPU. Hybrid and Full GPU keep YOLO on DirectML to avoid returning that work to CPU. The eligible model count can change with the base mode.
+
+The NPU and GPU use separate processes, which can increase memory use. Moving a model to the NPU releases its CPU and DirectML sessions. If a session fails, the booth retries that input using the base mode. A worker crash or timeout affects all models on that worker. Uncheck the box to return models to that mode manually. If DirectML fails, CPU takes over the GPU work. The first frame after a switch can take longer while models reload. Performance depends on hardware and drivers.
 
 ### Adjust detection FPS
 

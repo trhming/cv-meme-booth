@@ -308,7 +308,11 @@ def main() -> int:
 
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     parser.add_argument("--backend", default="cpu", choices=BACKENDS)
+    parser.add_argument("--npu", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--include-landmarks", action="store_true")
     options, _ = parser.parse_known_args(app_args)
+    if options.include_landmarks:
+        app_args = [a for a in app_args if a != "--include-landmarks"]
 
     # Prioritize Web Booth by default unless user explicitly asks for --desktop, --app, or --web
     if not any(flag in app_args for flag in ("--desktop", "--app", "--web")):
@@ -332,6 +336,31 @@ def main() -> int:
                 return 1
             print("[warn] Starting with CPU inference instead.")
             app_args.extend(["--backend", "cpu"])
+
+    if options.npu or (options.backend == "npu" and options.npu is None):
+        from meme_filter.npu import qualified
+
+        if setup_only or not qualified(MODELS_DIR):
+            convert_dir = VENV_DIR / "gpu-convert"
+            if not (convert_dir / "onnx" / "__init__.py").is_file():
+                try:
+                    uv = find_uv()
+                    installer = [uv, "pip", "install", "--python", str(py)] if uv else [str(py), "-m", "pip", "install"]
+                    run_cmd(installer + ["--target", str(convert_dir), "--only-binary", ":all:", "--no-deps",
+                                         "onnx==1.17.0"])
+                except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+                    print(f"[warn] Optional onnx package install skipped for NPU setup: {exc}")
+            probe = [str(py), "-m", "meme_filter.npu"]
+            if options.include_landmarks:
+                probe.append("--include-landmarks")
+            rc = subprocess.call(probe, cwd=str(BASE_DIR))
+            if setup_only:
+                return rc
+            if rc != 0:
+                print("[warn] NPU setup failed. Keeping the selected base backend.")
+                app_args.append("--no-npu")
+                if options.backend == "npu":
+                    app_args.extend(["--backend", "cpu"])
 
     if setup_only:
         print("\n[done] Setup complete! Run again without --setup-only to open Meme Booth Web.")
