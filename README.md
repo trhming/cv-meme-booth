@@ -212,6 +212,28 @@ With AMD Vitis AI, CPU mode can offload parts of YOLO11n. Attention and box deco
 
 The NPU and GPU use separate processes, which can increase memory use. Moving a model to the NPU releases its CPU and DirectML sessions. If a session fails, the booth retries that input using the base mode. A worker crash or timeout affects all models on that worker. Uncheck the box to return models to that mode manually. If DirectML fails, CPU takes over the GPU work. The first frame after a switch can take longer while models reload. Performance depends on hardware and drivers.
 
+#### Offline landmark experiments (AMD, Windows)
+
+For developers with exported landmarks and working Vitis AI and DirectML runtimes, [tune_landmarks.py](scripts/tune_landmarks.py) runs AdaRound on bundled crops. Replace `<quark-packages>` with an isolated package directory containing AMD Quark 0.10, CPU PyTorch, ONNX 1.17, ONNX Runtime 1.22.1 and their dependencies. Repeat `--quark-dir` for additional directories in import order. Keep these packages separate from the booth runtime.
+
+```bat
+.venv\Scripts\python.exe scripts\tune_landmarks.py prepare hand
+.venv\Scripts\python.exe scripts\tune_landmarks.py train hand --iterations 100 --cut 24 --quark-dir "<quark-packages>"
+set "TRIAL=.venv\landmark-trials\hand_landmarks_detector.aug-cut24-100.onnx"
+.venv\Scripts\python.exe scripts\tune_landmarks.py check hand --candidate "%TRIAL%"
+.venv\Scripts\python.exe scripts\tune_landmarks.py split hand --candidate "%TRIAL%"
+```
+
+Use `hand` or `pose`. The example keeps nodes from index 24 onward in FP32. Omit `--cut` to tune the full set of supported layers. The default limit is 100 iterations per layer. `check` compares against CPU on separate crops and brightness/translation variants. `split` requires a passing report and compares DirectML against DirectML detection plus Vitis AI landmarks at simulated 30 FPS. Trial models and JSON results stay under `.venv/landmark-trials/`. These commands leave the booth's model selection unchanged.
+
+To benchmark hand predictions with a GPU retry, run `.venv\Scripts\python.exe scripts\tune_landmarks.py guard hand --candidate "%TRIAL%"` in the same Command Prompt. This offline experiment uses an independently verified NPU worker and repeats the same crop on DirectML when hand presence is 0.50–0.60 or a detected hand's left/right score is 0.425–0.575. It compares the combined route with DirectML, records disagreements with CPU on augmented crops in `.venv/landmark-trials/*.guard.json`, and never enables a model in the booth.
+
+**Optional CPU + NPU hand tracking on Windows AMD.** With an existing Vitis AI setup, current hand exports and a trusted tuned ONNX file, run `.venv\Scripts\python.exe scripts\tune_landmarks.py install-hand hand --candidate "<tuned-hand.onnx>"`. Substitute the path to the tuned candidate. This checks the model on the local NPU and tests CPU retries before installing `models/hand_landmarks_tuned_v1.onnx` and its JSON report. The tuned weights are local and are not downloaded by the launcher.
+
+Select CPU and check **Use NPU (experimental)**. In single-person video the CPU finds palms, the NPU predicts landmarks alongside face and pose processing, and CPU rechecks uncertain crops. An already qualified full hand group takes priority. Missing or stale files and tracking failures fall back to MediaPipe. Hybrid, Full GPU, Automatic, still images and two-person detection keep their existing routes.
+
+[benchmark_cpu_npu.py](scripts/benchmark_cpu_npu.py) replays two static 720p fixtures at 15 and 30 target FPS on Windows, using temporary profiles. Run `.venv\Scripts\python.exe scripts\benchmark_cpu_npu.py cpu` and repeat with `overlay` for a setup where only LibreFace AU encoder and YOLO11n are qualified for the NPU. To compare hand pipelines, use `hands --candidate "%TRIAL%"` after a passing guard report, or `parallel` with the locally installed model. Both run palm detection and uncertain predictions on CPU. The parallel variant runs hand tracking alongside face and pose. Add `--reverse` to reverse scene order or `--seconds 4` to change the default three seconds per case. JSON files in `.venv/landmark-trials/` include actual FPS and CPU time for detection plus the NPU worker. CPU percentage is normalized by logical processor count and excludes capture, rendering and streaming.
+
 ### Adjust detection FPS
 
 In **Web Booth** or the **App** window, open **Options → Detection FPS** and select **15**, **24**, **30**, or **Unlimited** (the default). On the **OpenCV desktop**, press **I** to cycle through the presets. Changes take effect immediately and are saved for the next launch.

@@ -202,6 +202,28 @@ Với AMD Vitis AI, chế độ CPU có thể chuyển một phần YOLO11n sang
 
 NPU và GPU dùng hai tiến trình riêng nên có thể tốn thêm RAM. Khi chuyển model sang NPU, ứng dụng giải phóng phiên chạy model đó trên CPU và DirectML. Nếu một model lỗi, ứng dụng thử lại dữ liệu đó bằng chế độ chính. Nếu cả tiến trình gặp sự cố hoặc quá thời gian chờ, tất cả model trên tiến trình đó cùng chuyển về chế độ chính. Bỏ tích để chủ động trả các model về chế độ đó. Nếu DirectML lỗi, CPU sẽ tiếp nhận phần việc của GPU. Khung hình đầu sau khi chuyển có thể chậm hơn trong lúc nạp lại model. Hiệu năng phụ thuộc vào phần cứng và trình điều khiển.
 
+#### Thử nghiệm landmark ngoại tuyến (AMD, Windows)
+
+Khi đã xuất các model landmark và có Vitis AI cùng DirectML hoạt động, lập trình viên có thể dùng [tune_landmarks.py](scripts/tune_landmarks.py) để chạy AdaRound trên ảnh mẫu của dự án. Thay `<quark-packages>` bằng thư mục gói riêng chứa AMD Quark 0.10, PyTorch CPU, ONNX 1.17, ONNX Runtime 1.22.1 và các thư viện phụ thuộc. Có thể lặp lại `--quark-dir` theo thứ tự ưu tiên nếu dùng nhiều thư mục. Giữ các gói này tách biệt với môi trường chạy ứng dụng.
+
+```bat
+.venv\Scripts\python.exe scripts\tune_landmarks.py prepare hand
+.venv\Scripts\python.exe scripts\tune_landmarks.py train hand --iterations 100 --cut 24 --quark-dir "<quark-packages>"
+set "TRIAL=.venv\landmark-trials\hand_landmarks_detector.aug-cut24-100.onnx"
+.venv\Scripts\python.exe scripts\tune_landmarks.py check hand --candidate "%TRIAL%"
+.venv\Scripts\python.exe scripts\tune_landmarks.py split hand --candidate "%TRIAL%"
+```
+
+Chọn `hand` hoặc `pose`. Ví dụ trên giữ FP32 từ node 24 trở đi. Bỏ `--cut` để tinh chỉnh tất cả các lớp được hỗ trợ. Giới hạn mặc định là 100 vòng mỗi lớp. `check` so sánh với CPU trên tập ảnh riêng và các biến thể đổi độ sáng hoặc dịch ảnh. Khi báo cáo đạt yêu cầu, `split` so sánh DirectML với phương án phát hiện bằng DirectML và chạy landmark bằng Vitis AI ở 30 FPS mô phỏng. Model thử và báo cáo JSON nằm trong `.venv/landmark-trials/`. Các lệnh này giữ nguyên lựa chọn model của ứng dụng.
+
+Để đo phương án dùng GPU kiểm tra lại dự đoán bàn tay, chạy `.venv\Scripts\python.exe scripts\tune_landmarks.py guard hand --candidate "%TRIAL%"` trong cùng cửa sổ Command Prompt. Thử nghiệm ngoại tuyến này kiểm tra model trên tiến trình NPU riêng rồi dùng DirectML xử lý lại cùng vùng ảnh khi điểm có tay nằm trong khoảng 0,50–0,60 hoặc điểm trái/phải của tay đã phát hiện nằm trong khoảng 0,425–0,575. Script so sánh với DirectML, lưu các trường hợp khác CPU trên ảnh biến đổi vào `.venv/landmark-trials/*.guard.json` và giữ nguyên model trong ứng dụng.
+
+**Tùy chọn theo dõi tay với CPU + NPU trên Windows AMD.** Khi đã thiết lập Vitis AI, xuất các model tay và có file ONNX đã tinh chỉnh từ nguồn tin cậy, chạy `.venv\Scripts\python.exe scripts\tune_landmarks.py install-hand hand --candidate "<tuned-hand.onnx>"`. Thay phần trong dấu ngoặc nhọn bằng đường dẫn tới model. Lệnh này kiểm tra NPU và cơ chế chạy lại trên CPU trước khi cài `models/hand_landmarks_tuned_v1.onnx` cùng báo cáo JSON. Trình khởi chạy không tự tải bộ trọng số này.
+
+Chọn CPU và bật **Dùng NPU (thử nghiệm)**. Với video một người, CPU tìm lòng bàn tay, NPU xác định điểm mốc tay song song với quá trình xử lý mặt và tư thế. CPU kiểm tra lại các vùng ảnh có điểm sát ngưỡng. Nếu toàn bộ nhóm tay đã đạt chuẩn NPU, ứng dụng ưu tiên nhóm đó. Khi thiếu file, model không còn phù hợp hoặc theo dõi tay gặp lỗi, ứng dụng dùng MediaPipe. Kết hợp, Full GPU, Tự động, ảnh tĩnh và chế độ hai người giữ cách xử lý hiện tại.
+
+[benchmark_cpu_npu.py](scripts/benchmark_cpu_npu.py) phát lại hai ảnh tĩnh 720p ở mức mục tiêu 15 và 30 FPS trên Windows với hồ sơ tạm. Chạy `.venv\Scripts\python.exe scripts\benchmark_cpu_npu.py cpu`, sau đó thay `cpu` bằng `overlay` trên máy chỉ có bộ mã hóa LibreFace AU và YOLO11n đạt chuẩn NPU. Dùng `hands --candidate "%TRIAL%"` sau khi báo cáo guard đạt yêu cầu hoặc `parallel` với model đã cài trên máy. Cả hai dùng CPU để phát hiện lòng bàn tay và kiểm tra lại dự đoán sát ngưỡng. Bản parallel xử lý tay song song với mặt và tư thế. Thêm `--reverse` để đảo thứ tự các cảnh hoặc `--seconds 4` để thay thời lượng mặc định ba giây mỗi trường hợp. Các file JSON trong `.venv/landmark-trials/` ghi FPS thực tế và thời gian CPU của phần nhận diện cùng tiến trình NPU. Phần trăm CPU tính trên tổng số bộ xử lý logic, không gồm thu hình, dựng hình hay phát video.
+
 ### Điều chỉnh FPS nhận diện
 
 Trong **Web Booth** hoặc cửa sổ **App**, mở **Tùy chọn → FPS nhận diện** để chọn **15**, **24**, **30** hoặc **Không giới hạn** (mặc định). Trên **Desktop OpenCV**, nhấn **I** để chuyển lần lượt giữa các mức. Lựa chọn có hiệu lực ngay và được lưu cho lần mở sau.

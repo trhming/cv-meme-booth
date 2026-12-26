@@ -2444,6 +2444,57 @@ def test_full_gpu():
     print("[PASS] Full GPU export readiness, opt-in, geometry, fallback and retry verified")
 
 
+def test_landmark_trials():
+    from meme_filter.directml import DirectMLWorker
+    from meme_filter.guarded_hands import GuardedHands
+    from scripts.tune_landmarks import augment, stress
+
+    gpu, accelerator = Mock(), Mock()
+    guarded = GuardedHands(gpu, accelerator)
+    feed = {"input": np.zeros((1, 224, 224, 3), np.float32)}
+    hand = "hand_landmarks_detector.onnx"
+    for confidence, side, retry in (
+        (.49, .50, False), (.50, .90, True), (.55, .90, True), (.60, .90, True),
+        (.61, .42, False), (.90, .425, True), (.90, .575, True), (.90, .58, False),
+    ):
+        raw = np.zeros(65, np.float32)
+        raw[63:65] = confidence, side
+        accelerator.run.return_value = [raw]
+        value = guarded.run(hand, None, feed)
+        assert value is (gpu.run.return_value if retry else accelerator.run.return_value)
+        if retry:
+            assert gpu.run.call_args.args[2] is feed
+    assert guarded.calls == 8 and guarded.retries == 5
+    guarded.run("hand_detector.onnx", None, feed)
+    assert accelerator.run.call_count == 8
+    accelerator.run.side_effect = TimeoutError("Simulated NPU timeout")
+    with patch("meme_filter.guarded_hands.log.warning"):
+        assert guarded.run(hand, None, feed) is gpu.run.return_value
+    assert guarded.failures == 1
+    assert guarded.run(hand, None, feed) is gpu.run.return_value
+    assert accelerator.run.call_count == 9
+
+    samples = np.random.default_rng(2).random((3, 1, 16, 16, 3), dtype=np.float32)
+    original = samples.copy()
+    training = augment(samples)
+    validation = stress(samples)
+    assert training.shape == (6, 1, 16, 16, 3)
+    assert validation.shape == (18, 1, 16, 16, 3)
+    assert np.array_equal(training, augment(samples))
+    assert np.array_equal(training[:3], original) and np.array_equal(samples, original)
+    assert validation.dtype == training.dtype == np.float32
+    assert all(0 <= x.min() <= x.max() <= 1 for x in (training, validation))
+
+    worker = Mock()
+    source, candidate = Path("source.onnx"), Path("trial.onnx")
+    DirectMLWorker.inspect_model(worker, source)
+    worker._request.assert_called_once_with({"inspect": str(source.resolve())}, timeout=45)
+    DirectMLWorker.inspect_model(worker, source, trial=candidate)
+    worker._request.assert_called_with(
+        {"inspect": str(source.resolve()), "trial": str(candidate.resolve())}, timeout=45
+    )
+
+
 def test_npu_backend():
     import json
     from meme_filter.directml import ModelError, landmark_paths
@@ -2620,6 +2671,31 @@ def test_npu_backend():
             backend.set_npu(False)
             assert backend.active == "cpu" and not backend.has_landmark_pipeline
             backend.close()
+
+            # An installed guarded hand model belongs only to explicit CPU + NPU.
+            with (
+                patch("meme_filter.onnx_utils.qualified", return_value={CORE_MODELS[0]: VITIS}),
+                patch("meme_filter.onnx_utils.tuned_hand_ready", return_value=True),
+                patch("meme_filter.onnx_utils.directml_installed", return_value=True),
+                patch("meme_filter.guarded_hands.CpuHands"),
+            ):
+                backend = InferenceBackend("cpu", models, npu=True)
+                tracker = backend.parallel_hands
+                assert tracker is not None and backend.npu_landmark_groups == {"hand"}
+                tracker.worker.failures = 0
+                tracker.detect.return_value = [None, [], None]
+                assert backend.detect_hands(tracker, rgb, 1.) == []
+                for mode in ("directml", "full-gpu", "auto"):
+                    backend.select(mode)
+                    assert backend.parallel_hands is None and npu.TUNED_HAND not in backend._npu_inputs
+                    assert backend.detect_hands(tracker, rgb, 1.1) is None
+                backend.select("cpu")
+                assert backend.parallel_hands is not None
+                backend.parallel_hands.worker.failures = 1
+                assert backend.detect_hands(backend.parallel_hands, rgb, 1.2) is None
+                assert backend.parallel_hands is None and backend.npu_enabled
+                assert backend.npu_model_count == 1
+                backend.close()
 
             # Hand can run independently. An empty result must not cause duplicate inference.
             with patch("meme_filter.onnx_utils.qualified", return_value=partial):
@@ -3538,6 +3614,7 @@ if __name__ == "__main__":
     test_inference_backend()
     test_backend_switching()
     test_full_gpu()
+    test_landmark_trials()
     test_npu_backend()
     test_detection_fps()
     test_multi_person()

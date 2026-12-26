@@ -35,6 +35,7 @@ LANDMARK_GROUPS = {
 }
 ALL_MODELS = CORE_MODELS + LANDMARK_FILES
 
+TUNED_HAND = "hand_landmarks_tuned_v1.onnx"
 REPORT = ROOT / "profiles" / "npu-v1.json"
 RUNTIME = Path(sys.prefix) / "npu-runtime"
 CACHE = Path(sys.prefix) / "npu-cache"
@@ -144,6 +145,10 @@ def _runtime_key(path: Path):
             digest.update(block)
     digest.update(json.dumps([fingerprint(path), _runtime_versions()]).encode())
     return digest.hexdigest()[:24]
+
+
+def trial_key(path: Path) -> str:
+    return "trial-" + _runtime_key(path)
 
 
 def _model_cache(path: Path) -> tuple[Path, str]:
@@ -535,25 +540,51 @@ def check_results(events, provider: str, actual, reference, *, quantized: bool =
     return len(nodes), error, cosine
 
 
+def hand_signature(models: Path):
+    """Bind a local qualification to the tuned model and both CPU models."""
+    return {name: hashlib.sha256(model_path(models, name).read_bytes()).hexdigest()
+            for name in (TUNED_HAND, *LANDMARK_GROUPS["hand"])}
+
+
+def tuned_hand_ready(models: Path) -> bool:
+    path = models / TUNED_HAND
+    if sys.platform != "win32" or not path.is_file() or not landmarks_ready(models, "hand"):
+        return False
+    try:
+        report = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+        return (report["version"] == 1 and report["signature"] == hand_signature(models)
+                and report["fingerprint"] == fingerprint(path))
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+
+
 def open_session(path: Path):
     """Fast production NPU session load using the persistent compiled cache."""
     import onnxruntime as ort
     from meme_filter.onnx_utils import make_onnx_session_options
 
     path = Path(path)
-    cache_root, base_key = _model_cache(path)
-    entry = json.loads(REPORT.read_text(encoding="utf-8")).get(path.name, {})
-    if entry.get("cache_key") != base_key:
-        raise RuntimeError("NPU environment changed. Repeat NPU setup.")
-    qdq = _qdq_path(path, base_key)
-    if _uses_vitis(ort):
-        if not qdq.is_file():
-            raise RuntimeError("Missing qualified INT8 model. Repeat NPU setup.")
-        model_to_load = qdq
-        cache_key = f"{base_key}-qdq"
-    else:
+    if path.name == TUNED_HAND:
+        cache_root = _safe_npu_dir(CACHE)
+        report = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+        cache_key = trial_key(path)
+        if not tuned_hand_ready(path.parent) or not _uses_vitis(ort) or report.get("cache_key") != cache_key:
+            raise RuntimeError("Hand model or NPU runtime changed. Repeat hand qualification.")
         model_to_load = path
-        cache_key = base_key
+    else:
+        cache_root, base_key = _model_cache(path)
+        entry = json.loads(REPORT.read_text(encoding="utf-8")).get(path.name, {})
+        if entry.get("cache_key") != base_key:
+            raise RuntimeError("NPU environment changed. Repeat NPU setup.")
+        qdq = _qdq_path(path, base_key)
+        if _uses_vitis(ort):
+            if not qdq.is_file():
+                raise RuntimeError("Missing qualified INT8 model. Repeat NPU setup.")
+            model_to_load = qdq
+            cache_key = f"{base_key}-qdq"
+        else:
+            model_to_load = path
+            cache_key = base_key
     opts = make_onnx_session_options(2)
     provider, providers = configure(ort, opts, cache_root, cache_key)
     session = ort.InferenceSession(str(model_to_load), sess_options=opts, providers=providers)
@@ -636,7 +667,7 @@ def _benchmark(cpu, session, outputs, feeds):
     return [tuple(float(round(v, 3)) for v in np.percentile(row, [50, 95])) for row in timings]
 
 
-def verified_session(path: Path):
+def verified_session(path: Path, *, trial: Path | None = None):
     """Compile/load on NPU, verify accuracy & speedup vs CPU, and persist cache."""
     import onnxruntime as ort
     from meme_filter.onnx_utils import make_onnx_session_options
@@ -646,7 +677,13 @@ def verified_session(path: Path):
     quantized = False
     model_to_load = path
     cache_key = base_key
-    if _uses_vitis(ort):
+    if trial is not None:
+        if not _uses_vitis(ort) or path.name not in LANDMARK_FILES:
+            raise ValueError("Offline trials require a Vitis AI landmark model")
+        model_to_load = trial
+        cache_key = trial_key(trial)
+        quantized = True
+    elif _uses_vitis(ort):
         model_to_load = _prepare_vitis_qdq(path, base_key)
         cache_key = f"{base_key}-qdq"
         quantized = True
@@ -715,7 +752,7 @@ def verified_session(path: Path):
         "cpu_ms": cpu_ms,
         "provider_ms": provider_ms,
         "compile_sec": compile_sec,
-        "cache_key": base_key,
+        "cache_key": cache_key if trial is not None else base_key,
     }
 
 

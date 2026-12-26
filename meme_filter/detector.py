@@ -1218,7 +1218,8 @@ class MemeDetector:
         self.backend = InferenceBackend(backend, self.models_dir, npu=npu)
         try:
             if not self.backend.has_landmark_pipeline:
-                self._create_landmarkers(self.max_people)
+                groups = ("face", "pose") if self._parallel_hand_tracker() is not None else ("face", "hand", "pose")
+                self._create_landmarkers(self.max_people, groups)
             self.cup_detector = YoloCupDetector(
                 model_path=self.models_dir / "yolo11n.onnx",
                 score_threshold=0.44,
@@ -1259,6 +1260,9 @@ class MemeDetector:
         self._p2_eyes_closed_since: float | None = None
         self._last_p2_signals: FrameSignals | None = None
         self._fps_times: deque[float] = deque(maxlen=25)
+
+    def _parallel_hand_tracker(self):
+        return self.backend.parallel_hands if self.video_mode and self.max_people == 1 else None
 
     def _create_landmarkers(self, max_people: int, groups=("face", "hand", "pose")) -> None:
         cpu_delegate = mp_python.BaseOptions.Delegate.CPU
@@ -1507,6 +1511,11 @@ class MemeDetector:
         groups = ("face", "hand", "pose")
         accelerated = accelerated or (None, None, None)
         cpu_groups = {kind for kind, result in zip(groups, accelerated) if result is None}
+        hand_future = None
+        tracker = self._parallel_hand_tracker()
+        if tracker is not None and "hand" in cpu_groups:
+            cpu_groups.remove("hand")
+            hand_future = self._pool.submit(self.backend.detect_hands, tracker, rgb, now)
         self._release_landmarkers(set(groups) - cpu_groups)
         futures = {}
         if cpu_groups:
@@ -1579,6 +1588,17 @@ class MemeDetector:
         sync_cup_fut = None
         if (force_cup_check or not self.video_mode) and run_cup:
             sync_cup_fut = _submit_object_scan()
+
+        if hand_future is not None:
+            hands = hand_future.result()
+            if hands is None:
+                self._create_landmarkers(self.max_people, ("hand",))
+                if not cpu_groups:
+                    mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                    self._last_ts_ms = max(self._last_ts_ms + 1, int(now * 1000.0))
+                futures["hand"] = self._pool.submit(self.hand_landmarker.detect_for_video, mp_img, self._last_ts_ms)
+            else:
+                accelerated = (accelerated[0], hands, accelerated[2])
 
         if futures:
             cpu = self._read_cpu_landmarks(*(futures[k].result() if k in futures else None for k in groups))

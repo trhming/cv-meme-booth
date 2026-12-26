@@ -118,8 +118,11 @@ class DirectMLWorker:
         reply = self.load_info(path)
         return reply["input_name"], reply["input_shape"]
 
-    def inspect_model(self, path: Path, timeout: float = 45):
-        return self._request({"inspect": str(path.resolve())}, timeout=timeout)
+    def inspect_model(self, path: Path, timeout: float = 45, *, trial: Path | None = None):
+        request = {"inspect": str(path.resolve())}
+        if trial is not None:
+            request["trial"] = str(trial.resolve())
+        return self._request(request, timeout=timeout)
 
     def run(self, name, outputs, feed):
         import numpy as np
@@ -174,7 +177,7 @@ def _serve(tag: str, npu: bool, control):
             reply = {}
         elif "inspect" in msg and npu:
             path = Path(msg["inspect"])
-            session, reply = verified_session(path)
+            session, reply = verified_session(path, trial=Path(msg["trial"]) if "trial" in msg else None)
             sessions[path.name] = session
         elif "load" in msg and npu:
             path = Path(msg["load"])

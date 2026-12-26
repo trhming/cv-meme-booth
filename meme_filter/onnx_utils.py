@@ -9,7 +9,10 @@ from pathlib import Path
 
 import onnxruntime as ort
 
-from meme_filter.npu import LANDMARK_FILES, LANDMARK_GROUPS, VITIS, model_path, qualified, qualified_landmarks
+from meme_filter.npu import (
+    LANDMARK_FILES, LANDMARK_GROUPS, TUNED_HAND, VITIS, model_path, qualified, qualified_landmarks,
+    tuned_hand_ready,
+)
 from meme_filter.directml import BACKENDS, ROOT, DirectMLWorker, ModelError, landmark_paths, landmarks_ready, runtime_dir
 
 log = logging.getLogger(__name__)
@@ -47,6 +50,7 @@ class InferenceBackend:
         self._worker = self._pipeline = None
         self._gpu_deferred = set()
         self._npu_worker = self._npu_pipeline = None
+        self._hand_pipeline = None
         self._npu_inputs = {}
         self.npu_failed = False
         self._closed = False
@@ -66,6 +70,9 @@ class InferenceBackend:
             if group not in ready:
                 for name in files:
                     models.pop(name, None)
+        if (self.requested == "cpu" and VITIS in models.values() and "hand" not in ready
+                and tuned_hand_ready(self._models_dir)):
+            models[TUNED_HAND] = VITIS
         return models
 
     @property
@@ -88,7 +95,7 @@ class InferenceBackend:
             if not self.npu_models:
                 log.warning("No eligible NPU models. Run setup with --setup-only --npu.")
                 return
-            worker = pipeline = None
+            worker = pipeline = hand_pipeline = None
             inputs = {}
             try:
                 worker = DirectMLWorker(npu=True)
@@ -110,6 +117,17 @@ class InferenceBackend:
                 if groups:
                     from meme_filter.gpu_landmarks import LandmarkPipeline
                     pipeline = LandmarkPipeline(worker, self._models_dir, groups=groups)
+                if TUNED_HAND in inputs:
+                    try:
+                        from meme_filter.gpu_landmarks import LandmarkPipeline
+                        from meme_filter.guarded_hands import CpuHands, GuardedHands, SharedHandWorker
+
+                        adapter = GuardedHands(CpuHands(self._models_dir), SharedHandWorker(self, worker))
+                        hand_pipeline = LandmarkPipeline(adapter, self._models_dir, groups=("hand",))
+                    except Exception as exc:
+                        log.warning("Using MediaPipe hands: %s", exc)
+                        inputs.pop(TUNED_HAND)
+                        worker.unload([TUNED_HAND])
                 if not inputs:
                     raise RuntimeError("No usable NPU sessions")
             except Exception as exc:
@@ -121,6 +139,7 @@ class InferenceBackend:
                 self._npu_inputs = inputs
                 self._npu_worker = worker
                 self._npu_pipeline = pipeline
+                self._hand_pipeline = hand_pipeline
                 for name in inputs:
                     self._cpu_sessions.pop(name, None)
                 # Destroying one live DirectML session can invalidate other sessions
@@ -141,6 +160,7 @@ class InferenceBackend:
         if self._npu_pipeline is not None and self._pipeline is not None:
             self._pipeline.last = None
         self._npu_pipeline = None
+        self._hand_pipeline = None
         self._npu_inputs = {}
         worker, self._npu_worker = self._npu_worker, None
         self._close_worker(worker)
@@ -209,7 +229,9 @@ class InferenceBackend:
 
     @property
     def npu_landmark_groups(self):
-        return qualified_landmarks(self._npu_inputs if self.npu_enabled else self.npu_models)
+        models = self._npu_inputs if self.npu_enabled else self.npu_models
+        groups = qualified_landmarks(models)
+        return groups | {"hand"} if TUNED_HAND in models else groups
 
     @property
     def npu_landmarks_available(self) -> bool:
@@ -260,8 +282,30 @@ class InferenceBackend:
                     self._fallback("landmarks", exc)
             return result if any(item is not None for item in result) else None
 
+    @property
+    def parallel_hands(self):
+        return self._hand_pipeline if self.requested == "cpu" else None
+
+    def detect_hands(self, pipeline, rgb, timestamp):
+        """An obsolete or failed tracker returns None for same-frame MediaPipe recovery."""
+        if pipeline is not self.parallel_hands:
+            return None
+        try:
+            hands = pipeline.detect(rgb, 1, timestamp)[1]
+            if not pipeline.worker.failures:
+                return hands
+        except Exception as exc:
+            log.warning("Hand tracking failed. Retrying with MediaPipe: %s", exc)
+        with self._lock, self._npu_lock:
+            if self._hand_pipeline is pipeline:
+                self._hand_pipeline = None
+                self._npu_inputs.pop(TUNED_HAND, None)
+        return None
+
     def reset_tracking(self):
         with self._lock, self._npu_lock:
+            if self._hand_pipeline is not None:
+                self._hand_pipeline.last = None
             if self._npu_pipeline is not None:
                 self._npu_pipeline.last = None
             if self._pipeline is not None:
