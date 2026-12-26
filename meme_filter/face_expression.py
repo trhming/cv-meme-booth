@@ -272,6 +272,7 @@ class DualFaceExpressionAnalyzer:
     def __init__(self, models_dir: Path | str | None = None, num_threads: int = 2,
                  backend: InferenceBackend | None = None):
         self.backend = backend or InferenceBackend()
+        self.executor = None
         self.models_dir = (
             Path(models_dir) if models_dir is not None else Path(__file__).resolve().parent.parent / "models"
         )
@@ -317,6 +318,13 @@ class DualFaceExpressionAnalyzer:
     def has_tongue_model(self) -> bool:
         return self._tongue_in is not None
 
+    def _encode_au(self, frame, landmarks):
+        aligned = align_face_libreface(frame, landmarks)
+        if aligned is None:
+            return None
+        feed = {self._encoder_in: _to_imagenet_nchw(aligned)}
+        return self.backend.run(self._encoder_name, None, feed)[0].reshape(1, 512)
+
     def analyze(
         self,
         bgr_frame: np.ndarray,
@@ -326,6 +334,11 @@ class DualFaceExpressionAnalyzer:
         out = FaceExpressionSignals()
         if not face_landmarks or (not self.has_emotion_model and not self.has_au_model and not self.has_tongue_model):
             return out
+
+        pending = None
+        if (self.executor is not None and self.has_emotion_model and self.has_au_model
+                and self.backend.can_overlap(self._encoder_name, self._emo_name)):
+            pending = self.executor.submit(self._encode_au, bgr_frame, face_landmarks)
 
         # Option 1: EmotiEffLib enet_b0_8_va_mtl (8 emotions + Valence/Arousal)
         if self.has_emotion_model:
@@ -345,10 +358,8 @@ class DualFaceExpressionAnalyzer:
 
         # Option 2: LibreFace 2.0 AU Encoder + Intensity + Presence + 512-dim AU embedding
         if self.has_au_model:
-            aligned = align_face_libreface(bgr_frame, face_landmarks)
-            if aligned is not None:
-                x_au = _to_imagenet_nchw(aligned)
-                feat = self.backend.run(self._encoder_name, None, {self._encoder_in: x_au})[0].reshape(1, 512)
+            feat = pending.result() if pending is not None else self._encode_au(bgr_frame, face_landmarks)
+            if feat is not None:
                 raw_int = self._au_int.run(None, {"feature": feat})[0][0]
                 raw_pre = self._au_pre.run(None, {"feature": feat})[0][0]
 

@@ -34,11 +34,13 @@ def make_onnx_session_options(num_threads: int = 1) -> ort.SessionOptions:
 
 
 class InferenceBackend:
-    """Serialize inference while allowing new workers to load off the camera thread."""
+    """Serialize requests per worker while allowing GPU and NPU inference to overlap."""
 
     def __init__(self, requested: str = "cpu", models_dir: Path = ROOT / "models", *, npu=False):
         self._models_dir = models_dir
+        # When both are needed, acquire the base lock before the NPU lock.
         self._lock = threading.Lock()
+        self._npu_lock = threading.Lock()
         self._switch_lock = threading.RLock()
         self._models: dict[str, tuple[Path, int]] = {}
         self._cpu_sessions: dict[str, ort.InferenceSession] = {}
@@ -77,7 +79,7 @@ class InferenceBackend:
                 raise RuntimeError("Inference backend is closed")
             self.npu_failed = False
             if not enabled:
-                with self._lock:
+                with self._lock, self._npu_lock:
                     self._stop_npu()
                 return
             if self.npu_enabled:
@@ -115,7 +117,7 @@ class InferenceBackend:
                 self.npu_failed = True
                 log.warning("NPU initialization failed. Keeping %s: %s", self.active, exc)
                 return
-            with self._lock:
+            with self._lock, self._npu_lock:
                 self._npu_inputs = inputs
                 self._npu_worker = worker
                 self._npu_pipeline = pipeline
@@ -239,9 +241,11 @@ class InferenceBackend:
             result = [None, None, None]
             if self._npu_pipeline is not None:
                 try:
-                    result = self._npu_pipeline.detect(rgb, count, timestamp)
+                    with self._npu_lock:
+                        result = self._npu_pipeline.detect(rgb, count, timestamp)
                 except Exception as exc:
-                    self._stop_npu(exc)
+                    with self._npu_lock:
+                        self._stop_npu(exc)
             remaining = {kind for kind, data in zip(LANDMARK_GROUPS, result) if data is None}
             if self._pipeline is not None and remaining:
                 try:
@@ -257,7 +261,7 @@ class InferenceBackend:
             return result if any(item is not None for item in result) else None
 
     def reset_tracking(self):
-        with self._lock:
+        with self._lock, self._npu_lock:
             if self._npu_pipeline is not None:
                 self._npu_pipeline.last = None
             if self._pipeline is not None:
@@ -284,7 +288,7 @@ class InferenceBackend:
         self._stop()
 
     def close(self):
-        with self._switch_lock, self._lock:
+        with self._switch_lock, self._lock, self._npu_lock:
             self._closed = True
             self._stop_npu()
             self._stop()
@@ -316,29 +320,44 @@ class InferenceBackend:
             inp = self._cpu_session(path.name).get_inputs()[0]
             return inp.name, inp.shape
 
+    def can_overlap(self, first: str, second: str) -> bool:
+        inputs = self._npu_inputs
+        return self._worker is not None and (first in inputs) != (second in inputs)
+
     def run(self, name: str, outputs, feed):
-        with self._lock:
-            if self._closed:
-                raise RuntimeError("Inference backend is closed")
-            if name in self._npu_inputs:
+        # A worker owns one shared buffer. Never wait for another device while
+        # holding the NPU buffer, including when retrying a failed request.
+        while True:
+            on_npu = name in self._npu_inputs
+            with self._npu_lock if on_npu else self._lock:
+                if self._closed:
+                    raise RuntimeError("Inference backend is closed")
+                if on_npu != (name in self._npu_inputs):
+                    continue  # Routing changed while waiting for the worker.
+                if not on_npu:
+                    if self._worker is not None:
+                        try:
+                            if name in self._gpu_deferred:
+                                self._worker.load(self._models[name][0])
+                                self._gpu_deferred.remove(name)
+                            return self._worker.run(name, outputs, feed)
+                        except Exception as exc:
+                            self._fallback(name, exc)
+                    cpu = self._cpu_session(name)
+                    break
+                worker = self._npu_worker
                 try:
-                    return self._npu_worker.run(name, outputs, feed)
-                except ModelError as exc:
-                    self._npu_inputs.pop(name, None)
-                    if self._npu_inputs:
-                        log.warning("NPU model %s failed. Retrying on %s: %s", name, self.active, exc)
-                    else:
-                        self._stop_npu(exc)
+                    return worker.run(name, outputs, feed)
                 except Exception as exc:
-                    self._stop_npu(exc)
-            if self._worker is not None:
-                try:
-                    if name in self._gpu_deferred:
-                        self._worker.load(self._models[name][0])
-                        self._gpu_deferred.remove(name)
-                    return self._worker.run(name, outputs, feed)
-                except Exception as exc:
-                    self._fallback(name, exc)
-            cpu = self._cpu_session(name)
+                    failure = exc
+
+            with self._lock, self._npu_lock:
+                if worker is not self._npu_worker or name not in self._npu_inputs:
+                    continue
+                if isinstance(failure, ModelError) and len(self._npu_inputs) > 1:
+                    self._npu_inputs.pop(name)
+                    log.warning("NPU model %s failed. Retrying on %s: %s", name, self.active, failure)
+                else:
+                    self._stop_npu(failure)
         # CPU sessions can run concurrently, including during a hot switch.
         return cpu.run(outputs, feed)

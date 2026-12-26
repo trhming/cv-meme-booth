@@ -181,6 +181,8 @@ run.bat --setup-only --backend full-gpu
 
 #### NPU backend support
 
+In Hybrid and Full GPU modes, the booth can run the LibreFace encoder and EmotiEffLib in parallel when one runs on the NPU and the other on DirectML. The speedup depends on the hardware.
+
 | Operating system | Hardware | Provider |
 | --- | --- | --- |
 | Windows | AMD Ryzen AI | `VitisAIExecutionProvider` (Windows ML) |

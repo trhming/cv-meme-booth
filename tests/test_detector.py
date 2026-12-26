@@ -2658,6 +2658,33 @@ def test_npu_backend():
                 backend.load(models / CORE_MODELS[1])
                 assert backend.run(CORE_MODELS[0], None, {}) == ["npu"]
                 assert backend.run(CORE_MODELS[1], None, {}) == ["gpu"]
+                from concurrent.futures import ThreadPoolExecutor
+                from threading import Event
+
+                assert backend.can_overlap(*CORE_MODELS[:2])
+                assert not backend.can_overlap(*CORE_MODELS[1:3])
+                entered, release = Event(), Event()
+
+                def blocked_run(*args):
+                    entered.set()
+                    if not release.wait(5):
+                        raise TimeoutError("Parallel inference timed out")
+                    return ["npu"]
+
+                worker.run.side_effect = blocked_run
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    first = pool.submit(backend.run, CORE_MODELS[0], None, {})
+                    try:
+                        assert entered.wait(2)
+                        second = pool.submit(backend.run, CORE_MODELS[0], None, {})
+                        other = pool.submit(backend.run, CORE_MODELS[1], None, {})
+                        assert other.result(timeout=2) == ["gpu"]
+                        assert not second.done()
+                        assert backend._npu_lock.locked()
+                    finally:
+                        release.set()
+                    assert first.result() == second.result() == ["npu"]
+                worker.run.side_effect = None
                 backend.select("full-gpu")
                 assert backend.npu_enabled and backend.active == "full-gpu"
                 worker.run.side_effect = TimeoutError("NPU stall")

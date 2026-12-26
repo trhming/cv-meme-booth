@@ -171,6 +171,8 @@ run.bat --setup-only --backend full-gpu
 
 #### Hỗ trợ backend NPU
 
+Ở chế độ Kết hợp và Full GPU, ứng dụng có thể chạy song song bộ mã hóa LibreFace và EmotiEffLib khi một model chạy trên NPU và model còn lại trên DirectML. Mức tăng tốc tùy thuộc phần cứng.
+
 | Hệ điều hành | Phần cứng | Provider |
 | --- | --- | --- |
 | Windows | AMD Ryzen AI | `VitisAIExecutionProvider` (Windows ML) |

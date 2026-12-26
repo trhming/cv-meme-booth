@@ -1239,6 +1239,7 @@ class MemeDetector:
 
         self._pool = ThreadPoolExecutor(max_workers=3)
         self._bg_pool = ThreadPoolExecutor(max_workers=3)
+        self.face_expr_analyzer.executor = self._pool
         self._bg_cup_fut = None
         self._bg_fx_fut = None
         self._bg_fx_p2_fut = None
@@ -1875,8 +1876,8 @@ class MemeDetector:
         )
 
     def close(self):
-        self._pool.shutdown(wait=True)
         self._bg_pool.shutdown(wait=True)
+        self._pool.shutdown(wait=True)
         self.backend.close()
         self._release_landmarkers()
         self.hand_gesture_clf.close()
