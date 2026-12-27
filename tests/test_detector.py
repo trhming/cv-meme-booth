@@ -3731,6 +3731,33 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True, backend: st
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/cam.mjpg", timeout=5) as r:
                 chunk = r.read(64)
                 assert chunk.startswith(b"--FRAME\r\nContent-Type: image/jpeg\r\n")
+            # Invalid requests must be rejected before the hardware setup handler runs.
+            from urllib.error import HTTPError
+            origin = f"http://127.0.0.1:{port}"
+            control = json.dumps({"key": "inference_backend", "value": "directml"}).encode()
+            for headers, body, status in [
+                ({"Origin": "https://example.invalid"}, control, 403),
+                ({"Origin": "null"}, control, 403),
+                ({"Origin": f"{origin}0"}, control, 403),
+                ({"Host": "example.invalid", "Origin": "http://example.invalid"}, control, 403),
+                ({"Sec-Fetch-Site": "cross-site"}, control, 403),
+                ({"Content-Type": "text/plain"}, control, 415),
+                ({"Content-Type": "application/x-www-form-urlencoded"}, control, 415),
+                ({}, b"{", 400),
+                ({}, b"[]", 400),
+                ({"Content-Length": "65537"}, b"", 413),
+                ({"Content-Length": "-1"}, b"", 400),
+            ]:
+                req = urllib.request.Request(f"{origin}/control", data=body,
+                                             headers={"Content-Type": "application/json", **headers})
+                try:
+                    urllib.request.urlopen(req, timeout=5).close()
+                except HTTPError as exc:
+                    assert exc.code == status, (headers, exc.code)
+                    exc.close()
+                else:
+                    raise AssertionError("Invalid control accepted")
+            assert not ctrl_log
             for k, v in [
                 ("pack", "thinking_monkey"),
                 ("mode", "overlay"),
@@ -3742,10 +3769,14 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True, backend: st
                 ("toggle", "two_people"),
                 ("strip", "start"),
             ]:
+                headers = {"Content-Type": "application/json"}
+                if k == "pack":
+                    headers.update({"Content-Type": "application/json; charset=utf-8",
+                                    "Origin": origin, "Sec-Fetch-Site": "same-origin"})
                 req = urllib.request.Request(
                     f"http://127.0.0.1:{port}/control",
                     data=json.dumps({"key": k, "value": v}).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
+                    headers=headers,
                     method="POST",
                 )
                 with urllib.request.urlopen(req, timeout=5) as r:

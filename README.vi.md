@@ -250,6 +250,10 @@ Nếu máy thứ nhất mất mạng, sau 2,5 giây không nhận được hình
   ./scripts/android_usb_cam.sh             # Dùng camera trước với thiết lập mặc định
   ```
 
+### Điều khiển Web Booth
+
+Trình duyệt chỉ được gửi lệnh từ chính trang Web Booth có cùng giao thức, tên máy và cổng. Công cụ cục bộ có thể gửi lệnh JSON đến `POST /control` với `Content-Type: application/json` (tối đa 64 KiB). Đây không phải là cơ chế xác thực. Chỉ mở Web Booth trên mạng tin cậy.
+
 ## Kiểm thử & CI
 
 [GitHub Actions](.github/workflows/ci.yml) chạy khi có pull request hoặc khi đẩy mã lên nhánh `main` hay các nhánh khớp với `feat/**`. Bước `fast-tests` không cần tải thêm mô hình. Khi bước này thành công, `integration-tests` chạy toàn bộ kiểm thử, bao gồm nhận diện trên ảnh thật.

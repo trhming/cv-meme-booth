@@ -263,6 +263,10 @@ The script also prompts you to choose a phone by number when several are connect
 ./scripts/android_usb_cam.sh                     # Use the front camera with default settings
 ```
 
+### Web Booth controls
+
+Browser commands must come from the same Web Booth origin (scheme, host and port). Local tools can send JSON to `POST /control` with `Content-Type: application/json` (up to 64 KiB). These checks do not authenticate clients. Keep Web Booth on a trusted network.
+
 ## Tests & CI
 
 [GitHub Actions](.github/workflows/ci.yml) runs on pull requests and pushes to `main` or `feat/**` branches. The `fast-tests` job runs without downloading external models. Once it passes, `integration-tests` runs the full suite, including tests with real photos.

@@ -324,15 +324,57 @@ class WebStreamServer:
 
                 self.send_error(HTTPStatus.NOT_FOUND)
 
+            def _valid_control_source(self) -> bool:
+                # Compare against the socket, not just a caller-supplied Host header.
+                local, port = self.connection.getsockname()[:2]
+                names = {local, parent.host.lower()} - {""}
+                if local == "127.0.0.1":
+                    names.add("localhost")
+                hosts = {f"{name}:{port}" for name in names}
+                if port == 80:
+                    hosts.update(names)
+                host = self.headers.get("Host", "").lower()
+                if len(self.headers.get_all("Host", [])) != 1 or host not in hosts:
+                    return False
+                origins = self.headers.get_all("Origin", [])
+                sites = self.headers.get_all("Sec-Fetch-Site", [])
+                if sites and sites != ["same-origin"]:
+                    return False
+                # Non-browser JSON clients may omit both browser headers.
+                if not origins:
+                    return not sites
+                return len(origins) == 1 and origins[0].lower() == f"http://{host}"
+
             def do_POST(self):
                 if self.path != "/control":
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
-                length = int(self.headers.get("Content-Length", "0"))
+                if not self._valid_control_source():
+                    self.send_error(HTTPStatus.FORBIDDEN)
+                    return
+                if (len(self.headers.get_all("Content-Type", [])) != 1
+                        or self.headers.get_content_type() != "application/json"):
+                    self.send_error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+                    return
+                lengths = self.headers.get_all("Content-Length", [])
+                if ("Transfer-Encoding" in self.headers or len(lengths) != 1
+                        or not lengths[0].isascii() or not lengths[0].isdigit()):
+                    self.send_error(HTTPStatus.BAD_REQUEST)
+                    return
+                if len(lengths[0]) > 5 or int(lengths[0]) > 65536:
+                    self.send_error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+                    return
+                length = int(lengths[0])
                 raw = self.rfile.read(length)
                 try:
                     payload = json.loads(raw.decode("utf-8"))
-                    resp = parent._control_handler(str(payload.get("key", "")), str(payload.get("value", "")))
+                    if not isinstance(payload, dict) or not isinstance(payload.get("key"), str):
+                        raise ValueError("Invalid control")
+                except (ValueError, RecursionError):
+                    self.send_error(HTTPStatus.BAD_REQUEST)
+                    return
+                try:
+                    resp = parent._control_handler(payload["key"], str(payload.get("value", "")))
                 except Exception as e:
                     resp = {"error": str(e)}
                 out = json.dumps(resp, ensure_ascii=False).encode("utf-8")
