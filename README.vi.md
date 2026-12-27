@@ -104,7 +104,7 @@ Trong Meme Booth, chọn webcam hoặc camera điện thoại để lấy hình.
 | macOS | Cài [OBS Studio](https://obsproject.com/download). Mở OBS, bấm **Start Virtual Camera**, cấp quyền nếu được hỏi, rồi bấm **Stop Virtual Camera** và thoát OBS. | **OBS Virtual Camera** |
 | Linux | Mở **Cam ảo** trong Meme Booth. Nếu thấy **Cài v4l2loopback** hoặc **Nạp cam ảo**, bấm nút đó và xác nhận quyền quản trị khi được hỏi. | Thường là **Meme Booth Cam** |
 
-Trên Windows và macOS, trình khởi chạy tự cài [pyvirtualcam](https://github.com/letmaik/pyvirtualcam#installation) để gửi hình đến camera ảo đã cài. Bạn chỉ cần chọn một cách thiết lập trên Windows.
+Trên Windows và macOS, trình khởi chạy kiểm tra [pyvirtualcam](https://github.com/letmaik/pyvirtualcam#installation) mỗi lần khởi động và tự cài nếu thiếu, kể cả khi đã có môi trường ảo. Bạn vẫn cần trình điều khiển camera ảo để xuất video. Trên Windows, bạn chỉ cần chọn một cách thiết lập.
 
 #### Khi gọi video
 

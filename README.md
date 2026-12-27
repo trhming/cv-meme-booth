@@ -114,7 +114,7 @@ Select your webcam or phone camera in Meme Booth. In Discord, Zoom or Google Mee
 | macOS | Install [OBS Studio](https://obsproject.com/download). Open OBS, click **Start Virtual Camera**, grant permissions if prompted, then click **Stop Virtual Camera** and quit OBS. | **OBS Virtual Camera** |
 | Linux | Open **Virtual cam** in Meme Booth. If you see **Install v4l2loopback** or **Load virtual camera**, click it and approve the administrator prompt. | Usually **Meme Booth Cam** |
 
-On Windows and macOS, the launcher installs [pyvirtualcam](https://github.com/letmaik/pyvirtualcam#installation) to send video to an installed virtual camera. On Windows, choose just one setup method.
+On Windows and macOS, the launcher checks for [pyvirtualcam](https://github.com/letmaik/pyvirtualcam#installation) at startup and installs it automatically if missing, even in an existing virtual environment. You still need a virtual camera driver for video output. On Windows, choose just one setup method.
 
 #### Using the camera on a call
 

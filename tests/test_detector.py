@@ -2814,6 +2814,19 @@ def test_npu_discovery():
             assert backend.npu_enabled and not cached.needs_setup()
 
 
+def test_launcher_virtual_camera_dependency():
+    import run
+
+    with (patch.object(run, "get_python_version", return_value=(3, 12)),
+          patch.object(run.subprocess, "run") as probe):
+        probe.return_value.returncode = 0
+        for platform in ("win32", "darwin", "linux"):
+            with patch.object(run.sys, "platform", platform):
+                assert run.venv_has_dependencies(Path(__file__))
+                imports = probe.call_args.args[0][-1].split("; ")
+                assert ("import pyvirtualcam" in imports) == (platform != "linux")
+
+
 def test_bundled_landmark_setup():
     import run
     from meme_filter import npu
@@ -4082,6 +4095,7 @@ if __name__ == "__main__":
     test_landmark_trials()
     test_gpu_setup()
     test_npu_discovery()
+    test_launcher_virtual_camera_dependency()
     test_bundled_landmark_setup()
     test_npu_backend()
     test_detection_fps()

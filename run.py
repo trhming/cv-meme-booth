@@ -151,6 +151,8 @@ def venv_has_dependencies(py: Path) -> bool:
     if not version_supported(ver):
         return False
     code = "; ".join(f"import {mod}" for mod in REQUIRED_IMPORTS)
+    if sys.platform in ("win32", "darwin"):
+        code += "; import pyvirtualcam"
     res = subprocess.run([str(py), "-c", code], capture_output=True, text=True)
     return res.returncode == 0
 
@@ -168,7 +170,8 @@ def ensure_environment() -> Path:
     uv = find_uv()
     if uv:
         print(f"[setup] Syncing Python 3.12 and dependencies with uv ({uv})...")
-        run_cmd([uv, "sync", "--python", "3.12"])
+        # Keep optional packages such as OpenVINO when repairing an existing environment.
+        run_cmd([uv, "sync", "--inexact", "--python", "3.12"])
         if venv_has_dependencies(py):
             return py
 
@@ -191,7 +194,7 @@ def ensure_environment() -> Path:
     )
     uv = install_uv()
     if uv:
-        run_cmd([uv, "sync", "--python", "3.12"])
+        run_cmd([uv, "sync", "--inexact", "--python", "3.12"])
         if venv_has_dependencies(py):
             return py
 
