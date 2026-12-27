@@ -41,7 +41,6 @@ from meme_filter.hand_gesture_ml import HAGRID_CLASSES, HaGridHandGestureClassif
 from meme_filter.i18n import get_language, set_language, tr  # noqa: E402
 from meme_filter.pack_engine import list_packs, load_pack  # noqa: E402
 from meme_filter.personal_model import (  # noqa: E402
-    NEUTRAL_CLASS,
     PersonalBaseline,
     PersonalMemeClassifier,
 )
@@ -3554,6 +3553,162 @@ def test_backend_switching(session):
     print("[PASS] Live CPU/GPU switching, non-blocking initialization, retry and persistence verified")
 
 
+def test_worker_reset_boundary():
+    from threading import Event
+    from meme_filter.cv_worker import AsyncCVWorker
+
+    detector = Mock(pack_id="classic")
+    paused, resume, finished = Event(), Event(), Event()
+
+    class PausedWorker(AsyncCVWorker):
+        def _process(self, *item):
+            paused.set()
+            resume.wait(3)
+            super()._process(*item)
+            finished.set()
+
+    worker = PausedWorker(detector)
+    frame = np.zeros((8, 8, 3), dtype=np.uint8)
+    try:
+        worker.submit(frame, 1.0)
+        assert paused.wait(2)
+        worker.submit(frame, 2.0)
+        worker.reset("cat")
+        resume.set()
+        assert finished.wait(2)
+        result, seq, old_frame, timestamp = worker.latest()
+        assert (result.pack_id, seq, old_frame, timestamp) == ("cat", 1, None, 0.0)
+        detector.process_frame.assert_not_called()
+        detector.reset_temporal_state.assert_called_once()
+        finished.clear()
+        worker.submit(frame, 3.0)
+        assert finished.wait(2)
+        result, seq, current, timestamp = worker.latest()
+        assert result is detector.process_frame.return_value and current is frame
+        assert (seq, timestamp) == (2, 3.0)
+        detector.process_frame.assert_called_once_with(frame, now=3.0)
+    finally:
+        resume.set()
+        worker.stop()
+    # Simulate reset immediately after the inference lock is released.
+    # If publication moves outside the lock, the old result will overwrite reset.
+    worker = AsyncCVWorker(detector)
+    original_lock = worker.det_lock
+
+    class ResetOnExit:
+        def __enter__(self):
+            original_lock.acquire()
+
+        def __exit__(self, *exc):
+            original_lock.release()
+            worker.det_lock = original_lock
+            worker.reset("cat")
+
+    try:
+        worker.det_lock = ResetOnExit()
+        worker._process(frame, 4.0, worker._generation)
+        result, _, old_frame, timestamp = worker.latest()
+        assert result.pack_id == "cat" and old_frame is None and timestamp == 0.0
+    finally:
+        worker.stop()
+    print("[PASS] Reset discards queued, dequeued and previously processed frames")
+
+
+def test_camera_switch_recovery():
+    from app import parse_args
+    from meme_filter.app_state import initial_state
+    from meme_filter.camera_controller import CameraController
+
+    args = parse_args([])
+    args.camera_url = "rtsp://example.invalid/old"
+    state = initial_state(args, (640, 480), [{"id": "local:2", "name": "Android USB"}])
+    old = Mock()
+    frame = np.zeros((8, 8, 3), dtype=np.uint8)
+    old.read.return_value = (True, frame)
+    camera = CameraController(old)
+    with (
+        patch("meme_filter.camera_controller.open_local_camera") as local,
+        patch("meme_filter.camera_controller.open_url_camera") as network,
+    ):
+        local.side_effect = network.side_effect = RuntimeError("Unavailable")
+        for source in ("local:2", "url:rtsp://example.invalid/new", "local:invalid"):
+            before = state.copy()
+            try:
+                camera.switch(source, state, None)
+            except (RuntimeError, ValueError):
+                pass
+            else:
+                raise AssertionError("Expected failed switch")
+            assert state == before and camera.cap is old
+            assert camera.read(Mock()) is frame
+            old.release.assert_not_called()
+
+        local.side_effect = None
+        camera.switch("local:2", state, 2)
+        old.release.assert_called_once()
+        assert state["is_android_usb"] and camera.managed_usb_index == 2
+        assert camera.cap is local.return_value
+        camera.switch("local:2", state, 2)
+        local.return_value.release.assert_not_called()
+        restored = Mock()
+        restored.get.return_value = 0
+        local.side_effect = [RuntimeError("Unsupported resolution"), restored]
+        with patch("meme_filter.camera_controller.time.sleep"):
+            assert camera.change_resolution(2, (1920, 1080), (640, 480)) == (640, 480, False)
+        local.return_value.release.assert_called_once()
+        assert camera.cap is restored and camera.managed_usb_index == 2
+        camera.switch("phone_web", state, None)
+        restored.release.assert_called_once()
+        assert state["local_index"] is None and camera.cap is None
+        assert camera.managed_usb_index is None and not state["is_android_usb"]
+        network.side_effect = None
+        camera.switch("url:rtsp://example.invalid/new", state, None)
+        assert camera.cap is network.return_value and state["source_label"] == "IP Camera"
+        camera.close()
+        network.return_value.release.assert_called_once()
+    print("[PASS] Camera switching preserves the previous stream on failure")
+
+
+def test_shared_booth_controls():
+    from app import parse_args
+    from meme_filter.app_state import initial_state, pack_context
+    from meme_filter.capture import SnapshotStore
+    from meme_filter.controls import BoothControls
+
+    state = initial_state(parse_args([]), (640, 480), [])
+    worker = Mock()
+    toast = Mock()
+    controls = BoothControls(state, worker, toast, web=False)
+    web = BoothControls(state, worker, toast, web=True)
+    web.set_engine("personal")
+    controls.set_engine()
+    assert worker.detector.detection_mode == "auto" and state["engine_idx"] == 2
+    web.set_mode("takeover")
+    controls.set_mode()
+    assert state["mode_idx"] == 0
+    controls.request_resolution()
+    assert state["pending_res"] == (960, 540)
+    web.toggle_debug()
+    controls.toggle_debug()
+    assert not state["debug"]
+    controls.request_snapshot()
+    assert state["save_requested"]
+    ctx = pack_context([{"id": "test", "name": "Test"}])
+    assert ctx["train_targets"][1:] == ["test"] and ctx["name_map"]["test"] == "Test"
+    with tempfile.TemporaryDirectory() as folder:
+        store = SnapshotStore(Path(folder), state, Mock(), toast)
+        image = np.zeros((8, 8, 3), dtype=np.uint8)
+        store.save_snapshot(image)
+        assert state["photo_saved"] and len(list(Path(folder).glob("*.jpg"))) == 1
+        with patch("meme_filter.capture.compose_four_cut_strip", return_value=image):
+            url = store.save_photo_strip([])
+            assert url == state["latest_strip_url"] and (Path(folder) / state["latest_strip_name"]).is_file()
+        with patch("meme_filter.capture.cv2.imwrite", side_effect=OSError):
+            store.save_snapshot(image)
+            assert not state["photo_saved"]
+    print("[PASS] Shared booth controls, catalog and temporary snapshot storage")
+
+
 def test_detection_fps():
     from queue import Empty, Queue
 
@@ -4366,6 +4521,9 @@ if __name__ == "__main__":
     test_launcher_virtual_camera_dependency()
     test_bundled_landmark_setup()
     test_npu_backend()
+    test_worker_reset_boundary()
+    test_camera_switch_recovery()
+    test_shared_booth_controls()
     test_detection_fps()
     test_multi_person()
     run_web_studio_and_gui_tests(run_heavy_integration=not cli.fast, backend=backend)

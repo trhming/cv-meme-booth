@@ -1250,10 +1250,6 @@ class AndroidUsbCamManager:
         finally:
             self._process_lock.release()
 
-    def is_installing(self) -> bool:
-        with self._install_lock:
-            return self._install_state == "running"
-
     def status(self) -> dict[str, Any]:
         is_linux = platform.system() == "Linux"
         plan = self._distro_plan

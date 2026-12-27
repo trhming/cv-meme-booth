@@ -23,7 +23,6 @@ import threading
 import time
 import webbrowser
 from collections import deque
-from datetime import datetime
 from functools import partial
 from pathlib import Path
 
@@ -46,29 +45,25 @@ from meme_filter.camera_sources import (
     open_local_camera,
     open_url_camera,
 )
-from meme_filter.detector import DetectionResult, FrameSignals, MemeDetector, summarize_debug_gestures
+from meme_filter.app_state import ENGINES, MODES, RES_PRESETS, initial_state, pack_context
+from meme_filter.camera_controller import CameraController
+from meme_filter.capture import AutoCapture, SnapshotStore
+from meme_filter.controls import BoothControls, on_off
+from meme_filter.cv_worker import AsyncCVWorker
+from meme_filter.detector import DetectionResult, MemeDetector, summarize_debug_gestures
 from meme_filter.pack_engine import DEFAULT_PACK_ID, discover_pack_ids, list_packs, normalize_pack_id
 from meme_filter.personal_model import NEUTRAL_CLASS
-from meme_filter.photobooth_strip import PhotoStripSession, StripShot, compose_four_cut_strip
-from meme_filter.renderer import ENGINE_LABELS, MODE_LABELS, MemeRenderer, draw_debug_on_cam
+from meme_filter.photobooth_strip import PhotoStripSession, StripShot
+from meme_filter.renderer import MODE_LABELS, MemeRenderer, draw_debug_on_cam
 from meme_filter.virtual_cam import VCAM_MODES, VirtualCameraManager
 from meme_filter.web_server import WebStreamServer
 
 BASE_DIR = Path(__file__).resolve().parent
-MODES = ["split", "overlay", "takeover"]
-ENGINES = ["hybrid", "personal", "auto"]
 CAMERA_ROTATIONS = (0, 90, 180, 270)
 CV_FPS_PRESETS = (15, 24, 30, 0)
 CV_FPS_PATH = BASE_DIR / "profiles" / "cv_fps.txt"
 NPU_PATH = BASE_DIR / "profiles" / "npu_enabled.txt"
 BACKEND_PATH = BASE_DIR / "profiles" / "inference_backend.txt"
-RES_PRESETS: list[tuple[int, int]] = [
-    (640, 360),
-    (640, 480),
-    (960, 540),
-    (1280, 720),
-    (1920, 1080),
-]
 
 
 def parse_resolution_str(val: str) -> tuple[int, int] | None:
@@ -85,10 +80,6 @@ def parse_resolution_str(val: str) -> tuple[int, int] | None:
     if not (160 <= w <= 3840 and 120 <= h <= 2160):
         return None
     return (w, h)
-
-
-def on_off(enabled: bool) -> str:
-    return tr("ON") if enabled else tr("OFF")
 
 
 def should_mirror_frame(
@@ -277,203 +268,12 @@ def _launch_native_app_window(url: str):
     webbrowser.open(url)
 
 
-def open_camera(cam_index: int, width: int, height: int) -> cv2.VideoCapture:
-    return open_local_camera(cam_index, width, height)
-
-
 def _make_waiting_frame(title: str, subtitle: str, width: int = 1280, height: int = 720) -> np.ndarray:
     """Clean dark viewfinder placeholder while waiting for phone browser stream."""
     frame = np.full((height, width, 3), (20, 20, 20), dtype=np.uint8)
     cv2.putText(frame, title, (70, height // 2 - 18), cv2.FONT_HERSHEY_SIMPLEX, 1.05, (21, 204, 250), 2, cv2.LINE_AA)
     cv2.putText(frame, subtitle, (70, height // 2 + 34), cv2.FONT_HERSHEY_SIMPLEX, 0.72, (240, 239, 232), 1, cv2.LINE_AA)
     return frame
-
-
-class AutoCapture:
-    """Count a single hold using camera timestamps, independent of UI frame rate."""
-
-    DELAYS = (2, 3, 5, 10, 15)
-    DEFAULT_DELAY = 3
-    MAX_GAP = 0.5
-
-    def __init__(self):
-        self.delay = self.DEFAULT_DELAY
-        self.reset()
-
-    def reset(self):
-        self.pose = None
-        self.started = self.last_match = 0.0
-        self.captured = False
-
-    def update(
-        self, result: DetectionResult, frame_time: float, now: float, manual: bool = False,
-        *, delay: int = DEFAULT_DELAY,
-    ) -> int | None:
-        """Return seconds left, zero once to take a photo, or None when idle."""
-        pose = result.active_meme_id
-        if delay != self.delay:
-            self.delay = delay
-            # Restart pending holds without rearming an already captured pose.
-            if not self.captured:
-                self.reset()
-        if pose != self.pose:
-            self.reset()
-        if manual and pose:
-            # A manual shot during the countdown replaces the pending automatic shot.
-            self.pose = pose
-            self.captured = True
-        if not pose or self.captured:
-            return None
-        # A locked label can briefly outlive the gesture. Never shoot on that
-        # grace period, or advance the timer by polling the same CV result.
-        if now - frame_time > self.MAX_GAP or result.raw_meme_id != pose:
-            return None
-        if self.pose is None or frame_time - self.last_match > self.MAX_GAP:
-            self.pose = pose
-            self.started = frame_time
-        self.last_match = frame_time
-        remaining = self.delay - (frame_time - self.started)
-        if remaining <= 0:
-            self.captured = True
-            return 0
-        return math.ceil(remaining)
-
-
-class AsyncCVWorker:
-    """Runs MemeDetector.process_frame() on a dedicated background thread (1-slot latest-frame).
-
-    Capture can continue while detection runs or waits for its next deadline.
-    """
-
-    def __init__(self, detector: MemeDetector, target_fps: float = 0.0):
-        self.detector = detector
-        self._last_run_ts = 0.0
-        self._lock = threading.Lock()
-        self._cond = threading.Condition(self._lock)
-        self.set_target_fps(target_fps)
-        self.det_lock = threading.Lock()
-        self._pending: tuple[np.ndarray, float] | None = None
-        self._latest_result: DetectionResult = DetectionResult(
-            active_meme_id=None,
-            raw_meme_id=None,
-            confidence=0.0,
-            reason=tr("Waiting for a pose..."),
-            signals=FrameSignals(),
-        )
-        self._result_seq: int = 0
-        self._result_frame: np.ndarray | None = None
-        self._result_time = 0.0
-        self._running = True
-        self._thread = threading.Thread(target=self._run, daemon=True)
-        self._thread.start()
-
-    def set_target_fps(self, fps: float) -> None:
-        with self._cond:
-            self._min_interval = 1.0 / fps if fps > 0 else 0.0
-            self._next_run_ts = self._last_run_ts + self._min_interval
-            self._cond.notify()
-
-    def submit(self, frame_bgr: np.ndarray, now: float) -> None:
-        with self._cond:
-            self._pending = (frame_bgr, now)
-            self._cond.notify()
-
-    def latest(self) -> tuple[DetectionResult, int, np.ndarray | None, float]:
-        with self._lock:
-            return self._latest_result, self._result_seq, self._result_frame, self._result_time
-
-    def reset(self, pack_id: str | None = None) -> None:
-        with self._lock:
-            self._pending = None
-        with self.det_lock:
-            self.detector.reset_temporal_state()
-        pid = pack_id or self.detector.pack_id
-        with self._lock:
-            self._latest_result = DetectionResult(
-                active_meme_id=None,
-                raw_meme_id=None,
-                confidence=0.0,
-                reason=tr("Waiting for a pose..."),
-                signals=FrameSignals(),
-                pack_id=pid,
-            )
-            self._result_frame = None
-            self._result_time = 0.0
-            self._result_seq += 1
-
-    def _advance_deadline(self, now: float) -> None:
-        # Keep timer overshoot from accumulating. After a missed period,
-        # restart from this frame instead of catching up in a burst.
-        late = now - self._next_run_ts
-        if late >= self._min_interval:
-            self._next_run_ts = now
-        self._last_run_ts = now
-        self._next_run_ts += self._min_interval
-
-    def _run(self) -> None:
-        while True:
-            with self._cond:
-                while self._running:
-                    if self._pending is None:
-                        self._cond.wait()
-                        continue
-                    now = time.perf_counter()
-                    rem = self._next_run_ts - now
-                    if rem <= 0:
-                        self._advance_deadline(now)
-                        break
-                    self._cond.wait(timeout=min(rem, threading.TIMEOUT_MAX))
-                if not self._running:
-                    return
-                item = self._pending
-                self._pending = None
-            frame_bgr, ts = item
-            try:
-                with self.det_lock:
-                    res = self.detector.process_frame(frame_bgr, now=ts)
-            except Exception:
-                continue
-            with self._lock:
-                self._latest_result = res
-                self._result_frame = frame_bgr
-                self._result_time = ts
-                self._result_seq += 1
-
-    def stop(self) -> None:
-        with self._cond:
-            self._running = False
-            self._cond.notify_all()
-        self._thread.join(timeout=2.0)
-
-
-def switch_camera_resolution(
-    cap: cv2.VideoCapture,
-    cam_index: int,
-    req_w: int,
-    req_h: int,
-    fallback_w: int,
-    fallback_h: int,
-) -> tuple[cv2.VideoCapture, int, int, bool]:
-    """Safely reopen camera at (req_w, req_h) on the capture thread; fallback if opening fails."""
-    try:
-        cap.release()
-    except Exception:
-        pass
-    time.sleep(0.06)
-    try:
-        new_cap = open_camera(cam_index, req_w, req_h)
-        # Warm up 1 frame so actual frame dimensions settle
-        ok, test_frame = new_cap.read()
-        if ok and test_frame is not None:
-            return new_cap, test_frame.shape[1], test_frame.shape[0], True
-        aw = int(new_cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or req_w
-        ah = int(new_cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or req_h
-        return new_cap, aw, ah, True
-    except RuntimeError:
-        fb_cap = open_camera(cam_index, fallback_w, fallback_h)
-        aw = int(fb_cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or fallback_w
-        ah = int(fb_cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or fallback_h
-        return fb_cap, aw, ah, False
 
 
 def main() -> int:
@@ -514,84 +314,22 @@ def main() -> int:
         f"Trained memes={len(detector.personal.trained_meme_ids())}"
     )
 
-    cap: cv2.VideoCapture | None
     if args.camera_url:
         cap = open_url_camera(args.camera_url)
-        init_source_id = f"url:{args.camera_url}"
-        init_source_label = "IP Camera"
-        init_cam_index: int | None = None
     else:
-        cap = open_camera(args.camera, args.width, args.height)
-        init_source_id = f"local:{args.camera}"
-        init_cam_index = args.camera
-        init_source_label = f"Cam {args.camera}"
+        cap = open_local_camera(args.camera, args.width, args.height)
+    camera = CameraController(cap)
 
     if args.lang != get_language():
         set_language(args.lang)
         renderer.refresh_language()
-    snapshots_dir = BASE_DIR / "snapshots"
-    pack_ctx: dict = {}
-
-    def _refresh_pack_ctx():
-        m_ids = [m["id"] for m in renderer.catalog]
-        pack_ctx["meme_ids"] = m_ids
-        pack_ctx["train_targets"] = [NEUTRAL_CLASS] + m_ids
-        pack_ctx["name_map"] = {NEUTRAL_CLASS: tr("NEUTRAL (Resting)")} | {m["id"]: m["name"] for m in renderer.catalog}
-
-    _refresh_pack_ctx()
+    pack_ctx = pack_context(renderer.catalog)
 
     cur_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or args.width
     cur_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or args.height
 
-    local_cams_cache = list_local_cameras(active_index=init_cam_index)
-    init_is_android_usb = False
-    for c in local_cams_cache:
-        if c["id"] == init_source_id:
-            if "android usb" in c.get("name", "").lower():
-                init_is_android_usb = True
-                init_source_label = "Android USB"
-            else:
-                init_source_label = f"Cam {c['index']}"
-            break
-
-    state: dict = {
-        "mode_idx": MODES.index(args.mode),
-        "engine_idx": ENGINES.index(args.engine),
-        "debug": args.debug,
-        "guide": False,
-        "manual_idx": -1,
-        "train_mode": False,
-        "train_idx": 1,
-        "toast": "",
-        "toast_until": 0.0,
-        "save_requested": False,
-        "auto_capture": False,
-        "auto_capture_delay": AutoCapture.DEFAULT_DELAY,
-        "countdown": None,
-        "photo_saved": None,
-        "photo_notice_until": 0.0,
-        "job": None,
-        "cur_res": (cur_w, cur_h),
-        "local_res": (cur_w, cur_h),
-        "pending_res": None,
-        "source_id": init_source_id,
-        "source_label": init_source_label,
-        "local_index": init_cam_index,
-        "is_android_usb": init_is_android_usb,
-        "mirror_override": None,
-        "rotation": int(args.rotate),
-        "flip_v": bool(args.flip_v),
-        "last_url": args.camera_url,
-        "pending_source": None,
-        "local_cameras": local_cams_cache,
-        "last_active_meme_id": None,
-        "last_active_meme_name": "",
-        "last_reason": "",
-        "two_people": bool(args.two_people),
-        "cv_fps_limit": args.cv_fps,
-        "latest_strip_url": "",
-        "latest_strip_name": "",
-    }
+    local_cameras = list_local_cameras(active_index=None if args.camera_url else args.camera)
+    state = initial_state(args, (cur_w, cur_h), local_cameras)
 
     cv_worker = AsyncCVWorker(detector, target_fps=args.cv_fps)
     fps_lock = threading.Lock()
@@ -629,7 +367,6 @@ def main() -> int:
     last_phone_facing: str = "user"
 
     android_usb = AndroidUsbCamManager()
-    managed_usb_index: int | None = None
 
     def _busy_v4l2_indices() -> set[int]:
         busy: set[int] = set()
@@ -677,12 +414,16 @@ def main() -> int:
         return ok_v, msg_v
 
     if args.virtual_cam:
-        ok_vc, msg_vc = virtual_cam.start()
+        _, msg_vc = virtual_cam.start()
         print(f"[VirtualCam] {msg_vc}")
 
     def set_toast(msg: str, duration: float = 3.0):
         state["toast"] = msg
         state["toast_until"] = time.monotonic() + duration
+
+    use_web = not args.desktop or args.web or args.app
+    controls = BoothControls(state, cv_worker, set_toast, web=use_web)
+    snapshots = SnapshotStore(BASE_DIR / "snapshots", state, renderer, set_toast)
 
     def set_auto_capture_delay(seconds: int):
         state["auto_capture_delay"] = seconds
@@ -938,39 +679,6 @@ def main() -> int:
         strip_session.start()
         set_toast(tr("4-cut photo strip started — strike 4 poses!"), 3.5)
 
-    def save_photo_strip(shots: list[StripShot]) -> str:
-        strip_bgr = compose_four_cut_strip(
-            shots=shots,
-            pack_name=renderer.pack.name,
-            brand_name=renderer.pack.brand_name,
-            font_mgr=renderer.fonts,
-        )
-        fname = snapshots_dir / f"strip_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
-        try:
-            snapshots_dir.mkdir(parents=True, exist_ok=True)
-            saved = cv2.imwrite(str(fname), strip_bgr)
-        except (OSError, cv2.error):
-            saved = False
-        if saved:
-            url = f"/snapshots/{fname.name}"
-            state["latest_strip_url"] = url
-            state["latest_strip_name"] = fname.name
-            set_toast(tr("4-cut photo strip saved: snapshots/{}", fname.name), 4.5)
-            return url
-        set_toast(tr("Could not save the 4-cut strip to snapshots/"), 4.0)
-        return ""
-
-    def save_snapshot(image: np.ndarray):
-        fname = snapshots_dir / f"meme_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.jpg"
-        try:
-            snapshots_dir.mkdir(parents=True, exist_ok=True)
-            saved = cv2.imwrite(str(fname), image, [cv2.IMWRITE_JPEG_QUALITY, 94])
-        except (OSError, cv2.error):
-            saved = False
-        state["photo_saved"] = saved
-        state["photo_notice_until"] = time.monotonic() + 1.5
-        set_toast(tr("Snapshot saved: snapshots/{}", fname.name) if saved else tr("Could not save the photo to snapshots/"))
-
     def start_calibration():
         now = time.monotonic()
         state["job"] = {
@@ -999,7 +707,7 @@ def main() -> int:
         with cv_worker.det_lock:
             set_language(language)
             renderer.refresh_language()
-            _refresh_pack_ctx()
+            pack_ctx.update(pack_context(renderer.catalog))
             if state["source_id"] == "phone_web":
                 state["source_label"] = tr("Phone · Web QR")
             if web_server is not None:
@@ -1019,8 +727,8 @@ def main() -> int:
         with cv_worker.det_lock:
             detector.set_pack(pid)
             renderer.set_pack(pid)
-        cv_worker.reset(pack_id=pid)
-        _refresh_pack_ctx()
+            cv_worker.reset(pack_id=pid)
+        pack_ctx.update(pack_context(renderer.catalog))
         state["manual_idx"] = -1
         state["train_mode"] = False
         state["train_idx"] = 1
@@ -1032,7 +740,6 @@ def main() -> int:
     if args.calibrate:
         start_calibration()
 
-    use_web = not args.desktop or args.web or args.app
     if use_web:
         gpu_setup.start()
         npu_setup.start()
@@ -1049,16 +756,11 @@ def main() -> int:
                 else:
                     switch_pack(value)
             elif key == "mode" and value in MODES:
-                state["mode_idx"] = MODES.index(value)
-                set_toast(tr("Layout changed to {}", tr(MODE_LABELS[value])))
+                controls.set_mode(value)
             elif key == "engine" and value in ENGINES:
-                state["engine_idx"] = ENGINES.index(value)
-                detector.detection_mode = value
-                set_toast(tr("Engine changed to {}", tr(ENGINE_LABELS[value])))
+                controls.set_engine(value)
             elif key == "cycle_engine":
-                state["engine_idx"] = (state["engine_idx"] + 1) % len(ENGINES)
-                detector.detection_mode = ENGINES[state["engine_idx"]]
-                set_toast(tr("Engine changed to {}", tr(ENGINE_LABELS[detector.detection_mode])))
+                controls.set_engine()
             elif key in ("inference_backend", "npu_enabled"):
                 toggle = key == "npu_enabled"
                 if (toggle and value not in ("0", "1")) or (not toggle and value not in BACKENDS):
@@ -1104,9 +806,7 @@ def main() -> int:
                 state["manual_idx"] = -1
                 start_recording(value)
             elif key == "clear_train" and value in train_targets:
-                with cv_worker.det_lock:
-                    detector.personal.clear_class(value)
-                set_toast(tr("Cleared training samples for {}", name_map.get(value, value)))
+                controls.clear_training(value, name_map)
             elif key == "preview":
                 if not value:
                     state["manual_idx"] = -1
@@ -1132,16 +832,11 @@ def main() -> int:
                 elif value == "two_people":
                     toggle_two_people()
                 elif value == "debug":
-                    state["debug"] = not state["debug"]
-                    set_toast(tr("Skeleton and telemetry: {}", on_off(state["debug"])))
+                    controls.toggle_debug()
                 elif value == "face_expr":
-                    detector.face_expressions_enabled = not detector.face_expressions_enabled
-                    set_toast(
-                        tr("Facial expressions (EmotiEffLib + LibreFace AU): {}",
-                           on_off(detector.face_expressions_enabled))
-                    )
+                    controls.toggle_face_expressions()
                 elif value == "guide":
-                    state["guide"] = not state["guide"]
+                    controls.toggle_guide()
             elif key == "rotate":
                 err = apply_rotation_value(value)
                 if err is not None:
@@ -1156,21 +851,17 @@ def main() -> int:
                 else:
                     toggle_photo_strip("toggle")
             elif key == "snapshot":
-                state["save_requested"] = True
+                controls.request_snapshot()
                 set_toast(tr("Saving snapshot to snapshots/..."))
             elif key == "resolution":
                 if value == "cycle":
-                    cur = state["cur_res"]
-                    idx = (RES_PRESETS.index(cur) + 1) % len(RES_PRESETS) if cur in RES_PRESETS else 3
-                    state["pending_res"] = RES_PRESETS[idx]
-                    set_toast(tr("Changing camera resolution to {}×{}...", RES_PRESETS[idx][0], RES_PRESETS[idx][1]))
+                    controls.request_resolution()
                 else:
                     parsed = parse_resolution_str(value)
                     if parsed is None:
                         set_toast(tr("Invalid resolution (enter width × height from 160×120 to 3840×2160)"))
                     else:
-                        state["pending_res"] = parsed
-                        set_toast(tr("Changing camera resolution to {}×{}...", parsed[0], parsed[1]))
+                        controls.request_resolution(parsed)
             elif key == "refresh_cameras":
                 _refresh_local_cameras()
                 set_toast(tr("Local cameras found: {}", len(state['local_cameras'])))
@@ -1329,86 +1020,26 @@ def main() -> int:
             # 1. Hot-switch camera source safely on capture thread
             pending_src = state["pending_source"]
             if pending_src is not None:
-                auto_capture.reset()
                 state["pending_source"] = None
-                prev_src = state["source_id"]
-                prev_label = state["source_label"]
-                prev_idx = state["local_index"]
-                if cap is not None:
-                    try:
-                        cap.release()
-                    except Exception:
-                        pass
-                    cap = None
-                    time.sleep(0.06)
-
-                if pending_src == "phone_web":
-                    managed_usb_index = None
-                    state["source_id"] = "phone_web"
-                    state["source_label"] = tr("Phone · Web QR")
-                    state["local_index"] = None
-                    state["is_android_usb"] = False
+                try:
+                    message = camera.switch(pending_src, state, android_usb.active_index)
+                except (RuntimeError, ValueError, cv2.error) as exc:
+                    set_toast(tr("{} — keeping the previous source", exc), 4.0)
+                else:
                     reset_orientation(notify=False)
                     cam_fps_times.clear()
-                    set_toast(tr("Switched to phone camera. Scan the QR code and start streaming on your phone."), 4.0)
-                elif pending_src.startswith("local:"):
-                    new_idx = int(pending_src.split(":", 1)[1])
-                    rw, rh = state["local_res"]
-                    try:
-                        cap = open_local_camera(new_idx, rw, rh)
-                        state["source_id"] = pending_src
-                        state["local_index"] = new_idx
-                        cam_entry = next((c for c in state["local_cameras"] if c["id"] == pending_src), None)
-                        managed_usb_index = new_idx if android_usb.active_index == new_idx else None
-                        is_usb_cam = bool(
-                            managed_usb_index is not None
-                            or (cam_entry is not None and "android usb" in cam_entry.get("name", "").lower())
-                        )
-                        short_nm = "Android USB" if is_usb_cam else f"Cam {new_idx}"
-                        state["source_label"] = short_nm
-                        state["is_android_usb"] = is_usb_cam
-                        reset_orientation(notify=False)
-                        cam_fps_times.clear()
-                        set_toast(tr("Switched to {}", cam_entry['name'] if cam_entry else short_nm), 3.0)
-                    except RuntimeError as e:
-                        set_toast(tr("{} — keeping the previous source", e), 4.0)
-                        if prev_idx is not None:
-                            cap = open_local_camera(prev_idx, rw, rh)
-                        state["source_id"] = prev_src
-                        state["source_label"] = prev_label
-                        state["local_index"] = prev_idx
-                elif pending_src.startswith("url:"):
-                    url_v = pending_src[4:]
-                    try:
-                        cap = open_url_camera(url_v)
-                        managed_usb_index = None
-                        state["source_id"] = pending_src
-                        state["source_label"] = "IP Camera"
-                        state["local_index"] = None
-                        state["is_android_usb"] = False
-                        reset_orientation(notify=False)
-                        cam_fps_times.clear()
-                        set_toast(tr("Connected to IP camera: {}", url_v), 3.5)
-                    except RuntimeError as e:
-                        set_toast(tr("{} — returning to the previous source", e), 4.5)
-                        rw, rh = state["local_res"]
-                        if prev_idx is not None:
-                            cap = open_local_camera(prev_idx, rw, rh)
-                        state["source_id"] = prev_src
-                        state["source_label"] = prev_label
-                        state["local_index"] = prev_idx
+                    set_toast(message, 4.0 if pending_src == "phone_web" else 3.5)
 
             # 2. Hot-switch camera resolution (local cameras)
             pending_res = state["pending_res"]
             if pending_res is not None:
                 state["pending_res"] = None
                 req_w, req_h = pending_res
-                if state["local_index"] is None or cap is None:
+                if state["local_index"] is None or camera.cap is None:
                     set_toast(tr("For network sources, change the resolution on the phone or in the IP camera app."), 3.5)
                 else:
-                    prev_w, prev_h = state["cur_res"]
-                    cap, actual_w, actual_h, ok_sw = switch_camera_resolution(
-                        cap, state["local_index"], req_w, req_h, prev_w, prev_h
+                    actual_w, actual_h, ok_sw = camera.change_resolution(
+                        state["local_index"], pending_res, state["cur_res"]
                     )
                     state["cur_res"] = (actual_w, actual_h)
                     state["local_res"] = (actual_w, actual_h)
@@ -1422,11 +1053,8 @@ def main() -> int:
                         set_toast(tr("Using the closest resolution: {}×{} (requested {}×{})", actual_w, actual_h, req_w, req_h), 4.0)
 
             # A managed USB stream may disappear while its loopback device still exists.
-            if managed_usb_index is not None and android_usb.disconnected(managed_usb_index):
-                managed_usb_index = None
-                if cap is not None:
-                    cap.release()
-                    cap = None
+            if camera.managed_usb_index is not None and android_usb.disconnected(camera.managed_usb_index):
+                camera.close()
                 state["local_index"] = None
                 state["source_id"] = "usb_disconnected"
                 state["is_android_usb"] = False
@@ -1484,23 +1112,8 @@ def main() -> int:
                     state["mirror_override"] = None
                 last_phone_ts = cur_phone_ts
             else:
-                if cap is None:
-                    time.sleep(0.05)
-                    continue
-                if managed_usb_index is not None and cap.getBackendName() == "V4L2":
-                    # Avoid blocking on a loopback reader after its producer exits.
-                    try:
-                        ready, _ = cv2.VideoCapture.waitAny([cap], 100_000_000)
-                        if not ready:
-                            continue
-                        ok, frame = cap.retrieve()
-                    except cv2.error:
-                        if android_usb.disconnected(managed_usb_index):
-                            continue
-                        ok, frame = cap.read()
-                else:
-                    ok, frame = cap.read()
-                if not ok or frame is None:
+                frame = camera.read(android_usb)
+                if frame is None:
                     time.sleep(0.02)
                     continue
 
@@ -1609,7 +1222,7 @@ def main() -> int:
                 )
                 done_strip = strip_session.record_shot(shot, now=now)
                 if done_strip:
-                    save_photo_strip(list(strip_session.shots))
+                    snapshots.save_photo_strip(list(strip_session.shots))
                     strip_state = None
                 else:
                     strip_state = strip_session.update(now)
@@ -1646,7 +1259,7 @@ def main() -> int:
                     trained_counts=trained_counts,
                     auto_capture_delay=state["auto_capture_delay"],
                 )
-                save_snapshot(snapshot)
+                snapshots.save_snapshot(snapshot)
 
             # Stream clean HD broadcast frame to Virtual Camera asynchronously (zero capture-thread stalls!)
             if virtual_cam.is_running:
@@ -1701,7 +1314,7 @@ def main() -> int:
 
                 if state["save_requested"]:
                     state["save_requested"] = False
-                    save_snapshot(rendered)
+                    snapshots.save_snapshot(rendered)
 
                 try:
                     if not window_created:
@@ -1766,27 +1379,18 @@ def main() -> int:
                     else:
                         set_toast(tr("Back to live detection!"))
                 elif key in (ord("p"), ord("P")):
-                    state["engine_idx"] = (state["engine_idx"] + 1) % len(ENGINES)
-                    detector.detection_mode = ENGINES[state["engine_idx"]]
-                    set_toast(tr("Engine changed to {}", tr(ENGINE_LABELS[detector.detection_mode])))
+                    controls.set_engine()
                 elif key == ord(" ") and state["train_mode"] and state["job"] is None:
                     start_recording(train_targets[state["train_idx"]])
                 elif key in (ord("x"), ord("X")) and state["train_mode"]:
-                    tid = train_targets[state["train_idx"]]
-                    with cv_worker.det_lock:
-                        detector.personal.clear_class(tid)
-                    set_toast(tr("Cleared samples for '{}'", name_map.get(tid, tid)))
+                    controls.clear_training(train_targets[state["train_idx"]], name_map)
                 elif key in (ord("n"), ord("N")) and state["train_mode"]:
                     state["train_idx"] = 0
                     set_toast(tr("Neutral selected — press SPACE to record 2s"))
                 elif key in (ord("m"), ord("M")):
-                    state["mode_idx"] = (state["mode_idx"] + 1) % len(MODES)
-                    set_toast(tr("Layout: {}", tr(MODE_LABELS[MODES[state["mode_idx"]]])))
+                    controls.set_mode()
                 elif key in (ord("r"), ord("R")):
-                    cur = state["cur_res"]
-                    idx = (RES_PRESETS.index(cur) + 1) % len(RES_PRESETS) if cur in RES_PRESETS else 3
-                    state["pending_res"] = RES_PRESETS[idx]
-                    set_toast(tr("Changing resolution to {}×{}...", RES_PRESETS[idx][0], RES_PRESETS[idx][1]))
+                    controls.request_resolution()
                 elif key in (ord("c"), ord("C")):
                     cams = _refresh_local_cameras()
                     if len(cams) >= 2:
@@ -1799,15 +1403,13 @@ def main() -> int:
                 elif key in (ord("v"), ord("V")):
                     toggle_virtual_cam()
                 elif key in (ord("d"), ord("D")):
-                    state["debug"] = not state["debug"]
-                    set_toast(tr("Debug: {}", on_off(state["debug"])))
+                    controls.toggle_debug()
                 elif key in (ord("f"), ord("F")):
-                    detector.face_expressions_enabled = not detector.face_expressions_enabled
-                    set_toast(tr("Facial expressions: {}", on_off(detector.face_expressions_enabled)))
+                    controls.toggle_face_expressions()
                 elif key in (ord("g"), ord("G")):
-                    state["guide"] = not state["guide"]
+                    controls.toggle_guide()
                 elif key in (ord("s"), ord("S")):
-                    state["save_requested"] = True
+                    controls.request_snapshot()
                 elif key == ord("]"):
                     if state["train_mode"]:
                         state["train_idx"] = (state["train_idx"] + 1) % len(train_targets)
@@ -1838,8 +1440,7 @@ def main() -> int:
             web_server.stop()
         phone_server.stop()
         android_usb.stop()
-        if cap is not None:
-            cap.release()
+        camera.close()
         detector.close()
         if web_server is None:
             try:

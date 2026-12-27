@@ -28,7 +28,7 @@ To install and verify the files without opening the camera, run `run.bat --setup
 
 ### Take your first meme photo
 
-1. **Check your camera.** If you see the wrong feed, click the camera name in the top bar and select another webcam. You can also switch between **English** and **Tiếng Việt** in the top bar.
+1. **Check your camera.** If you see the wrong feed, click the camera name in the top bar and select another webcam. If another webcam or IP stream fails to open, the booth keeps the current source. You can also switch between **English** and **Tiếng Việt** in the top bar.
 2. **Calibrate when prompted.** Sit naturally with your hands down, click **Calibrate now (2s)** and stay still for two seconds.
 3. **Try Peace Out.** Keep the default **Classic** pack selected. Hold up your index and middle fingers in a V where the camera can see them until the meme appears.
 4. **Click Take photo.** Find your JPG in the project's `snapshots/` folder. For a hands-free shot, click **▾** next to **Take photo**, choose a delay and turn on **Auto capture**.

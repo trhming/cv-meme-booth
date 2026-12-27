@@ -67,7 +67,7 @@ def _v4l2_format_abi() -> tuple[int, int, int]:
 
 def encode_bgr_to_yuyv(bgr: np.ndarray) -> bytes:
     """Convert BGR24 image (even width) to packed V4L2 YUYV bytes."""
-    h, w = bgr.shape[:2]
+    w = bgr.shape[1]
     if w & 1:
         bgr = bgr[:, : w - 1]
     yuyv = cv2.cvtColor(bgr, cv2.COLOR_BGR2YUV_YUYV)

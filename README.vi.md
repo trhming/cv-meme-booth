@@ -28,7 +28,7 @@ Lần đầu chạy cần có Internet để cài thư viện và tải mô hìn
 
 ### Chụp tấm ảnh meme đầu tiên
 
-1. **Chọn ngôn ngữ và camera.** Đổi **English** thành **Tiếng Việt** ở thanh trên cùng. Nếu hình hiển thị chưa đúng, bấm vào tên camera để chọn webcam khác.
+1. **Chọn ngôn ngữ và camera.** Đổi **English** thành **Tiếng Việt** ở thanh trên cùng. Nếu hình hiển thị chưa đúng, bấm vào tên camera để chọn webcam khác. Nếu không mở được webcam hoặc luồng IP mới, ứng dụng vẫn giữ nguồn camera hiện tại.
 2. **Hiệu chuẩn khi có lời nhắc.** Ngồi tự nhiên, hạ tay, bấm **Hiệu chuẩn ngay (2s)** và giữ yên trong 2 giây.
 3. **Thử meme Peace Out.** Giữ nguyên **Bộ Cổ Điển** mặc định. Giơ ngón trỏ và ngón giữa thành chữ V trong khung hình cho đến khi meme xuất hiện.
 4. **Bấm Chụp ảnh.** Ảnh được lưu dưới dạng JPG trong thư mục `snapshots/` của dự án. Muốn rảnh tay khi tạo dáng, bấm **▾** cạnh **Chụp ảnh**, chọn thời gian rồi bật **Tự chụp**.
