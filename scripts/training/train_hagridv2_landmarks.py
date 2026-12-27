@@ -253,7 +253,7 @@ def main() -> int:
 
         scheduler.step()
         val_acc, val_f1, _ = evaluate(model, val_feats, val_y)
-        iso_acc, iso_f1, _ = evaluate(model, val_feats_iso, val_y)
+        _, iso_f1, _ = evaluate(model, val_feats_iso, val_y)
         dt = time.perf_counter() - te
         print(
             f"      Epoch {epoch:02d}/{args.epochs} ({dt:4.1f}s) | "

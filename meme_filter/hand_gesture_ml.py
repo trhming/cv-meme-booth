@@ -151,15 +151,6 @@ def extract_landmark_features_batch(
     ).astype(np.float32, copy=False)
 
 
-def extract_landmark_features(
-    raw_landmarks: Sequence[tuple[float, float, float]] | Sequence[Sequence[float]],
-    aspect_ratio: float = 1.0,
-) -> np.ndarray:
-    """Extract 102-dim feature vector for a single 21-point hand."""
-    xy = np.asarray([[p[0], p[1]] for p in raw_landmarks[:21]], dtype=np.float32)
-    return extract_landmark_features_batch(xy[None, :, :], aspect_ratios=aspect_ratio)[0]
-
-
 # Semantic HaGRIDv2 class groups used by downstream pack rules (native 34-class taxonomy only)
 HAGRID_OPEN_PALM_CLASSES: tuple[str, ...] = ("palm", "stop", "stop_inverted")
 HAGRID_STOP_PALM_CLASSES: tuple[str, ...] = ("stop", "stop_inverted", "palm")

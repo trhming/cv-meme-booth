@@ -117,11 +117,6 @@ def discover_pack_ids(base_dir: Path | str | None = None) -> list[str]:
     return [pid for _, pid, _, _ in _scan_manifests(base_dir)]
 
 
-def get_pack_order(base_dir: Path | str | None = None) -> list[str]:
-    """Return ordered list of discovered pack IDs."""
-    return discover_pack_ids(base_dir)
-
-
 def normalize_pack_id(pack_id: str | None, base_dir: Path | str | None = None) -> str:
     """Resolve a pack ID or manifest-declared alias to its canonical pack ID."""
     entries = _scan_manifests(base_dir)

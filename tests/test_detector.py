@@ -1697,6 +1697,102 @@ def test_classic_pikachu():
     print(f"[PASS] Classic Pikachu mouth shape and speech filtering verified (hold delay {delay:.2f}s).")
 
 
+def test_hand_feature_coordinates():
+    # Rescale only the detector input. Returned anchors stay in camera coordinates.
+    from dataclasses import replace
+    from math import dist
+
+    points = [(0.5, 0.75, 0.0)]
+    for finger in range(5):
+        for joint in range(4):
+            points.append((0.375 + finger / 16, 0.625 - joint / 16, -joint / 128))
+    scores = {"palm": 0.85, "fist": 0.04}
+    normal = extract_hand_features(points, "Left", "palm", 0.85, scores)
+    wide = [(x / 2, y, z / 2) for x, y, z in points]
+
+    def scale(point):
+        return point[0] / 2, point[1]
+
+    expected = replace(
+        normal, landmarks=wide, wrist=scale(normal.wrist), palm_center=scale(normal.palm_center),
+        palm_size=max(dist(wide[0][:2], wide[9][:2]), dist(wide[5][:2], wide[17][:2])),
+        thumb_tip=scale(normal.thumb_tip), index_tip=scale(normal.index_tip),
+        index_mcp=scale(normal.index_mcp), middle_tip=scale(normal.middle_tip),
+    )
+    assert extract_hand_features(wide, "Left", "palm", 0.85, scores, aspect_ratio=2.0) == expected
+
+
+def test_mouth_and_chin_transitions():
+    from meme_filter.detector import POSE_LEFT_WRIST
+    from meme_filter.pack_engine.triggers import TriggerContext, TRIGGER_REGISTRY
+
+    face = make_face()
+
+    def finger(angle, size=0.10):
+        return make_hand(
+            palm=(0.50, 0.66), palm_size=size, index_tip=face.mouth_center,
+            index_angle_deg=angle, index_pointing_up=True, is_index_only=True,
+            ml_gesture="mute", ml_gesture_score=0.93,
+        )
+
+    shush = finger(27.99)
+    chin = finger(28.0)
+
+    def check(hands, expected, pose=None):
+        signals = FrameSignals(face=face, hands=hands, pose=pose)
+        ctx = TriggerContext.build(signals)
+        matches = tuple(TRIGGER_REGISTRY[name].fn(ctx, {}) is not None for name in (
+            "shush_finger_on_lips", "index_near_mouth_or_chin",
+        ))
+        assert matches == expected, (matches, expected)
+        return signals
+
+    check([finger(6, face.width * 0.739)], (True, False))
+    oversized = finger(6, face.width * 0.741)
+    check([oversized], (False, False))
+    check([oversized, chin], (False, True))
+    check([chin, shush], (True, True))
+    pose = make_pose({POSE_LEFT_WRIST: (*shush.wrist, 1.0)})
+    pose.world_landmarks = [(0.0, 0.0, 0.0, 1.0)] * 33
+    for depth, allowed in [(0.24, True), (0.241, False)]:
+        pose.world_landmarks[POSE_LEFT_WRIST] = (0.0, 0.0, -depth, 1.0)
+        check([shush], (allowed, False), pose)
+        check([chin], (False, allowed), pose)
+
+    rest = FrameSignals()
+    for hand, expected, target in [(shush, (True, False), "shushing"), (chin, (False, True), "thinking_monkey")]:
+        gesture = check([hand], expected)
+        for fps in (15, 30):
+            smoother = MemeSmoother()
+            sequence = [rest] * fps + [gesture] * 2 + [rest] * fps + [gesture] * fps + [rest] * fps
+            active = []
+            for i, signals in enumerate(sequence):
+                raw, conf, reason = classify_meme(signals, pack_id="classic")[:3]
+                assert raw == (target if signals is gesture else None), (target, raw, reason)
+                active.append(smoother.update(i / fps, raw, conf, reason)[0])
+            # First sample at or beyond the 280 ms hold threshold.
+            first = 2 * fps + 2 + (5 if fps == 15 else 9)
+            assert all(item is None for item in active[:first])
+            assert active[first] == target and active[-1] is None
+    print("[PASS] Shush and chin boundaries, depth rejection and 15/30 FPS smoothing")
+
+
+def test_capture_overlays():
+    renderer = MemeRenderer(base_dir=BASE_DIR)
+    image = np.zeros((180, 320, 3), dtype=np.uint8)
+    result = DetectionResult(None, None, 0.0, "", FrameSignals())
+    for mode in ("split", "overlay", "takeover"):
+        def render(**kwargs):
+            return renderer.render(image, result, mode, now=10.0, **kwargs)
+
+        plain = render()
+        countdown = render(auto_capture=True, countdown=2)
+        assert not np.array_equal(plain, countdown)
+        strip = {"active": True, "flash": True}
+        assert np.array_equal(render(strip_overlay=strip), render(strip_overlay=strip, auto_capture=True, countdown=2))
+    print("[PASS] Capture countdown and strip priority in all desktop layouts")
+
+
 def test_auto_capture():
     from app import AutoCapture
 
@@ -4501,6 +4597,9 @@ if __name__ == "__main__":
     test_pack_spec_and_declarative_engine()
     test_android_usb_selection()
     test_classic_pikachu()
+    test_hand_feature_coordinates()
+    test_mouth_and_chin_transitions()
+    test_capture_overlays()
     test_auto_capture()
     test_languages()
     test_obs_output()

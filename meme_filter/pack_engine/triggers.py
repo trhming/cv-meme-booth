@@ -70,8 +70,6 @@ class TriggerDef:
 
     id: str
     tier: int
-    kind: str  # "object" | "hand" | "body" | "face"
-    default_debug_label: str | None
     fn: Callable[["TriggerContext", dict[str, Any]], tuple[float, str] | None]
     description: str
     default_priority: int = 0
@@ -897,20 +895,28 @@ def _match_shush_on_lips(
     return is_shush, p_mute
 
 
+def _hands_near_face(ctx: TriggerContext):
+    """Yield hands eligible for the lip and chin gestures in detection order."""
+    face = ctx.signals.face
+    if face is None:
+        return
+    for hand in ctx.signals.hands:
+        if not ctx.geom.hand_at_face_plane(hand, max_palm_ratio=0.74, max_forward_m=0.24):
+            continue
+        if ctx.geom.d_fw(hand.palm_center, face.center) > 1.15:
+            continue
+        yield hand
+
+
 def _trig_shush_on_lips(ctx: TriggerContext, _params: dict[str, Any]) -> tuple[float, str] | None:
     face = ctx.signals.face
-    hands = ctx.signals.hands
-    if face is None or not hands:
+    if face is None or not ctx.signals.hands:
         return None
     fw = max(face.width, 0.04)
     fh = max(face.height, 0.04)
     d_fw = ctx.geom.d_fw
     best: tuple[float, str] | None = None
-    for h in hands:
-        if not ctx.geom.hand_at_face_plane(h, max_palm_ratio=0.74, max_forward_m=0.24):
-            continue
-        if d_fw(h.palm_center, face.center) > 1.15:
-            continue
+    for h in _hands_near_face(ctx):
         is_shush, p_mute = _match_shush_on_lips(h, face, d_fw, fw, fh)
         if is_shush:
             m_tag = f", HaGRIDv2 mute {p_mute:.0%}" if p_mute >= 0.45 else ""
@@ -922,18 +928,13 @@ def _trig_shush_on_lips(ctx: TriggerContext, _params: dict[str, Any]) -> tuple[f
 
 def _trig_index_mouth_or_chin(ctx: TriggerContext, _params: dict[str, Any]) -> tuple[float, str] | None:
     face = ctx.signals.face
-    hands = ctx.signals.hands
-    if face is None or not hands:
+    if face is None or not ctx.signals.hands:
         return None
     fw = max(face.width, 0.04)
     fh = max(face.height, 0.04)
     d_fw = ctx.geom.d_fw
     best: tuple[float, str] | None = None
-    for h in hands:
-        if not ctx.geom.hand_at_face_plane(h, max_palm_ratio=0.74, max_forward_m=0.24):
-            continue
-        if d_fw(h.palm_center, face.center) > 1.15:
-            continue
+    for h in _hands_near_face(ctx):
         is_shush, _ = _match_shush_on_lips(h, face, d_fw, fw, fh)
         if is_shush:
             continue
@@ -1471,64 +1472,64 @@ def _trig_closed_lip_smirk(ctx: TriggerContext, _params: dict[str, Any]) -> tupl
 
 TRIGGER_REGISTRY: dict[str, TriggerDef] = {
     # Tier 1: YOLO held objects
-    "holding_cup": TriggerDef("holding_cup", TIER_OBJECT, "object", "holding_cup", _trig_holding_cup, "Held cup or wine glass (YOLO11n)."),
-    "holding_phone": TriggerDef("holding_phone", TIER_OBJECT, "object", "holding_phone", _trig_holding_phone, "Held cell phone (YOLO11n)."),
-    "holding_object": TriggerDef("holding_object", TIER_OBJECT, "object", None, _trig_holding_object, "Any held COCO object specified via params.object."),
+    "holding_cup": TriggerDef("holding_cup", TIER_OBJECT, _trig_holding_cup, "Held cup or wine glass (YOLO11n)."),
+    "holding_phone": TriggerDef("holding_phone", TIER_OBJECT, _trig_holding_phone, "Held cell phone (YOLO11n)."),
+    "holding_object": TriggerDef("holding_object", TIER_OBJECT, _trig_holding_object, "Any held COCO object specified via params.object."),
 
     # Tier 2: Urgent motion / priority hand gestures
-    "six_seven_motion": TriggerDef("six_seven_motion", TIER_URGENT_HAND, "hand", "six_seven", _trig_six_seven, "Alternating up/down two-hand 6-7 motion."),
-    "middle_finger_up": TriggerDef("middle_finger_up", TIER_URGENT_HAND, "hand", "middle_finger", _trig_middle_finger, "Middle finger raised (1 or 2 hands)."),
+    "six_seven_motion": TriggerDef("six_seven_motion", TIER_URGENT_HAND, _trig_six_seven, "Alternating up/down two-hand 6-7 motion."),
+    "middle_finger_up": TriggerDef("middle_finger_up", TIER_URGENT_HAND, _trig_middle_finger, "Middle finger raised (1 or 2 hands)."),
 
     # Tier 3: Two-hand & upper-body poses
-    "hands_on_head": TriggerDef("hands_on_head", TIER_TWO_HAND_BODY, "hand", "hands_on_head", _trig_hands_on_head, "Both hands on the sides of the head.", eval_order=10),
-    "wakanda_xsign": TriggerDef("wakanda_xsign", TIER_TWO_HAND_BODY, "hand", "xsign", _trig_wakanda_xsign, "Arms/hands crossed into an X over the chest.", eval_order=20),
-    "absolute_cinema": TriggerDef("absolute_cinema", TIER_TWO_HAND_BODY, "hand", "hands_up", _trig_absolute_cinema, "Both open palms raised high and spread apart.", eval_order=30),
-    "timeout_t_hands": TriggerDef("timeout_t_hands", TIER_TWO_HAND_BODY, "hand", "timeout", _trig_timeout_t_hands, "Hands forming a T timeout sign.", eval_order=40),
-    "two_hand_heart": TriggerDef("two_hand_heart", TIER_TWO_HAND_BODY, "hand", "hand_heart", _trig_two_hand_heart, "Two hands curved together into a heart.", eval_order=50),
-    "hands_clasped": TriggerDef("hands_clasped", TIER_TWO_HAND_BODY, "hand", "holy", _trig_hands_clasped, "Palms pressed or clasped together in front of chest.", eval_order=60),
-    "arms_crossed": TriggerDef("arms_crossed", TIER_TWO_HAND_BODY, "body", "arms_crossed", _trig_arms_crossed, "Arms crossed in front of chest (Pose Full).", default_priority=-1, eval_order=70),
-    "both_palms_open_low": TriggerDef("both_palms_open_low", TIER_TWO_HAND_BODY, "hand", "palms_low", _trig_both_palms_open_low, "Both open palms held low below the chin.", eval_order=80),
-    "hands_on_hips": TriggerDef("hands_on_hips", TIER_TWO_HAND_BODY, "body", "hands_on_hips", _trig_hands_on_hips, "Hands on hips with flared elbows (Pose Full).", eval_order=90),
+    "hands_on_head": TriggerDef("hands_on_head", TIER_TWO_HAND_BODY, _trig_hands_on_head, "Both hands on the sides of the head.", eval_order=10),
+    "wakanda_xsign": TriggerDef("wakanda_xsign", TIER_TWO_HAND_BODY, _trig_wakanda_xsign, "Arms/hands crossed into an X over the chest.", eval_order=20),
+    "absolute_cinema": TriggerDef("absolute_cinema", TIER_TWO_HAND_BODY, _trig_absolute_cinema, "Both open palms raised high and spread apart.", eval_order=30),
+    "timeout_t_hands": TriggerDef("timeout_t_hands", TIER_TWO_HAND_BODY, _trig_timeout_t_hands, "Hands forming a T timeout sign.", eval_order=40),
+    "two_hand_heart": TriggerDef("two_hand_heart", TIER_TWO_HAND_BODY, _trig_two_hand_heart, "Two hands curved together into a heart.", eval_order=50),
+    "hands_clasped": TriggerDef("hands_clasped", TIER_TWO_HAND_BODY, _trig_hands_clasped, "Palms pressed or clasped together in front of chest.", eval_order=60),
+    "arms_crossed": TriggerDef("arms_crossed", TIER_TWO_HAND_BODY, _trig_arms_crossed, "Arms crossed in front of chest (Pose Full).", default_priority=-1, eval_order=70),
+    "both_palms_open_low": TriggerDef("both_palms_open_low", TIER_TWO_HAND_BODY, _trig_both_palms_open_low, "Both open palms held low below the chin.", eval_order=80),
+    "hands_on_hips": TriggerDef("hands_on_hips", TIER_TWO_HAND_BODY, _trig_hands_on_hips, "Hands on hips with flared elbows (Pose Full).", eval_order=90),
 
     # Tier 4: One-hand + face relative poses
-    "index_at_temple": TriggerDef("index_at_temple", TIER_HAND_FACE, "hand", "finger_at_temple", _trig_index_at_temple, "Index finger touching temple.", eval_order=10),
-    "shush_finger_on_lips": TriggerDef("shush_finger_on_lips", TIER_HAND_FACE, "hand", "mute", _trig_shush_on_lips, "Index finger upright at center of lips.", eval_order=20),
-    "index_near_mouth_or_chin": TriggerDef("index_near_mouth_or_chin", TIER_HAND_FACE, "hand", "finger_on_chin", _trig_index_mouth_or_chin, "Index finger resting near mouth corner or chin.", eval_order=30),
-    "chin_v_thinking": TriggerDef("chin_v_thinking", TIER_HAND_FACE, "hand", "chin_v", _trig_chin_v_thinking, "Thumb+index or index+middle V cradling the chin.", eval_order=35),
+    "index_at_temple": TriggerDef("index_at_temple", TIER_HAND_FACE, _trig_index_at_temple, "Index finger touching temple.", eval_order=10),
+    "shush_finger_on_lips": TriggerDef("shush_finger_on_lips", TIER_HAND_FACE, _trig_shush_on_lips, "Index finger upright at center of lips.", eval_order=20),
+    "index_near_mouth_or_chin": TriggerDef("index_near_mouth_or_chin", TIER_HAND_FACE, _trig_index_mouth_or_chin, "Index finger resting near mouth corner or chin.", eval_order=30),
+    "chin_v_thinking": TriggerDef("chin_v_thinking", TIER_HAND_FACE, _trig_chin_v_thinking, "Thumb+index or index+middle V cradling the chin.", eval_order=35),
 
     # Tier 5: One-hand distinct gestures
-    "ok_pinch": TriggerDef("ok_pinch", TIER_ONE_HAND, "hand", "ok", _trig_ok_pinch, "Thumb-index OK pinch."),
-    "peace_sign": TriggerDef("peace_sign", TIER_ONE_HAND, "hand", "peace", _trig_peace_sign, "Victory / peace sign."),
-    "thumbs_up": TriggerDef("thumbs_up", TIER_ONE_HAND, "hand", "like", _trig_thumbs_up, "Thumbs up."),
-    "thumbs_down": TriggerDef("thumbs_down", TIER_ONE_HAND, "hand", "dislike", _trig_thumbs_down, "Thumbs down."),
-    "closed_fist": TriggerDef("closed_fist", TIER_ONE_HAND, "hand", "fist", _trig_closed_fist, "Closed fist raised."),
-    "index_pointing_up": TriggerDef("index_pointing_up", TIER_ONE_HAND, "hand", "one", _trig_index_pointing_up, "Index finger pointing upward away from face."),
-    "pointing_forward": TriggerDef("pointing_forward", TIER_ONE_HAND, "hand", "point", _trig_pointing_forward, "Index finger pointing forward/sideways."),
-    "single_stop_palm": TriggerDef("single_stop_palm", TIER_ONE_HAND, "hand", "stop", _trig_single_stop_palm, "Single upright open palm facing camera.", default_priority=-1, eval_order=200),
+    "ok_pinch": TriggerDef("ok_pinch", TIER_ONE_HAND, _trig_ok_pinch, "Thumb-index OK pinch."),
+    "peace_sign": TriggerDef("peace_sign", TIER_ONE_HAND, _trig_peace_sign, "Victory / peace sign."),
+    "thumbs_up": TriggerDef("thumbs_up", TIER_ONE_HAND, _trig_thumbs_up, "Thumbs up."),
+    "thumbs_down": TriggerDef("thumbs_down", TIER_ONE_HAND, _trig_thumbs_down, "Thumbs down."),
+    "closed_fist": TriggerDef("closed_fist", TIER_ONE_HAND, _trig_closed_fist, "Closed fist raised."),
+    "index_pointing_up": TriggerDef("index_pointing_up", TIER_ONE_HAND, _trig_index_pointing_up, "Index finger pointing upward away from face."),
+    "pointing_forward": TriggerDef("pointing_forward", TIER_ONE_HAND, _trig_pointing_forward, "Index finger pointing forward/sideways."),
+    "single_stop_palm": TriggerDef("single_stop_palm", TIER_ONE_HAND, _trig_single_stop_palm, "Single upright open palm facing camera.", default_priority=-1, eval_order=200),
 
     # Tier 5 (newly exposed HaGRIDv2 34-class ONNX single-hand triggers)
-    "hagrid_gesture": TriggerDef("hagrid_gesture", TIER_ONE_HAND, "hand", None, _trig_hagrid_gesture, "Any native HaGRIDv2 class(es) via params.classes."),
-    "call_me": TriggerDef("call_me", TIER_ONE_HAND, "hand", "call", _make_hagrid_trigger(HAGRID_CALL_CLASSES, "call"), "HaGRIDv2 'call' / shaka gesture."),
-    "rock_on": TriggerDef("rock_on", TIER_ONE_HAND, "hand", "rock", _make_hagrid_trigger(HAGRID_ROCK_CLASSES, "rock"), "HaGRIDv2 'rock' / horns gesture."),
-    "finger_gun": TriggerDef("finger_gun", TIER_ONE_HAND, "hand", "three_gun", _make_hagrid_trigger(HAGRID_FINGER_GUN_CLASSES, "three_gun"), "HaGRIDv2 'three_gun' / finger gun gesture."),
-    "finger_heart": TriggerDef("finger_heart", TIER_ONE_HAND, "hand", "thumb_index", _make_hagrid_trigger(HAGRID_FINGER_HEART_CLASSES, "thumb_index"), "HaGRIDv2 'thumb_index' finger heart gesture."),
-    "tiny_pinch": TriggerDef("tiny_pinch", TIER_ONE_HAND, "hand", "thumb_index2", _make_hagrid_trigger(HAGRID_TINY_PINCH_CLASSES, "thumb_index2"), "HaGRIDv2 'thumb_index2' tiny pinch gesture."),
-    "little_finger": TriggerDef("little_finger", TIER_ONE_HAND, "hand", "little_finger", _make_hagrid_trigger(HAGRID_LITTLE_FINGER_CLASSES, "little_finger"), "HaGRIDv2 'little_finger' pinky gesture."),
-    "three_fingers": TriggerDef("three_fingers", TIER_ONE_HAND, "hand", "three", _make_hagrid_trigger(HAGRID_THREE_CLASSES, "three"), "HaGRIDv2 three-finger gesture (three/three2/three3)."),
-    "four_fingers": TriggerDef("four_fingers", TIER_ONE_HAND, "hand", "four", _make_hagrid_trigger(HAGRID_FOUR_CLASSES, "four"), "HaGRIDv2 four-finger gesture."),
-    "take_picture": TriggerDef("take_picture", TIER_ONE_HAND, "hand", "take_picture", _make_hagrid_trigger(HAGRID_TAKE_PICTURE_CLASSES, "take_picture"), "HaGRIDv2 'take_picture' camera frame gesture."),
-    "grabbing": TriggerDef("grabbing", TIER_ONE_HAND, "hand", "grabbing", _make_hagrid_trigger(HAGRID_GRABBING_CLASSES, "grabbing"), "HaGRIDv2 grabbing/grip gesture."),
+    "hagrid_gesture": TriggerDef("hagrid_gesture", TIER_ONE_HAND, _trig_hagrid_gesture, "Any native HaGRIDv2 class(es) via params.classes."),
+    "call_me": TriggerDef("call_me", TIER_ONE_HAND, _make_hagrid_trigger(HAGRID_CALL_CLASSES, "call"), "HaGRIDv2 'call' / shaka gesture."),
+    "rock_on": TriggerDef("rock_on", TIER_ONE_HAND, _make_hagrid_trigger(HAGRID_ROCK_CLASSES, "rock"), "HaGRIDv2 'rock' / horns gesture."),
+    "finger_gun": TriggerDef("finger_gun", TIER_ONE_HAND, _make_hagrid_trigger(HAGRID_FINGER_GUN_CLASSES, "three_gun"), "HaGRIDv2 'three_gun' / finger gun gesture."),
+    "finger_heart": TriggerDef("finger_heart", TIER_ONE_HAND, _make_hagrid_trigger(HAGRID_FINGER_HEART_CLASSES, "thumb_index"), "HaGRIDv2 'thumb_index' finger heart gesture."),
+    "tiny_pinch": TriggerDef("tiny_pinch", TIER_ONE_HAND, _make_hagrid_trigger(HAGRID_TINY_PINCH_CLASSES, "thumb_index2"), "HaGRIDv2 'thumb_index2' tiny pinch gesture."),
+    "little_finger": TriggerDef("little_finger", TIER_ONE_HAND, _make_hagrid_trigger(HAGRID_LITTLE_FINGER_CLASSES, "little_finger"), "HaGRIDv2 'little_finger' pinky gesture."),
+    "three_fingers": TriggerDef("three_fingers", TIER_ONE_HAND, _make_hagrid_trigger(HAGRID_THREE_CLASSES, "three"), "HaGRIDv2 three-finger gesture (three/three2/three3)."),
+    "four_fingers": TriggerDef("four_fingers", TIER_ONE_HAND, _make_hagrid_trigger(HAGRID_FOUR_CLASSES, "four"), "HaGRIDv2 four-finger gesture."),
+    "take_picture": TriggerDef("take_picture", TIER_ONE_HAND, _make_hagrid_trigger(HAGRID_TAKE_PICTURE_CLASSES, "take_picture"), "HaGRIDv2 'take_picture' camera frame gesture."),
+    "grabbing": TriggerDef("grabbing", TIER_ONE_HAND, _make_hagrid_trigger(HAGRID_GRABBING_CLASSES, "grabbing"), "HaGRIDv2 grabbing/grip gesture."),
 
     # Tier 6: Facial expressions (0 hands + speech gate)
-    "tongue_out": TriggerDef("tongue_out", TIER_FACE, "face", None, _trig_tongue_out, "Tongue protruding (face-lens ONNX + dark-cavity guard)."),
-    "close_zoom_wide_eyes": TriggerDef("close_zoom_wide_eyes", TIER_FACE, "face", None, _trig_close_zoom_wide_eyes, "Face leaned close to camera with wide eyes/raised brows."),
-    "asymmetric_eyebrow_raise": TriggerDef("asymmetric_eyebrow_raise", TIER_FACE, "face", None, _trig_asymmetric_eyebrow_raise, "One eyebrow raised sharply while the other stays down."),
-    "asymmetric_eye_wink": TriggerDef("asymmetric_eye_wink", TIER_FACE, "face", None, _trig_asymmetric_eye_wink, "One eye tightly closed while the other remains open."),
-    "eyes_squint_press_lips": TriggerDef("eyes_squint_press_lips", TIER_FACE, "face", None, _trig_eyes_squint_press_lips, "Eyes squinted/shut with pressed lips (trying not to laugh)."),
-    "shocked_o_mouth": TriggerDef("shocked_o_mouth", TIER_FACE, "face", None, _trig_shocked_o_mouth, "Shocked O-shaped open mouth + surprise/AU5/AU26."),
-    "angry_frown": TriggerDef("angry_frown", TIER_FACE, "face", None, _trig_angry_frown, "Angry furrowed brows (AU4 / Anger emotion)."),
-    "extreme_side_eye_gaze": TriggerDef("extreme_side_eye_gaze", TIER_FACE, "face", None, _trig_extreme_side_eye_gaze, "Straight head with strong horizontal side-eye gaze."),
-    "closed_lip_smirk": TriggerDef("closed_lip_smirk", TIER_FACE, "face", None, _trig_closed_lip_smirk, "Relaxed closed-lip smirk (low AU12, calm arousal)."),
+    "tongue_out": TriggerDef("tongue_out", TIER_FACE, _trig_tongue_out, "Tongue protruding (face-lens ONNX + dark-cavity guard)."),
+    "close_zoom_wide_eyes": TriggerDef("close_zoom_wide_eyes", TIER_FACE, _trig_close_zoom_wide_eyes, "Face leaned close to camera with wide eyes/raised brows."),
+    "asymmetric_eyebrow_raise": TriggerDef("asymmetric_eyebrow_raise", TIER_FACE, _trig_asymmetric_eyebrow_raise, "One eyebrow raised sharply while the other stays down."),
+    "asymmetric_eye_wink": TriggerDef("asymmetric_eye_wink", TIER_FACE, _trig_asymmetric_eye_wink, "One eye tightly closed while the other remains open."),
+    "eyes_squint_press_lips": TriggerDef("eyes_squint_press_lips", TIER_FACE, _trig_eyes_squint_press_lips, "Eyes squinted/shut with pressed lips (trying not to laugh)."),
+    "shocked_o_mouth": TriggerDef("shocked_o_mouth", TIER_FACE, _trig_shocked_o_mouth, "Shocked O-shaped open mouth + surprise/AU5/AU26."),
+    "angry_frown": TriggerDef("angry_frown", TIER_FACE, _trig_angry_frown, "Angry furrowed brows (AU4 / Anger emotion)."),
+    "extreme_side_eye_gaze": TriggerDef("extreme_side_eye_gaze", TIER_FACE, _trig_extreme_side_eye_gaze, "Straight head with strong horizontal side-eye gaze."),
+    "closed_lip_smirk": TriggerDef("closed_lip_smirk", TIER_FACE, _trig_closed_lip_smirk, "Relaxed closed-lip smirk (low AU12, calm arousal)."),
 }
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
@@ -13,7 +14,6 @@ from PIL import Image, ImageDraw, ImageFont, ImageSequence
 from meme_filter.i18n import tr
 from meme_filter.detector import (
     DetectionResult,
-    FaceFeatures,
     describe_hand_gesture,
     summarize_debug_gesture_ascii,
     summarize_debug_gestures,
@@ -243,7 +243,6 @@ class AnimatedMedia:
 
     def __init__(self, frames_rgb: list[np.ndarray], durations_sec: list[float]):
         self.frames = frames_rgb
-        self.durations = durations_sec
         self.is_animated = len(frames_rgb) > 1
         self._cum_times: list[float] = []
         acc = 0.0
@@ -331,9 +330,24 @@ class AnimatedMedia:
             return None
 
 
-def load_active_catalog(base_dir: Path, pack_id: str = DEFAULT_PACK_ID) -> list[dict]:
-    """Load the meme catalog for the requested pack from packs/<pack_id>/manifest.json."""
-    return list(load_pack(pack_id, base_dir=base_dir).memes)
+@dataclass(slots=True)
+class _RenderFrame:
+    """Resolved camera, meme and status shared by the desktop layouts."""
+
+    cam_rgb: np.ndarray
+    result: DetectionResult
+    shown_id: str | None
+    meme_rgb: np.ndarray | None
+    meme_info: dict | None
+    idle_rgb: np.ndarray | None
+    pop_scale: float
+    pop_t: float
+    fps_label: str
+    status: str
+    manual: bool
+    calibrated: bool
+    det_mode: str
+    debug: bool
 
 
 class MemeRenderer:
@@ -621,7 +635,6 @@ class MemeRenderer:
             fps_label = f"CAM {camera_fps:.0f} · {fps_label}"
         cam_work = draw_debug_on_cam(cam_bgr, result, show_phone=self.pack.uses_phone) if debug else cam_bgr
         cam_rgb = cv2.cvtColor(cam_work, cv2.COLOR_BGR2RGB)
-        cam_h, cam_w = cam_rgb.shape[:2]
 
         shown_id = manual_meme_id or result.active_meme_id
         if train_overlay is not None:
@@ -637,212 +650,43 @@ class MemeRenderer:
         meme_rgb = self.get_meme_rgb(shown_id, now=now) if shown_id else None
         meme_info = self.by_id.get(shown_id) if shown_id else None
         idle_rgb = self.get_idle_rgb(now=now)
-        sec_id = None if (manual_meme_id or train_overlay) else getattr(result, "secondary_meme_id", None)
-        sec_rgb = self.get_meme_rgb(sec_id, now=now) if sec_id else None
-        sec_info = self.by_id.get(sec_id) if sec_id else None
-        brand = self.pack.brand_name
-
+        frame = _RenderFrame(
+            cam_rgb=cam_rgb, result=result, shown_id=shown_id, meme_rgb=meme_rgb, meme_info=meme_info,
+            idle_rgb=idle_rgb, pop_scale=pop_scale, pop_t=pop_t, fps_label=fps_label,
+            status=status_toast or result.reason, manual=bool(manual_meme_id),
+            calibrated=calibrated, det_mode=det_mode, debug=debug,
+        )
         if mode == "split":
-            canvas = self._get_halftone_paper(self._split_w, self._split_h)
-            d = ImageDraw.Draw(canvas)
-
-            # --- Top Zine Stamp Bar ---
-            brand_w = max(172, int(d.textlength(brand, font=self.fonts.get(18, True))) + 46)
-            bx1, by1, bx2, by2 = 24, 14, 24 + brand_w, 50
-            _draw_zine_box(d, (bx1, by1, bx2, by2), fill_rgb=COL_LEMON, shadow_offset=3, radius=3)
-            dot_col = COL_REC if (shown_id or banner_overlay) else COL_SHEET
-            d.ellipse((bx1 + 12, by1 + 12, bx1 + 24, by1 + 24), fill=(*dot_col, 255), outline=(*COL_INK, 255), width=2)
-            d.text((bx1 + 32, by1 + 6), brand, font=self.fonts.get(18, True), fill=(*COL_INK, 255))
-
-            nx = self._draw_stamp(
-                d, bx2 + 12, 18, f"{self.pack.short_name} [K]", fg_rgb=(255, 255, 255), bg_rgb=COL_COBALT, shadow_offset=2, size=12, bold=True
+            canvas = self._render_split(
+                frame, face_expressions, train_overlay, trained_counts, banner_overlay,
+                two_people, auto_capture_delay, now,
             )
-            nx = self._draw_stamp(d, nx + 10, 18, f"{cam_w}×{cam_h} [R]", fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=2, size=12, mono=True)
-            nx = self._draw_stamp(d, nx + 10, 18, fps_label, fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=2, size=12, mono=True)
-            nx = self._draw_stamp(
-                d, nx + 10, 18, tr(ENGINE_LABELS.get(det_mode, det_mode)), fg_rgb=COL_INK, bg_rgb=COL_LEMON, shadow_offset=2, size=12, bold=True
-            )
-            self._draw_stamp(
-                d, nx + 10, 18, tr("Expressions: ON [F]") if face_expressions else tr("Expressions: OFF [F]"),
-                fg_rgb=(255, 255, 255) if face_expressions else COL_MUTED,
-                bg_rgb=COL_COBALT if face_expressions else COL_SHEET,
-                shadow_offset=2, size=12, bold=True,
-            )
+        else:
+            canvas = self._render_full(frame, mode)
 
-            cal_txt = tr("Calibrated") if calibrated else tr("Calibrate [B]")
-            cal_bg = COL_OK if calibrated else COL_LEMON
-            cal_fg = (255, 255, 255) if calibrated else COL_INK
-            cw_cal = int(d.textlength(cal_txt, font=self.fonts.get(12, True))) + 20
-            self._draw_stamp(d, self._split_w - 24 - cw_cal, 18, cal_txt, fg_rgb=cal_fg, bg_rgb=cal_bg, shadow_offset=2, size=12, bold=True)
+        self._draw_capture_status(canvas, strip_overlay, auto_capture, countdown, auto_capture_delay)
+        if banner_overlay is not None:
+            self._draw_training_banner(canvas, banner_overlay)
+        if show_guide:
+            guide = self._get_visual_guide(*canvas.size)
+            canvas = Image.alpha_composite(canvas, guide)
 
-            d.line([(24, 62), (self._split_w - 24, 62)], fill=(*COL_INK, 255), width=2)
+        return cv2.cvtColor(np.asarray(canvas.convert("RGB")), cv2.COLOR_RGB2BGR)
 
-            # --- Left: Framed Live Camera Booth ---
-            lx1, ly1, lx2, ly2 = 24, 76, 924, 704
-            _draw_zine_box(
-                d,
-                (lx1, ly1, lx2, ly2),
-                fill_rgb=COL_SHEET,
-                shadow_rgb=COL_COBALT if shown_id else COL_INK,
-                shadow_offset=5,
-                radius=3,
-            )
-
-            nx_l = self._draw_stamp(d, lx1 + 14, ly1 + 11, tr("Live"), fg_rgb=(255, 255, 255), bg_rgb=COL_COBALT, size=12, bold=True, pad_x=9, pad_y=3)
-            d.text((nx_l + 10, ly1 + 14), f"{cam_w}×{cam_h}", font=self.fonts.get(12, True, mono=True), fill=(*COL_MUTED, 255))
-
-            idle_tally = tr("Default · {}", self.idle_meta['name']) if self.idle_meta else tr("Waiting for a pose")
-            tally_str = tr("Previewing") if manual_meme_id else (tr("Pose locked") if shown_id else idle_tally)
-            tw_tag = int(d.textlength(tally_str, font=self.fonts.get(11, True, mono=True))) + 18
-            self._draw_stamp(
-                d,
-                lx2 - 14 - tw_tag,
-                ly1 + 11,
-                tally_str,
-                fg_rgb=(255, 255, 255) if shown_id else COL_INK,
-                bg_rgb=COL_REC if shown_id else COL_PAPER,
-                size=11,
-                bold=True,
-                mono=True,
-                pad_x=9,
-                pad_y=3,
-            )
-
-            # Camera cavity
-            vx1, vy1, vx2, vy2 = lx1 + 14, ly1 + 46, lx2 - 14, ly2 - 62
-            vw, vh = vx2 - vx1, vy2 - vy1
-            cam_fit = _fit_contain_rgb(cam_rgb, vw, vh, bg_rgb=COL_INK)
-            canvas.paste(Image.fromarray(cam_fit, mode="RGB").convert("RGBA"), (vx1, vy1))
-            d.rectangle((vx1, vy1, vx2, vy2), outline=(*COL_INK, 255), width=2)
-
-            # First-Run Calibration Prompt stamp at bottom of webcam frame (Desktop GUI)
-            if (not calibrated) and (banner_overlay is None):
-                self._draw_stamp(
-                    d,
-                    vx1 + 12,
-                    vy2 - 38,
-                    tr("First time? Sit naturally and press [B] to calibrate for 2s"),
-                    fg_rgb=COL_INK,
-                    bg_rgb=COL_LEMON,
-                    shadow_offset=3,
-                    size=12,
-                    bold=True,
-                    pad_x=10,
-                    pad_y=4,
-                )
-
-            # Bottom status + sharp rectangular hold meter
-            s_col = COL_REC if shown_id else COL_PAPER
-            d.ellipse((lx1 + 16, ly2 - 47, lx1 + 26, ly2 - 37), fill=(*s_col, 255), outline=(*COL_INK, 255), width=2)
-            status_line = status_toast or result.reason
-            d.text((lx1 + 36, ly2 - 51), status_line[:72], font=self.fonts.get(14, True), fill=(*COL_INK, 255))
-
-            d.rectangle((lx1 + 14, ly2 - 22, lx2 - 14, ly2 - 12), fill=(*COL_PAPER, 255), outline=(*COL_INK, 255), width=2)
-            if result.hold_progress > 0.0 and (shown_id or result.raw_meme_id):
-                pw = int((lx2 - lx1 - 32) * min(1.0, result.hold_progress))
-                if pw > 2:
-                    d.rectangle((lx1 + 16, ly2 - 20, lx1 + 16 + pw, ly2 - 14), fill=(*COL_REC, 255))
-
-            # --- Right: Instant Print Polaroid Card ---
-            rx1, ry1, rx2, ry2 = 948, 76, 1492, 704
-            rw = rx2 - rx1
-            _draw_zine_box(
-                d,
-                (rx1, ry1, rx2, ry2),
-                fill_rgb=COL_SHEET,
-                shadow_rgb=COL_COBALT if (shown_id or train_overlay) else COL_INK,
-                shadow_offset=6 if (shown_id or train_overlay) else 5,
-                radius=3,
-            )
-
-            if meme_rgb is not None and meme_info is not None:
-                if train_overlay is not None:
-                    src_txt, src_bg = tr("Teach a pose"), COL_OK
-                elif manual_meme_id:
-                    src_txt, src_bg = tr("Preview"), COL_REC
-                elif result.source == "personal":
-                    src_txt, src_bg = tr("Personal model"), COL_OK
-                else:
-                    src_txt, src_bg = tr("Auto detection"), COL_COBALT
-
-                nx_r = self._draw_stamp(d, rx1 + 16, ry1 + 14, src_txt, fg_rgb=(255, 255, 255), bg_rgb=src_bg, size=12, bold=True)
-                if not manual_meme_id and train_overlay is None:
-                    self._draw_stamp(d, nx_r + 8, ry1 + 14, f"{result.confidence:.0%}", fg_rgb=COL_INK, bg_rgb=COL_SHEET, size=12, mono=True)
-
-                fx1, fy1, fx2, fy2 = rx1 + 16, ry1 + 52, rx2 - 16, ry2 - 102
-                fw, fh = fx2 - fx1, fy2 - fy1
-                d.rectangle((fx1, fy1, fx2, fy2), fill=(*COL_INK, 255), outline=(*COL_INK, 255), width=2)
-                mw, mh = max(60, int((fw - 16) * pop_scale)), max(60, int((fh - 16) * pop_scale))
-                m_fit = _fit_contain_rgb(meme_rgb, mw, mh, bg_rgb=COL_INK)
-                mx = fx1 + (fw - mw) // 2
-                my = fy1 + (fh - mh) // 2
-                canvas.paste(Image.fromarray(m_fit, mode="RGB").convert("RGBA"), (mx, my))
-
-                d.line([(rx1 + 16, ry2 - 88), (rx2 - 16, ry2 - 88)], fill=(*COL_INK, 255), width=2)
-                d.text((rx1 + 16, ry2 - 78), meme_info["name"], font=self.fonts.get(18, True), fill=(*COL_INK, 255))
-                cat_w = int(d.textlength(meme_info["category"], font=self.fonts.get(11, True))) + 14
-                self._draw_stamp(d, rx2 - 16 - cat_w, ry2 - 79, meme_info["category"], fg_rgb=COL_COBALT, bg_rgb=COL_PAPER, size=11, bold=True, pad_x=7, pad_y=3)
-                if train_overlay is not None:
-                    cnt = trained_counts.get(meme_info["id"], 0)
-                    d.text((rx1 + 16, ry2 - 48), tr("Samples: {}  |  SPACE record 2s · [ / ] select · X clear · T done", cnt), font=self.fonts.get(13, True), fill=(*COL_OK, 255))
-                else:
-                    pf = self.fonts.get(13, False)
-                    for li, line in enumerate(_wrap_text(d, meme_info["pose"], pf, rw - 32, max_lines=2)):
-                        d.text((rx1 + 16, ry2 - 48 + li * 18), line, font=pf, fill=(*COL_MUTED, 255))
-            elif train_overlay is not None and train_overlay.get("target_id") == "neutral":
-                n_cnt = trained_counts.get("neutral", 0)
-                self._draw_stamp(d, rx1 + 16, ry1 + 14, tr("Teach neutral posture"), fg_rgb=(255, 255, 255), bg_rgb=COL_OK, size=12, bold=True)
-                d.text((rx1 + 20, ry1 + 88), tr("Neutral posture ({} samples)", n_cnt), font=self.fonts.get(19, True), fill=(*COL_INK, 255))
-                d.text((rx1 + 20, ry1 + 126), tr("Sit normally, talk or look at the screen"), font=self.fonts.get(14, False), fill=(*COL_MUTED, 255))
-                d.text((rx1 + 20, ry1 + 150), tr("so the model learns when to stay idle."), font=self.fonts.get(14, False), fill=(*COL_MUTED, 255))
-                d.text((rx1 + 20, ry2 - 46), tr("SPACE record 2s  |  [ / ] select  |  X clear  |  T exit"), font=self.fonts.get(13, True), fill=(*COL_INK, 255))
-            elif idle_rgb is not None and self.idle_meta is not None:
-                self._draw_stamp(d, rx1 + 16, ry1 + 14, tr("Default · Ready"), fg_rgb=COL_INK, bg_rgb=COL_PAPER, size=12, bold=True)
-                fx1, fy1, fx2, fy2 = rx1 + 16, ry1 + 52, rx2 - 16, ry2 - 102
-                fw, fh = fx2 - fx1, fy2 - fy1
-                d.rectangle((fx1, fy1, fx2, fy2), fill=(*COL_INK, 255), outline=(*COL_INK, 255), width=2)
-                i_fit = _fit_contain_rgb(idle_rgb, fw - 12, fh - 12, bg_rgb=COL_INK)
-                canvas.paste(Image.fromarray(i_fit, mode="RGB").convert("RGBA"), (fx1 + 6, fy1 + 6))
-
-                d.line([(rx1 + 16, ry2 - 88), (rx2 - 16, ry2 - 88)], fill=(*COL_INK, 255), width=2)
-                d.text((rx1 + 16, ry2 - 78), self.idle_meta["name"], font=self.fonts.get(18, True), fill=(*COL_INK, 255))
-                cat_lbl = self.idle_meta.get("category", tr("Default"))
-                cat_w = int(d.textlength(cat_lbl, font=self.fonts.get(11, True))) + 14
-                self._draw_stamp(d, rx2 - 16 - cat_w, ry2 - 79, cat_lbl, fg_rgb=COL_MUTED, bg_rgb=COL_PAPER, size=11, bold=True, pad_x=7, pad_y=3)
-                pf = self.fonts.get(13, False)
-                for li, line in enumerate(_wrap_text(d, self.idle_meta.get("pose", ""), pf, rw - 32, max_lines=2)):
-                    d.text((rx1 + 16, ry2 - 48 + li * 18), line, font=pf, fill=(*COL_MUTED, 255))
-            else:
-                self._draw_stamp(d, rx1 + 16, ry1 + 14, tr("Ready"), fg_rgb=COL_INK, bg_rgb=COL_PAPER, size=12, bold=True)
-                fx1, fy1, fx2, fy2 = rx1 + 16, ry1 + 52, rx2 - 16, ry2 - 96
-                d.rectangle((fx1, fy1, fx2, fy2), fill=(*COL_PAPER, 255))
-                _draw_dashed_rect(d, (fx1, fy1, fx2, fy2))
-
-                self._draw_stamp(d, fx1 + 24, fy1 + 26, tr("Instant print"), fg_rgb=COL_INK, bg_rgb=COL_LEMON, size=12, bold=True)
-                d.text((fx1 + 24, fy1 + 66), tr("No meme yet"), font=self.fonts.get(20, True), fill=(*COL_INK, 255))
-                d.text((fx1 + 24, fy1 + 98), tr("Raise a hand, strike a pose or hold up a cup."), font=self.fonts.get(14, False), fill=(*COL_MUTED, 255))
-                d.text((fx1 + 24, fy1 + 119), tr("Hold still for about 0.3 seconds to print a meme."), font=self.fonts.get(14, False), fill=(*COL_MUTED, 255))
-
-                cues = [
-                    ("Absolute Cinema", tr("Raise both hands to shoulder height")),
-                    ("Thinking Monkey", tr("Touch the corner of your mouth")),
-                    ("Thumbs Up Cat", tr("Point your thumb up")),
-                    ("Peace Out", tr("Make a V sign")),
-                    ("Hide the Pain Harold", tr("Hold up a cup")),
-                ]
-                cy_c = fy1 + 168
-                d.line([(fx1 + 24, cy_c - 12), (fx2 - 24, cy_c - 12)], fill=(*COL_INK, 255), width=2)
-                for title_c, desc_c in cues:
-                    d.text((fx1 + 24, cy_c), title_c, font=self.fonts.get(13, True), fill=(*COL_INK, 255))
-                    dw = int(d.textlength(desc_c, font=self.fonts.get(13, False)))
-                    d.text((fx2 - 24 - dw, cy_c), desc_c, font=self.fonts.get(13, False), fill=(*COL_MUTED, 255))
-                    cy_c += 34
-
-                d.text((rx1 + 16, ry2 - 74), tr("G view {} memes · K switch packs", len(self.catalog)), font=self.fonts.get(14, True), fill=(*COL_INK, 255))
-                d.text((rx1 + 16, ry2 - 48), tr("F toggle expressions · Web: python3 run.py"), font=self.fonts.get(13, False), fill=(*COL_MUTED, 255))
-
-            # Person 2 mini-print badge when 2-person mode detects a second simultaneous meme
-            if two_people and sec_rgb is not None and sec_info is not None:
+    def _render_split(
+        self, frame: _RenderFrame, face_expressions, train_overlay, trained_counts,
+        banner_overlay, two_people, auto_capture_delay, now,
+    ) -> Image.Image:
+        canvas = self._get_halftone_paper(self._split_w, self._split_h)
+        d = ImageDraw.Draw(canvas)
+        self._draw_split_header(d, frame, banner_overlay, face_expressions)
+        vx1, vy1, vx2, vy2 = self._draw_split_camera(canvas, d, frame, banner_overlay)
+        self._draw_split_card(canvas, d, frame, train_overlay, trained_counts)
+        if two_people and not (frame.manual or train_overlay):
+            sec_id = getattr(frame.result, "secondary_meme_id", None)
+            sec_rgb = self.get_meme_rgb(sec_id, now=now) if sec_id else None
+            sec_info = self.by_id.get(sec_id) if sec_id else None
+            if sec_rgb is not None and sec_info is not None:
                 p2_w, p2_h = 186, 178
                 px2 = vx2 - 12
                 px1 = px2 - p2_w
@@ -854,101 +698,306 @@ class MemeRenderer:
                 d.rectangle((px1 + 8, py1 + 8, px2 - 8, py2 - 34), outline=(*COL_INK, 255), width=2)
                 d.text((px1 + 10, py2 - 26), f"P2: {sec_info['name'][:18]}", font=self.fonts.get(11, True), fill=(*COL_INK, 255))
 
-            # --- Bottom Zine Hotkey Strip ---
-            d.line([(24, 722), (self._split_w - 24, 722)], fill=(*COL_INK, 255), width=2)
-            kx = 24
-            for k_str, desc in [
-                ("K", tr("Pack")),
-                ("M", tr("Layout")),
-                ("F", tr("Face")),
-                ("C", "Cam"),
-                ("R", tr("Res")),
-                ("G", f"{len(self.catalog)}"),
-                ("T", tr("Teach")),
-                ("B", tr("Calib")),
-                ("P", tr("Engine")),
-                ("L", "EN/VI"),
-                ("D", "Debug"),
-                ("V", tr("VCam")),
-                ("4", tr("4-cut")),
-                ("2", "2P"),
-                ("A", tr("Auto")),
-                ("Y", f"{auto_capture_delay}s"),
-                ("S", tr("Snap")),
-                ("Q", tr("Quit")),
-            ]:
-                if kx > self._split_w - 72:
-                    break
-                kx = self._draw_hotkey_stamp(d, kx, 736, k_str, desc)
+        self._draw_hotkeys(canvas, d, auto_capture_delay)
+        if frame.debug:
+            self._draw_debug_strip(d, frame.result, vx1 + 12, vy1 + 12, frame.calibrated, frame.det_mode)
+        return canvas
 
-            if debug:
-                self._draw_debug_strip(d, result, vx1 + 12, vy1 + 12, calibrated, det_mode)
+    def _draw_split_header(self, d, frame: _RenderFrame, banner_overlay, face_expressions):
+        cam_h, cam_w = frame.cam_rgb.shape[:2]
+        # --- Top Zine Stamp Bar ---
+        brand_w = max(172, int(d.textlength(self.pack.brand_name, font=self.fonts.get(18, True))) + 46)
+        bx1, by1, bx2, by2 = 24, 14, 24 + brand_w, 50
+        _draw_zine_box(d, (bx1, by1, bx2, by2), fill_rgb=COL_LEMON, shadow_offset=3, radius=3)
+        dot_col = COL_REC if (frame.shown_id or banner_overlay) else COL_SHEET
+        d.ellipse((bx1 + 12, by1 + 12, bx1 + 24, by1 + 24), fill=(*dot_col, 255), outline=(*COL_INK, 255), width=2)
+        d.text((bx1 + 32, by1 + 6), self.pack.brand_name, font=self.fonts.get(18, True), fill=(*COL_INK, 255))
 
-        elif mode == "overlay":
-            canvas = Image.fromarray(_fit_cam_rgb(cam_rgb, self._full_w, self._full_h), mode="RGB").convert("RGBA")
-            d = ImageDraw.Draw(canvas)
+        nx = self._draw_stamp(
+            d, bx2 + 12, 18, f"{self.pack.short_name} [K]", fg_rgb=(255, 255, 255), bg_rgb=COL_COBALT, shadow_offset=2, size=12, bold=True
+        )
+        nx = self._draw_stamp(d, nx + 10, 18, f"{cam_w}×{cam_h} [R]", fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=2, size=12, mono=True)
+        nx = self._draw_stamp(d, nx + 10, 18, frame.fps_label, fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=2, size=12, mono=True)
+        nx = self._draw_stamp(
+            d, nx + 10, 18, tr(ENGINE_LABELS.get(frame.det_mode, frame.det_mode)), fg_rgb=COL_INK, bg_rgb=COL_LEMON, shadow_offset=2, size=12, bold=True
+        )
+        self._draw_stamp(
+            d, nx + 10, 18, tr("Expressions: ON [F]") if face_expressions else tr("Expressions: OFF [F]"),
+            fg_rgb=(255, 255, 255) if face_expressions else COL_MUTED,
+            bg_rgb=COL_COBALT if face_expressions else COL_SHEET,
+            shadow_offset=2, size=12, bold=True,
+        )
 
-            nx_o = self._draw_stamp(d, 20, 18, brand, fg_rgb=COL_INK, bg_rgb=COL_LEMON, shadow_offset=3, size=14, bold=True)
+        cal_txt = tr("Calibrated") if frame.calibrated else tr("Calibrate [B]")
+        cal_bg = COL_OK if frame.calibrated else COL_LEMON
+        cal_fg = (255, 255, 255) if frame.calibrated else COL_INK
+        cw_cal = int(d.textlength(cal_txt, font=self.fonts.get(12, True))) + 20
+        self._draw_stamp(d, self._split_w - 24 - cw_cal, 18, cal_txt, fg_rgb=cal_fg, bg_rgb=cal_bg, shadow_offset=2, size=12, bold=True)
+
+        d.line([(24, 62), (self._split_w - 24, 62)], fill=(*COL_INK, 255), width=2)
+
+    def _draw_split_camera(self, canvas, d, frame: _RenderFrame, banner_overlay):
+        cam_h, cam_w = frame.cam_rgb.shape[:2]
+        lx1, ly1, lx2, ly2 = 24, 76, 924, 704
+        _draw_zine_box(
+            d,
+            (lx1, ly1, lx2, ly2),
+            fill_rgb=COL_SHEET,
+            shadow_rgb=COL_COBALT if frame.shown_id else COL_INK,
+            shadow_offset=5,
+            radius=3,
+        )
+
+        nx_l = self._draw_stamp(d, lx1 + 14, ly1 + 11, tr("Live"), fg_rgb=(255, 255, 255), bg_rgb=COL_COBALT, size=12, bold=True, pad_x=9, pad_y=3)
+        d.text((nx_l + 10, ly1 + 14), f"{cam_w}×{cam_h}", font=self.fonts.get(12, True, mono=True), fill=(*COL_MUTED, 255))
+
+        idle_tally = tr("Default · {}", self.idle_meta['name']) if self.idle_meta else tr("Waiting for a pose")
+        tally_str = tr("Previewing") if frame.manual else (tr("Pose locked") if frame.shown_id else idle_tally)
+        tw_tag = int(d.textlength(tally_str, font=self.fonts.get(11, True, mono=True))) + 18
+        self._draw_stamp(
+            d,
+            lx2 - 14 - tw_tag,
+            ly1 + 11,
+            tally_str,
+            fg_rgb=(255, 255, 255) if frame.shown_id else COL_INK,
+            bg_rgb=COL_REC if frame.shown_id else COL_PAPER,
+            size=11,
+            bold=True,
+            mono=True,
+            pad_x=9,
+            pad_y=3,
+        )
+
+        # Camera cavity
+        vx1, vy1, vx2, vy2 = lx1 + 14, ly1 + 46, lx2 - 14, ly2 - 62
+        vw, vh = vx2 - vx1, vy2 - vy1
+        cam_fit = _fit_contain_rgb(frame.cam_rgb, vw, vh, bg_rgb=COL_INK)
+        canvas.paste(Image.fromarray(cam_fit, mode="RGB").convert("RGBA"), (vx1, vy1))
+        d.rectangle((vx1, vy1, vx2, vy2), outline=(*COL_INK, 255), width=2)
+
+        # First-Run Calibration Prompt stamp at bottom of webcam frame (Desktop GUI)
+        if (not frame.calibrated) and (banner_overlay is None):
             self._draw_stamp(
-                d, nx_o + 10, 18, f"{self.pack.short_name} | {tr(MODE_LABELS[mode])} | {cam_w}×{cam_h} | {fps_label}",
-                fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=3, size=13, mono=True,
+                d,
+                vx1 + 12,
+                vy2 - 38,
+                tr("First time? Sit naturally and press [B] to calibrate for 2s"),
+                fg_rgb=COL_INK,
+                bg_rgb=COL_LEMON,
+                shadow_offset=3,
+                size=12,
+                bold=True,
+                pad_x=10,
+                pad_y=4,
             )
 
-            card_rgb = meme_rgb if meme_rgb is not None else idle_rgb
-            card_title = meme_info["name"] if meme_info is not None else (self.idle_meta["name"] if self.idle_meta else "")
-            if card_rgb is not None:
-                sc_c = pop_scale if meme_rgb is not None else 1.0
-                cw_card, ch_card = int(360 * sc_c), int(340 * sc_c)
-                cx2, cy1 = self._full_w - 24, 22
-                cx1, cy2 = cx2 - cw_card, cy1 + ch_card
-                _draw_zine_box(d, (cx1, cy1, cx2, cy2), fill_rgb=COL_SHEET, shadow_rgb=COL_COBALT if meme_rgb is not None else COL_INK, shadow_offset=6, radius=3)
-                mw, mh = cw_card - 24, ch_card - 66
-                m_fit = _fit_contain_rgb(card_rgb, mw, mh, bg_rgb=COL_INK)
-                canvas.paste(Image.fromarray(m_fit, mode="RGB").convert("RGBA"), (cx1 + 12, cy1 + 12))
-                d.rectangle((cx1 + 12, cy1 + 12, cx1 + 12 + mw, cy1 + 12 + mh), outline=(*COL_INK, 255), width=2)
-                d.text((cx1 + 14, cy2 - 42), card_title, font=self.fonts.get(16, True), fill=(*COL_INK, 255))
+        # Bottom status + sharp rectangular hold meter
+        s_col = COL_REC if frame.shown_id else COL_PAPER
+        d.ellipse((lx1 + 16, ly2 - 47, lx1 + 26, ly2 - 37), fill=(*s_col, 255), outline=(*COL_INK, 255), width=2)
+        status_line = frame.status
+        d.text((lx1 + 36, ly2 - 51), status_line[:72], font=self.fonts.get(14, True), fill=(*COL_INK, 255))
 
-            self._draw_stamp(
-                d, 20, self._full_h - 46,
-                tr("{}  |  K Pack · L Language · M Layout · C Camera · F Face · R Resolution · G {} memes · D Debug · Q Quit", status_toast or result.reason, len(self.catalog)),
-                fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=3, size=12, bold=True,
-            )
-            if debug:
-                self._draw_debug_strip(d, result, 20, 62, calibrated, det_mode)
+        d.rectangle((lx1 + 14, ly2 - 22, lx2 - 14, ly2 - 12), fill=(*COL_PAPER, 255), outline=(*COL_INK, 255), width=2)
+        if frame.result.hold_progress > 0.0 and (frame.shown_id or frame.result.raw_meme_id):
+            pw = int((lx2 - lx1 - 32) * min(1.0, frame.result.hold_progress))
+            if pw > 2:
+                d.rectangle((lx1 + 16, ly2 - 20, lx1 + 16 + pw, ly2 - 14), fill=(*COL_REC, 255))
+        return vx1, vy1, vx2, vy2
 
-        else:  # takeover
-            if meme_rgb is not None and meme_info is not None:
-                canvas = self._get_halftone_paper(self._full_w, self._full_h)
-                d = ImageDraw.Draw(canvas)
-                self._draw_stamp(d, 26, 16, meme_info["name"], fg_rgb=COL_INK, bg_rgb=COL_LEMON, shadow_offset=3, size=16, bold=True)
-                fx1, fy1, fx2, fy2 = 26, 58, self._full_w - 26, self._full_h - 54
-                _draw_zine_box(d, (fx1, fy1, fx2, fy2), fill_rgb=COL_INK, shadow_rgb=COL_COBALT, shadow_offset=6, radius=3)
-                m_fit = _fit_contain_rgb(meme_rgb, fx2 - fx1 - 4, fy2 - fy1 - 4, bg_rgb=COL_INK)
-                canvas.paste(Image.fromarray(m_fit, mode="RGB").convert("RGBA"), (fx1 + 2, fy1 + 2))
+    def _draw_split_card(self, canvas, d, frame: _RenderFrame, train_overlay, trained_counts):
+        meme_rgb, meme_info, idle_rgb = frame.meme_rgb, frame.meme_info, frame.idle_rgb
+        rx1, ry1, rx2, ry2 = 948, 76, 1492, 704
+        rw = rx2 - rx1
+        _draw_zine_box(
+            d,
+            (rx1, ry1, rx2, ry2),
+            fill_rgb=COL_SHEET,
+            shadow_rgb=COL_COBALT if (frame.shown_id or train_overlay) else COL_INK,
+            shadow_offset=6 if (frame.shown_id or train_overlay) else 5,
+            radius=3,
+        )
 
-                pw, ph = 284, 160
-                px1, py1 = 44, fy2 - ph - 18
-                _draw_zine_box(d, (px1 - 6, py1 - 6, px1 + pw + 6, py1 + ph + 6), fill_rgb=COL_SHEET, shadow_offset=4, radius=3)
-                pip = _fit_cam_rgb(cam_rgb, pw, ph)
-                canvas.paste(Image.fromarray(pip, mode="RGB").convert("RGBA"), (px1, py1))
-                d.rectangle((px1, py1, px1 + pw, py1 + ph), outline=(*COL_INK, 255), width=2)
+        if meme_rgb is not None and meme_info is not None:
+            if train_overlay is not None:
+                src_txt, src_bg = tr("Teach a pose"), COL_OK
+            elif frame.manual:
+                src_txt, src_bg = tr("Preview"), COL_REC
+            elif frame.result.source == "personal":
+                src_txt, src_bg = tr("Personal model"), COL_OK
             else:
-                canvas = Image.fromarray(_fit_cam_rgb(cam_rgb, self._full_w, self._full_h), mode="RGB").convert("RGBA")
-                d = ImageDraw.Draw(canvas)
-                nx_t = self._draw_stamp(d, 20, 18, brand, fg_rgb=COL_INK, bg_rgb=COL_LEMON, shadow_offset=3, size=14, bold=True)
-                self._draw_stamp(
-                    d, nx_t + 10, 18, f"{self.pack.short_name} | {tr(MODE_LABELS[mode])} | {cam_w}×{cam_h} | {fps_label}",
-                    fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=3, size=13, mono=True,
-                )
+                src_txt, src_bg = tr("Auto detection"), COL_COBALT
 
-            self._draw_stamp(
-                d, 26, self._full_h - 42,
-                tr("{}  |  K Pack · L Language · M Layout · C Camera · F Face · R Resolution · G {} memes · D Debug · Q Quit", status_toast or result.reason, len(self.catalog)),
-                fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=2, size=12, bold=True,
-            )
-            if debug:
-                self._draw_debug_strip(d, result, 26, 66, calibrated, det_mode)
+            nx_r = self._draw_stamp(d, rx1 + 16, ry1 + 14, src_txt, fg_rgb=(255, 255, 255), bg_rgb=src_bg, size=12, bold=True)
+            if not frame.manual and train_overlay is None:
+                self._draw_stamp(d, nx_r + 8, ry1 + 14, f"{frame.result.confidence:.0%}", fg_rgb=COL_INK, bg_rgb=COL_SHEET, size=12, mono=True)
 
+            fx1, fy1, fx2, fy2 = rx1 + 16, ry1 + 52, rx2 - 16, ry2 - 102
+            fw, fh = fx2 - fx1, fy2 - fy1
+            d.rectangle((fx1, fy1, fx2, fy2), fill=(*COL_INK, 255), outline=(*COL_INK, 255), width=2)
+            mw, mh = max(60, int((fw - 16) * frame.pop_scale)), max(60, int((fh - 16) * frame.pop_scale))
+            m_fit = _fit_contain_rgb(meme_rgb, mw, mh, bg_rgb=COL_INK)
+            mx = fx1 + (fw - mw) // 2
+            my = fy1 + (fh - mh) // 2
+            canvas.paste(Image.fromarray(m_fit, mode="RGB").convert("RGBA"), (mx, my))
+
+            d.line([(rx1 + 16, ry2 - 88), (rx2 - 16, ry2 - 88)], fill=(*COL_INK, 255), width=2)
+            d.text((rx1 + 16, ry2 - 78), meme_info["name"], font=self.fonts.get(18, True), fill=(*COL_INK, 255))
+            cat_w = int(d.textlength(meme_info["category"], font=self.fonts.get(11, True))) + 14
+            self._draw_stamp(d, rx2 - 16 - cat_w, ry2 - 79, meme_info["category"], fg_rgb=COL_COBALT, bg_rgb=COL_PAPER, size=11, bold=True, pad_x=7, pad_y=3)
+            if train_overlay is not None:
+                cnt = trained_counts.get(meme_info["id"], 0)
+                d.text((rx1 + 16, ry2 - 48), tr("Samples: {}  |  SPACE record 2s · [ / ] select · X clear · T done", cnt), font=self.fonts.get(13, True), fill=(*COL_OK, 255))
+            else:
+                pf = self.fonts.get(13, False)
+                for li, line in enumerate(_wrap_text(d, meme_info["pose"], pf, rw - 32, max_lines=2)):
+                    d.text((rx1 + 16, ry2 - 48 + li * 18), line, font=pf, fill=(*COL_MUTED, 255))
+        elif train_overlay is not None and train_overlay.get("target_id") == "neutral":
+            n_cnt = trained_counts.get("neutral", 0)
+            self._draw_stamp(d, rx1 + 16, ry1 + 14, tr("Teach neutral posture"), fg_rgb=(255, 255, 255), bg_rgb=COL_OK, size=12, bold=True)
+            d.text((rx1 + 20, ry1 + 88), tr("Neutral posture ({} samples)", n_cnt), font=self.fonts.get(19, True), fill=(*COL_INK, 255))
+            d.text((rx1 + 20, ry1 + 126), tr("Sit normally, talk or look at the screen"), font=self.fonts.get(14, False), fill=(*COL_MUTED, 255))
+            d.text((rx1 + 20, ry1 + 150), tr("so the model learns when to stay idle."), font=self.fonts.get(14, False), fill=(*COL_MUTED, 255))
+            d.text((rx1 + 20, ry2 - 46), tr("SPACE record 2s  |  [ / ] select  |  X clear  |  T exit"), font=self.fonts.get(13, True), fill=(*COL_INK, 255))
+        elif idle_rgb is not None and self.idle_meta is not None:
+            self._draw_stamp(d, rx1 + 16, ry1 + 14, tr("Default · Ready"), fg_rgb=COL_INK, bg_rgb=COL_PAPER, size=12, bold=True)
+            fx1, fy1, fx2, fy2 = rx1 + 16, ry1 + 52, rx2 - 16, ry2 - 102
+            fw, fh = fx2 - fx1, fy2 - fy1
+            d.rectangle((fx1, fy1, fx2, fy2), fill=(*COL_INK, 255), outline=(*COL_INK, 255), width=2)
+            i_fit = _fit_contain_rgb(idle_rgb, fw - 12, fh - 12, bg_rgb=COL_INK)
+            canvas.paste(Image.fromarray(i_fit, mode="RGB").convert("RGBA"), (fx1 + 6, fy1 + 6))
+
+            d.line([(rx1 + 16, ry2 - 88), (rx2 - 16, ry2 - 88)], fill=(*COL_INK, 255), width=2)
+            d.text((rx1 + 16, ry2 - 78), self.idle_meta["name"], font=self.fonts.get(18, True), fill=(*COL_INK, 255))
+            cat_lbl = self.idle_meta.get("category", tr("Default"))
+            cat_w = int(d.textlength(cat_lbl, font=self.fonts.get(11, True))) + 14
+            self._draw_stamp(d, rx2 - 16 - cat_w, ry2 - 79, cat_lbl, fg_rgb=COL_MUTED, bg_rgb=COL_PAPER, size=11, bold=True, pad_x=7, pad_y=3)
+            pf = self.fonts.get(13, False)
+            for li, line in enumerate(_wrap_text(d, self.idle_meta.get("pose", ""), pf, rw - 32, max_lines=2)):
+                d.text((rx1 + 16, ry2 - 48 + li * 18), line, font=pf, fill=(*COL_MUTED, 255))
+        else:
+            self._draw_stamp(d, rx1 + 16, ry1 + 14, tr("Ready"), fg_rgb=COL_INK, bg_rgb=COL_PAPER, size=12, bold=True)
+            fx1, fy1, fx2, fy2 = rx1 + 16, ry1 + 52, rx2 - 16, ry2 - 96
+            d.rectangle((fx1, fy1, fx2, fy2), fill=(*COL_PAPER, 255))
+            _draw_dashed_rect(d, (fx1, fy1, fx2, fy2))
+
+            self._draw_stamp(d, fx1 + 24, fy1 + 26, tr("Instant print"), fg_rgb=COL_INK, bg_rgb=COL_LEMON, size=12, bold=True)
+            d.text((fx1 + 24, fy1 + 66), tr("No meme yet"), font=self.fonts.get(20, True), fill=(*COL_INK, 255))
+            d.text((fx1 + 24, fy1 + 98), tr("Raise a hand, strike a pose or hold up a cup."), font=self.fonts.get(14, False), fill=(*COL_MUTED, 255))
+            d.text((fx1 + 24, fy1 + 119), tr("Hold still for about 0.3 seconds to print a meme."), font=self.fonts.get(14, False), fill=(*COL_MUTED, 255))
+
+            cues = [
+                ("Absolute Cinema", tr("Raise both hands to shoulder height")),
+                ("Thinking Monkey", tr("Touch the corner of your mouth")),
+                ("Thumbs Up Cat", tr("Point your thumb up")),
+                ("Peace Out", tr("Make a V sign")),
+                ("Hide the Pain Harold", tr("Hold up a cup")),
+            ]
+            cy_c = fy1 + 168
+            d.line([(fx1 + 24, cy_c - 12), (fx2 - 24, cy_c - 12)], fill=(*COL_INK, 255), width=2)
+            for title_c, desc_c in cues:
+                d.text((fx1 + 24, cy_c), title_c, font=self.fonts.get(13, True), fill=(*COL_INK, 255))
+                dw = int(d.textlength(desc_c, font=self.fonts.get(13, False)))
+                d.text((fx2 - 24 - dw, cy_c), desc_c, font=self.fonts.get(13, False), fill=(*COL_MUTED, 255))
+                cy_c += 34
+
+            d.text((rx1 + 16, ry2 - 74), tr("G view {} memes · K switch packs", len(self.catalog)), font=self.fonts.get(14, True), fill=(*COL_INK, 255))
+            d.text((rx1 + 16, ry2 - 48), tr("F toggle expressions · Web: python3 run.py"), font=self.fonts.get(13, False), fill=(*COL_MUTED, 255))
+
+    def _draw_hotkeys(self, canvas, d, auto_capture_delay):
+        d.line([(24, 722), (self._split_w - 24, 722)], fill=(*COL_INK, 255), width=2)
+        kx = 24
+        for k_str, desc in [
+            ("K", tr("Pack")),
+            ("M", tr("Layout")),
+            ("F", tr("Face")),
+            ("C", "Cam"),
+            ("R", tr("Res")),
+            ("G", f"{len(self.catalog)}"),
+            ("T", tr("Teach")),
+            ("B", tr("Calib")),
+            ("P", tr("Engine")),
+            ("L", "EN/VI"),
+            ("D", "Debug"),
+            ("V", tr("VCam")),
+            ("4", tr("4-cut")),
+            ("2", "2P"),
+            ("A", tr("Auto")),
+            ("Y", f"{auto_capture_delay}s"),
+            ("S", tr("Snap")),
+            ("Q", tr("Quit")),
+        ]:
+            if kx > self._split_w - 72:
+                break
+            kx = self._draw_hotkey_stamp(d, kx, 736, k_str, desc)
+
+    def _render_full(self, frame: _RenderFrame, mode: str) -> Image.Image:
+        overlay = mode == "overlay"
+        if not overlay and frame.meme_rgb is not None and frame.meme_info is not None:
+            canvas = self._render_takeover(frame)
+        else:
+            canvas = self._render_camera_background(frame, mode)
+            if overlay:
+                self._draw_overlay_card(canvas, frame)
+
+        d = ImageDraw.Draw(canvas)
+        x, y, shadow = (20, 46, 3) if overlay else (26, 42, 2)
+        self._draw_stamp(
+            d, x, self._full_h - y,
+            tr("{}  |  K Pack · L Language · M Layout · C Camera · F Face · R Resolution · G {} memes · D Debug · Q Quit", frame.status, len(self.catalog)),
+            fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=shadow, size=12, bold=True,
+        )
+        if frame.debug:
+            self._draw_debug_strip(d, frame.result, x, 62 if overlay else 66, frame.calibrated, frame.det_mode)
+        return canvas
+
+    def _render_camera_background(self, frame: _RenderFrame, mode: str) -> Image.Image:
+        cam_h, cam_w = frame.cam_rgb.shape[:2]
+        canvas = Image.fromarray(_fit_cam_rgb(frame.cam_rgb, self._full_w, self._full_h), mode="RGB").convert("RGBA")
+        d = ImageDraw.Draw(canvas)
+
+        nx_o = self._draw_stamp(d, 20, 18, self.pack.brand_name, fg_rgb=COL_INK, bg_rgb=COL_LEMON, shadow_offset=3, size=14, bold=True)
+        self._draw_stamp(
+            d, nx_o + 10, 18, f"{self.pack.short_name} | {tr(MODE_LABELS[mode])} | {cam_w}×{cam_h} | {frame.fps_label}",
+            fg_rgb=COL_INK, bg_rgb=COL_SHEET, shadow_offset=3, size=13, mono=True,
+        )
+        return canvas
+
+    def _draw_overlay_card(self, canvas, frame: _RenderFrame):
+        d = ImageDraw.Draw(canvas)
+        meme_rgb, meme_info, idle_rgb = frame.meme_rgb, frame.meme_info, frame.idle_rgb
+        card_rgb = meme_rgb if meme_rgb is not None else idle_rgb
+        card_title = meme_info["name"] if meme_info is not None else (self.idle_meta["name"] if self.idle_meta else "")
+        if card_rgb is not None:
+            sc_c = frame.pop_scale if meme_rgb is not None else 1.0
+            cw_card, ch_card = int(360 * sc_c), int(340 * sc_c)
+            cx2, cy1 = self._full_w - 24, 22
+            cx1, cy2 = cx2 - cw_card, cy1 + ch_card
+            _draw_zine_box(d, (cx1, cy1, cx2, cy2), fill_rgb=COL_SHEET, shadow_rgb=COL_COBALT if meme_rgb is not None else COL_INK, shadow_offset=6, radius=3)
+            mw, mh = cw_card - 24, ch_card - 66
+            m_fit = _fit_contain_rgb(card_rgb, mw, mh, bg_rgb=COL_INK)
+            canvas.paste(Image.fromarray(m_fit, mode="RGB").convert("RGBA"), (cx1 + 12, cy1 + 12))
+            d.rectangle((cx1 + 12, cy1 + 12, cx1 + 12 + mw, cy1 + 12 + mh), outline=(*COL_INK, 255), width=2)
+            d.text((cx1 + 14, cy2 - 42), card_title, font=self.fonts.get(16, True), fill=(*COL_INK, 255))
+
+    def _render_takeover(self, frame: _RenderFrame) -> Image.Image:
+        meme_rgb, meme_info = frame.meme_rgb, frame.meme_info
+        canvas = self._get_halftone_paper(self._full_w, self._full_h)
+        d = ImageDraw.Draw(canvas)
+        self._draw_stamp(d, 26, 16, meme_info["name"], fg_rgb=COL_INK, bg_rgb=COL_LEMON, shadow_offset=3, size=16, bold=True)
+        fx1, fy1, fx2, fy2 = 26, 58, self._full_w - 26, self._full_h - 54
+        _draw_zine_box(d, (fx1, fy1, fx2, fy2), fill_rgb=COL_INK, shadow_rgb=COL_COBALT, shadow_offset=6, radius=3)
+        m_fit = _fit_contain_rgb(meme_rgb, fx2 - fx1 - 4, fy2 - fy1 - 4, bg_rgb=COL_INK)
+        canvas.paste(Image.fromarray(m_fit, mode="RGB").convert("RGBA"), (fx1 + 2, fy1 + 2))
+
+        pw, ph = 284, 160
+        px1, py1 = 44, fy2 - ph - 18
+        _draw_zine_box(d, (px1 - 6, py1 - 6, px1 + pw + 6, py1 + ph + 6), fill_rgb=COL_SHEET, shadow_offset=4, radius=3)
+        pip = _fit_cam_rgb(frame.cam_rgb, pw, ph)
+        canvas.paste(Image.fromarray(pip, mode="RGB").convert("RGBA"), (px1, py1))
+        d.rectangle((px1, py1, px1 + pw, py1 + ph), outline=(*COL_INK, 255), width=2)
+        return canvas
+
+    def _draw_capture_status(self, canvas, strip_overlay, auto_capture, countdown, auto_capture_delay):
         if strip_overlay and strip_overlay.get("active"):
             d = ImageDraw.Draw(canvas)
             s_idx = strip_overlay.get("shot_index", 1)
@@ -966,6 +1015,7 @@ class MemeRenderer:
                 shadow_offset=4, size=22, bold=True, pad_x=14, pad_y=8,
             )
         elif auto_capture:
+            d = ImageDraw.Draw(canvas)
             # Keep the timer away from the face, telemetry and training prompts.
             label = tr("Photo in {}s", countdown) if countdown else tr("Auto capture {}s", auto_capture_delay)
             self._draw_stamp(
@@ -973,27 +1023,21 @@ class MemeRenderer:
                 shadow_offset=3, size=22 if countdown else 13, bold=True,
             )
 
-        if banner_overlay is not None:
-            cw_c, _ = canvas.size
-            bx1, by1, bx2, by2 = 64, 128, min(880, cw_c - 64), 232
-            is_rec = banner_overlay.get("phase") == "recording"
-            accent = COL_REC if is_rec else COL_LEMON
-            d = ImageDraw.Draw(canvas)
-            _draw_zine_box(d, (bx1, by1, bx2, by2), fill_rgb=COL_SHEET, shadow_rgb=accent, shadow_offset=6, radius=3)
-            d.ellipse((bx1 + 18, by1 + 21, bx1 + 28, by1 + 31), fill=(*accent, 255), outline=(*COL_INK, 255), width=2)
-            d.text((bx1 + 38, by1 + 15), banner_overlay.get("title", ""), font=self.fonts.get(17, True), fill=(*COL_INK, 255))
-            d.text((bx1 + 18, by1 + 48), banner_overlay.get("subtitle", ""), font=self.fonts.get(14, False), fill=(*COL_MUTED, 255))
-            prog = float(np.clip(banner_overlay.get("progress", 0.0), 0.0, 1.0))
-            d.rectangle((bx1 + 18, by2 - 22, bx2 - 18, by2 - 12), fill=(*COL_PAPER, 255), outline=(*COL_INK, 255), width=2)
-            pw = int((bx2 - bx1 - 40) * prog)
-            if pw > 2:
-                d.rectangle((bx1 + 20, by2 - 20, bx1 + 20 + pw, by2 - 14), fill=(*accent, 255))
-
-        if show_guide:
-            guide = self._get_visual_guide(*canvas.size)
-            canvas = Image.alpha_composite(canvas, guide)
-
-        return cv2.cvtColor(np.asarray(canvas.convert("RGB")), cv2.COLOR_RGB2BGR)
+    def _draw_training_banner(self, canvas, banner_overlay):
+        cw_c, _ = canvas.size
+        bx1, by1, bx2, by2 = 64, 128, min(880, cw_c - 64), 232
+        is_rec = banner_overlay.get("phase") == "recording"
+        accent = COL_REC if is_rec else COL_LEMON
+        d = ImageDraw.Draw(canvas)
+        _draw_zine_box(d, (bx1, by1, bx2, by2), fill_rgb=COL_SHEET, shadow_rgb=accent, shadow_offset=6, radius=3)
+        d.ellipse((bx1 + 18, by1 + 21, bx1 + 28, by1 + 31), fill=(*accent, 255), outline=(*COL_INK, 255), width=2)
+        d.text((bx1 + 38, by1 + 15), banner_overlay.get("title", ""), font=self.fonts.get(17, True), fill=(*COL_INK, 255))
+        d.text((bx1 + 18, by1 + 48), banner_overlay.get("subtitle", ""), font=self.fonts.get(14, False), fill=(*COL_MUTED, 255))
+        prog = float(np.clip(banner_overlay.get("progress", 0.0), 0.0, 1.0))
+        d.rectangle((bx1 + 18, by2 - 22, bx2 - 18, by2 - 12), fill=(*COL_PAPER, 255), outline=(*COL_INK, 255), width=2)
+        pw = int((bx2 - bx1 - 40) * prog)
+        if pw > 2:
+            d.rectangle((bx1 + 20, by2 - 20, bx1 + 20 + pw, by2 - 14), fill=(*accent, 255))
 
     def _get_vcam_paper_bgr(self, w: int, h: int) -> np.ndarray:
         key = (w, h)
