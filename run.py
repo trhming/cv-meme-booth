@@ -290,17 +290,16 @@ def ensure_converter_packages(py: Path, *packages: str) -> None:
         run_cmd(installer + ["--target", str(target), "--only-binary", ":all:", "--no-deps", *missing])
 
 
-def ensure_gpu_landmarks(py: Path, *, hand_only=False):
+def ensure_gpu_landmarks(py: Path, *, group: str | None = None):
     """Export for explicit Full GPU or NPU landmark setup."""
-    group = "hand" if hand_only else None
     if not landmarks_ready(MODELS_DIR, group):
         ensure_converter_packages(py, "tflite==2.18.0", "onnx==1.17.0")
         output = landmark_paths(MODELS_DIR)[0].parent
         command = [str(py), str(BASE_DIR / "scripts" / "convert_landmarks.py"), str(output)]
-        run_cmd(command + (["--hand-only"] if hand_only else []))
+        run_cmd(command + ([f"--{group}-only"] if group else []))
         if not landmarks_ready(MODELS_DIR, group):
             raise RuntimeError("Incomplete landmark export")
-    print("[ok] Hand landmark models ready" if hand_only else "[ok] Full GPU landmark models ready")
+    print(f"[ok] {group.title()} landmark models ready" if group else "[ok] Full GPU landmark models ready")
 
 
 def ensure_palm_openvino(py: Path) -> None:
@@ -319,25 +318,35 @@ def ensure_palm_openvino(py: Path) -> None:
         print(f"[warn] OpenVINO install skipped. Keeping ONNX Runtime for palms: {exc}")
 
 
-def ensure_tuned_hand(py: Path) -> None:
-    """Qualify the optional hand path independently of the core models."""
+def ensure_tuned_landmarks(py: Path) -> None:
+    """Qualify each bundled tracker independently of other NPU models."""
     from meme_filter import npu
 
-    candidate = MODELS_DIR / npu.TUNED_HAND
-    if sys.platform != "win32" or not candidate.is_file():
+    if sys.platform != "win32":
         return
-    try:
-        models = npu.qualified(MODELS_DIR)
-        if npu.VITIS not in models.values() or "hand" in npu.qualified_landmarks(models, MODELS_DIR):
-            return
-        ensure_palm_openvino(py)
-        if npu.tuned_hand_ready(MODELS_DIR):
-            return
-        ensure_gpu_landmarks(py, hand_only=True)
-        run_cmd([str(py), "-m", "scripts.tune_landmarks", "install-hand", "hand",
-                 "--candidate", str(candidate)])
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
-        print(f"[warn] Optional NPU hand setup failed. Keeping core models: {exc}")
+    models = npu.qualified(MODELS_DIR)
+    if npu.VITIS not in models.values():
+        return
+    ready = npu.qualified_landmarks(models, MODELS_DIR)
+    for group, name, qualified in (
+        ("hand", npu.TUNED_HAND, npu.tuned_hand_ready),
+        ("pose", npu.TUNED_POSE, npu.tuned_pose_ready),
+    ):
+        candidate = MODELS_DIR / name
+        if group in ready or not candidate.is_file():
+            continue
+        if group == "pose" and os.environ.get("MEME_BOOTH_NPU_POSE") == "0":
+            continue
+        try:
+            if group == "hand":
+                ensure_palm_openvino(py)
+            if qualified(MODELS_DIR):
+                continue
+            ensure_gpu_landmarks(py, group=group)
+            run_cmd([str(py), "-m", "scripts.tune_landmarks", f"install-{group}", group,
+                     "--candidate", str(candidate)])
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+            print(f"[warn] Optional NPU {group} setup failed. Keeping other models: {exc}")
 
 
 def ensure_npu_converter(py: Path) -> None:
@@ -403,7 +412,7 @@ def main() -> int:
                 probe.append("--include-landmarks")
             rc = subprocess.call(probe, cwd=str(BASE_DIR))
         if rc == 0 and options.backend in ("cpu", "npu"):
-            ensure_tuned_hand(py)
+            ensure_tuned_landmarks(py)
         if setup_only:
             return rc
         if rc != 0:

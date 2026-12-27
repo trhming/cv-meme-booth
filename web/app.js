@@ -867,13 +867,13 @@
     const busy = Boolean(pendingBackend || pendingNpu !== null || state.backend_switching || gpuBusy);
     const accelerator = state.apple_silicon ? t("Core ML") : t("NPU");
     const phase = state.npu_setup;
-    const settingUp = ["preparing", "checking", "hands", "loading"].includes(phase);
+    const settingUp = ["preparing", "checking", "landmarks", "loading"].includes(phase);
     npuToggle.disabled = busy || settingUp || !state.npu_available;
     npuToggle.checked = pendingNpu ?? (settingUp || Boolean(state.npu_enabled));
     npuLabel.textContent = state.apple_silicon ? t("Use Core ML (experimental)") : t("Use NPU (experimental)");
     const progress = phase === "preparing" ? t("Preparing…") :
       phase === "checking" ? t("Model {} of {}", state.npu_setup_index, state.npu_setup_total) :
-      phase === "hands" ? t("Testing hands…") :
+      phase === "landmarks" ? t("Testing hand and pose tracking…") :
       phase === "loading" ? t("Loading…") : "";
     const npuStatus = progress || (phase === "detecting" ? t("Detecting…") :
       !state.npu_available ? t("Unavailable") :

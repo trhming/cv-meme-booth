@@ -2765,7 +2765,7 @@ def test_npu_discovery():
         backend.npu_models = {npu.CORE_MODELS[0]: npu.VITIS}
         backend.npu_provider = npu.VITIS
 
-    with (patch("run.ensure_npu_converter"), patch("run.ensure_tuned_hand") as hand,
+    with (patch("run.ensure_npu_converter"), patch("run.ensure_tuned_landmarks") as hand,
           patch.object(npu, "probe", return_value=1) as probe):
         setup.request()
         wait_for_setup()
@@ -2798,7 +2798,15 @@ def test_npu_discovery():
         assert not cached.needs_setup()
         backend.requested = "cpu"
         assert cached.needs_setup()
-        with patch("run.ensure_tuned_hand") as hand, patch.object(npu, "probe") as probe:
+        backend.npu_models[npu.TUNED_HAND] = npu.VITIS
+        with patch.dict("os.environ", {"MEME_BOOTH_NPU_POSE": "0"}):
+            assert not cached.needs_setup()
+        with patch.dict("os.environ", {"MEME_BOOTH_NPU_POSE": "1"}):
+            assert cached.needs_setup()
+            backend.npu_models[npu.TUNED_POSE] = npu.VITIS
+            assert not cached.needs_setup()
+        backend.npu_models = {npu.CORE_MODELS[0]: npu.VITIS}
+        with patch("run.ensure_tuned_landmarks") as hand, patch.object(npu, "probe") as probe:
             cached.request()
             wait_for_setup()
             hand.assert_called_once()
@@ -2806,7 +2814,7 @@ def test_npu_discovery():
             assert backend.npu_enabled and not cached.needs_setup()
 
 
-def test_bundled_hand_setup():
+def test_bundled_landmark_setup():
     import run
     from meme_filter import npu
 
@@ -2822,26 +2830,47 @@ def test_bundled_hand_setup():
             install.assert_called_once()
             assert "--no-deps" in install.call_args.args[0]
 
-    candidate = run.MODELS_DIR / npu.TUNED_HAND
-    assert candidate.is_file()
+    hand = run.MODELS_DIR / npu.TUNED_HAND
+    pose = run.MODELS_DIR / npu.TUNED_POSE
+    assert hand.is_file() and pose.is_file()
     with (patch.object(run.sys, "platform", "win32"),
+          patch.dict("os.environ", {"MEME_BOOTH_NPU_POSE": "1"}),
           patch.object(npu, "qualified", return_value={"yolo11n.onnx": npu.VITIS}) as qualified,
-          patch.object(npu, "tuned_hand_ready", return_value=False) as ready,
+          patch.object(npu, "tuned_hand_ready", return_value=False) as hand_ready,
+          patch.object(npu, "tuned_pose_ready", return_value=False) as pose_ready,
+          patch.object(run, "ensure_palm_openvino"),
           patch.object(run, "ensure_gpu_landmarks") as export, patch.object(run, "run_cmd") as command):
         py = Path("python")
-        run.ensure_tuned_hand(py)
-        export.assert_called_once_with(py, hand_only=True)
-        assert command.call_args.args[0][-2:] == ["--candidate", str(candidate)]
-        ready.return_value = True
-        run.ensure_tuned_hand(py)
-        ready.return_value = False
+        run.ensure_tuned_landmarks(py)
+        assert [c.kwargs["group"] for c in export.call_args_list] == ["hand", "pose"]
+        assert [c.args[0][-4:] for c in command.call_args_list] == [
+            ["install-hand", "hand", "--candidate", str(hand)],
+            ["install-pose", "pose", "--candidate", str(pose)],
+        ]
+        command.reset_mock()
+        export.reset_mock()
+        hand_ready.return_value = pose_ready.return_value = True
+        run.ensure_tuned_landmarks(py)
+        hand_ready.return_value = pose_ready.return_value = False
         qualified.return_value = {"yolo11n.onnx": npu.OPENVINO}
-        run.ensure_tuned_hand(py)
-        export.assert_called_once()
+        run.ensure_tuned_landmarks(py)
+        export.assert_not_called()
+        command.assert_not_called()
         qualified.return_value = {"yolo11n.onnx": npu.VITIS}
-        export.side_effect = RuntimeError("simulated export failure")
-        run.ensure_tuned_hand(py)
-        assert export.call_count == 2 and command.call_count == 1
+        export.side_effect = [RuntimeError("hand export failed"), None]
+        run.ensure_tuned_landmarks(py)
+        command.assert_called_once()
+        assert command.call_args.args[0][-1] == str(pose)
+        export.side_effect = None
+        hand_ready.return_value = True
+        export.reset_mock()
+        with patch.dict("os.environ", {"MEME_BOOTH_NPU_POSE": "0"}):
+            run.ensure_tuned_landmarks(py)
+        export.assert_not_called()
+        command.side_effect = run.subprocess.CalledProcessError(1, "install-pose")
+        run.ensure_tuned_landmarks(py)
+        export.assert_called_once_with(py, group="pose")
+        assert command.call_count == 2
 
 
 def test_npu_backend():
@@ -4053,7 +4082,7 @@ if __name__ == "__main__":
     test_landmark_trials()
     test_gpu_setup()
     test_npu_discovery()
-    test_bundled_hand_setup()
+    test_bundled_landmark_setup()
     test_npu_backend()
     test_detection_fps()
     test_multi_person()

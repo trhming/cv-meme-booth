@@ -59,6 +59,7 @@ jobs:
             models/*.onnx
             !models/hagridv2_landmarks.onnx
             !models/hand_landmarks_tuned_v1.onnx
+            !models/pose_landmarks_tail194_v1.onnx
           key: models-${{ hashFiles('download_models.py') }}
 
       - name: Download & verify AI models

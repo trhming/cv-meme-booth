@@ -21,6 +21,7 @@ __pycache__/
 models/*
 !models/hagridv2_landmarks.onnx
 !models/hand_landmarks_tuned_v1.onnx
+!models/pose_landmarks_tail194_v1.onnx
 memes_catalog.json
 
 # Personal calibration / few-shot pose data, local HTTPS certs & user snapshots

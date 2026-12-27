@@ -129,7 +129,7 @@ On Windows, substitute `.venv\Scripts\python.exe` for `.venv/bin/python`.
 
 ### Git and CI
 
-- Keep `profiles/`, `snapshots/`, `certs/`, and downloaded models out of Git. The only tracked models are `models/hagridv2_landmarks.onnx` and `models/hand_landmarks_tuned_v1.onnx`. Keep machine-specific NPU validation reports and compiled caches local.
+- Keep `profiles/`, `snapshots/`, `certs/`, and downloaded models out of Git. The only tracked models are `models/hagridv2_landmarks.onnx`, `models/hand_landmarks_tuned_v1.onnx`, and `models/pose_landmarks_tail194_v1.onnx`. Qualify the bundled hand and pose models independently on each AMD Windows machine. Keep machine-specific NPU validation reports and compiled caches local.
 - `.github/workflows/ci.yml` runs `fast-tests` followed by `integration-tests` on pushes to `main` and `feat/**` and on pull requests.
 
 #### Commit Messages

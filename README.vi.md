@@ -155,21 +155,15 @@ Trên Windows, ứng dụng tự kiểm tra GPU mặc định có hỗ trợ Dir
 - **Full GPU** chuyển thêm phần theo dõi mặt, tay và cơ thể sang GPU. Ứng dụng tự xuất model theo dõi trên máy trong lần thiết lập đầu tiên.
 - **Tự động** dùng Kết hợp khi DirectML đã được cài trên Windows, nếu không sẽ dùng CPU. Chế độ này không tự cài DirectML.
 
-Trên Windows dùng AMD Ryzen AI, chọn **CPU** và tích **Dùng NPU** để kiểm tra thêm model tay đi kèm. Số model được bật tùy máy và chế độ đã chọn. Nếu NPU gặp lỗi, ứng dụng thử lại bằng chế độ chính. Nếu DirectML gặp lỗi, CPU tiếp quản.
+Trên Windows dùng AMD Ryzen AI, chọn **CPU** và tích **Dùng NPU** để kiểm tra các model tay và tư thế đi kèm. Số model được bật tùy máy và chế độ đã chọn. Nếu NPU gặp lỗi, ứng dụng thử lại bằng chế độ chính. Nếu DirectML gặp lỗi, CPU tiếp quản.
 
 LibreFace và EmotiEffLib có thể chạy song song khi một model dùng NPU và model còn lại dùng CPU hoặc DirectML. Với CPU + NPU trên AMD, YOLO11n có thể chạy trong tiến trình riêng khi dùng model tay hoặc tư thế đã tinh chỉnh. Cách này có thể giảm thời gian chờ và dùng thêm bộ nhớ.
 
 **Phát hiện lòng bàn tay trên Windows dùng AMD.** Khi thiết lập model tay đã tinh chỉnh cho NPU, trình khởi chạy cũng thử cài OpenVINO vào môi trường ảo của dự án. OpenVINO chạy model FP32 gốc trên một luồng CPU. Nếu OpenVINO không khả dụng hoặc gặp lỗi, ONNX Runtime xử lý ngay khung hình đó và các khung hình tiếp theo cho đến khi bộ theo dõi tay được nạp lại. Để dùng ONNX Runtime từ đầu, chạy `set "MEME_BOOTH_OPENVINO_PALM=0"` trong Command Prompt trước khi mở ứng dụng. Các mốc bàn tay vẫn chạy trên NPU. Hiệu năng tùy cấu hình máy.
 
-**Pose Tail 194 tùy chọn trên Windows dùng AMD.** Sau khi [thiết lập Full GPU](docs/acceleration.vi.md) để xuất các model tư thế, thay `<tail194-model>` bằng đường dẫn tới tệp ONNX Tail 194 đã tinh chỉnh trên máy. Chạy lệnh sau trong Command Prompt từ thư mục gốc của dự án. Trọng số và báo cáo kiểm tra chỉ lưu trên máy.
+**Pose Tail 194 đi kèm trên Windows dùng AMD.** Chọn **CPU** và bật **Dùng NPU** hoặc chạy `run.bat --setup-only --npu` để thiết lập mà không mở camera. Ứng dụng tự xuất các model tư thế cho CPU từ MediaPipe và kiểm tra [Tail 194](licenses/pose-landmarks.md) trên NPU của máy. Bạn không cần huấn luyện hay thiết lập Full GPU. Báo cáo chỉ lưu trên máy. Nếu nâng cấp từ Tail 44, bạn có thể giữ lại các tệp cũ.
 
-```bat
-.venv\Scripts\python.exe -m scripts.tune_landmarks install-pose pose --candidate "<tail194-model>"
-```
-
-Nếu đã cài Tail 44, hãy chạy lệnh trên với trọng số Tail 194. Ứng dụng tìm `models/pose_landmarks_tail194_v1.onnx` và báo cáo kiểm tra riêng của bản này. Bạn có thể giữ lại các tệp cũ.
-
-Khi kiểm tra đạt, mở lại ứng dụng, chọn **CPU** và tích **Dùng NPU**. Với video một người, CPU tìm người và NPU xử lý các mốc tư thế cùng với model tay. CPU kiểm tra lại khi độ tin cậy chưa rõ hoặc độ sâu quá lớn. Nếu toàn bộ nhóm tư thế đã đạt kiểm tra NPU, ứng dụng ưu tiên nhóm đó. Ảnh tĩnh, chế độ hai người và các chế độ xử lý khác vẫn hoạt động như trước. [Đo hiệu năng trên máy của bạn](docs/benchmarking.vi.md) vì tốc độ tùy cấu hình. Để tắt riêng Tail 194 và giữ các model NPU khác, chạy `set "MEME_BOOTH_NPU_POSE=0"` trong Command Prompt rồi mở ứng dụng từ cùng cửa sổ.
+Với video một người, CPU tìm người và kiểm tra lại khi độ tin cậy chưa rõ hoặc độ sâu quá lớn. Nếu toàn bộ nhóm tư thế đã đạt kiểm tra NPU, ứng dụng ưu tiên nhóm đó. Nếu Tail 194 không đạt, ứng dụng tiếp tục theo dõi tư thế trên CPU và giữ các model khác đã đạt. [Đo hiệu năng trên máy của bạn](docs/benchmarking.vi.md) vì tốc độ tùy cấu hình. Để tắt riêng Tail 194 và giữ các model NPU khác, chạy `set "MEME_BOOTH_NPU_POSE=0"` trong Command Prompt rồi mở ứng dụng từ cùng cửa sổ.
 
 Xem [hướng dẫn tăng tốc](docs/acceleration.vi.md) để tra phần cứng hỗ trợ, tham số dòng lệnh và cách kiểm tra khi không mở camera.
 

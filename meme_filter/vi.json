@@ -472,7 +472,7 @@
   "Unavailable": "Không khả dụng",
   "Preparing…": "Đang chuẩn bị…",
   "Model {} of {}": "Model {}/{}",
-  "Testing hands…": "Kiểm tra tay…",
+  "Testing hand and pose tracking…": "Kiểm tra theo dõi tay và tư thế…",
   "Loading…": "Đang tải…",
   "Detecting…": "Đang dò…",
   "Retry setup": "Thử lại",

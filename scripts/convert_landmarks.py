@@ -192,7 +192,11 @@ if __name__ == "__main__":
     target = Path(sys.argv[1])
     target.mkdir(exist_ok=True, parents=True)
     tasks = ("pose_landmarker_full", "hand_landmarker", "face_landmarker")
-    for task in (("hand_landmarker",) if "--hand-only" in sys.argv else tasks):
+    if "--hand-only" in sys.argv:
+        tasks = ("hand_landmarker",)
+    elif "--pose-only" in sys.argv:
+        tasks = ("pose_landmarker_full",)
+    for task in tasks:
         with zipfile.ZipFile(ROOT / "models" / f"{task}.task") as bundle:
             for name in OUTPUTS:
                 if task.startswith(name.split("_")[0]):

@@ -165,21 +165,15 @@ On Windows, the booth checks the default GPU for DirectX 12 support in the backg
 - **Full GPU** also moves face, hand and pose tracking to the GPU. The first setup exports the tracking models locally.
 - **Automatic** uses Hybrid when DirectML is installed on Windows and CPU otherwise. It never initiates an install.
 
-On Windows with AMD Ryzen AI, select **CPU** and check **Use NPU** to test the bundled hand model as well. The active model count depends on your hardware and base mode. If the NPU fails, the booth retries using the base mode. If DirectML fails, CPU takes over.
+On Windows with AMD Ryzen AI, select **CPU** and check **Use NPU** to test the bundled hand and pose models. The active model count depends on your hardware and base mode. If the NPU fails, the booth retries using the base mode. If DirectML fails, CPU takes over.
 
 LibreFace and EmotiEffLib can run in parallel when one uses the NPU and the other uses the CPU or DirectML. With CPU + NPU on AMD, YOLO11n can use a separate process alongside tuned hand or pose tracking. This can reduce waiting time at the cost of extra memory.
 
 **Palm detection on AMD Windows.** When setting up the tuned NPU hand model, the launcher also tries to install OpenVINO in the project virtual environment. Palm detection uses the original FP32 model on one CPU thread. If OpenVINO is unavailable or fails, ONNX Runtime handles the same frame and subsequent frames until the hand tracker is reloaded. To use ONNX Runtime from the start, run `set "MEME_BOOTH_OPENVINO_PALM=0"` in Command Prompt before launching the booth. This keeps NPU hand landmarks enabled. Performance depends on hardware.
 
-**Optional Pose Tail 194 on AMD Windows.** With the pose networks exported by [Full GPU setup](docs/acceleration.md), replace `<tail194-model>` with the local path to your tuned Tail 194 ONNX file. Run the following command from the repository root using Command Prompt. The weights and validation report stay local.
+**Bundled Pose Tail 194 on AMD Windows.** Select **CPU** and enable **Use NPU** or run `run.bat --setup-only --npu` to prepare the models without opening a camera. Setup exports the CPU pose networks from MediaPipe and checks [Tail 194](licenses/pose-landmarks.md) on your NPU. No training or Full GPU setup is needed. The report stays on this machine. If upgrading from Tail 44, you can keep the old files.
 
-```bat
-.venv\Scripts\python.exe -m scripts.tune_landmarks install-pose pose --candidate "<tail194-model>"
-```
-
-If you previously installed Tail 44, run the command with the Tail 194 weights. The app now looks for `models/pose_landmarks_tail194_v1.onnx` and its own validation report. You can leave the old files in place.
-
-After validation, restart the booth and select **CPU** with **Use NPU**. Single-person video uses CPU pose detection and shares the NPU with hand tracking. Uncertain or extreme-depth predictions are checked again on CPU. A fully qualified pose group takes priority. Still images, two-person mode and other backends keep their existing routes. [Compare performance on your machine](docs/benchmarking.md) before relying on a speedup. To keep the other NPU models and skip Tail 194, run `set "MEME_BOOTH_NPU_POSE=0"` in Command Prompt before starting the booth in that window.
+For single-person video, the CPU locates the person and rechecks uncertain or extreme-depth predictions. A qualified full pose group takes priority. If Tail 194 fails validation, the booth keeps CPU pose tracking and other qualified models. [Compare performance on your machine](docs/benchmarking.md) before relying on a speedup. To keep the other NPU models and skip Tail 194, run `set "MEME_BOOTH_NPU_POSE=0"` in Command Prompt before starting the booth in that window.
 
 See the [acceleration guide](docs/acceleration.md) for supported hardware, command-line options and camera-free tests.
 

@@ -73,14 +73,18 @@ class NpuSetup:
         self.provider = backend.npu_provider
         self.phase = "ready" if backend.npu_models else "detecting"
         self.index = 0
-        self.hand_attempted = False
+        self.landmarks_attempted = False
 
     def needs_setup(self):
         models = self.backend.npu_models
-        return not models or (
-            self.provider == npu.VITIS and self.backend.requested == "cpu"
-            and not self.hand_attempted and npu.TUNED_HAND not in models
-            and "hand" not in npu.qualified_landmarks(models)
+        if not models:
+            return True
+        if self.provider != npu.VITIS or self.backend.requested != "cpu" or self.landmarks_attempted:
+            return False
+        ready = npu.qualified_landmarks(models)
+        return (npu.TUNED_HAND not in models and "hand" not in ready) or (
+            os.environ.get("MEME_BOOTH_NPU_POSE") != "0"
+            and npu.TUNED_POSE not in models and "pose" not in ready
         )
 
     def start(self):
@@ -138,10 +142,10 @@ class NpuSetup:
                     self.phase = "failed"
                     return
             if self.provider == npu.VITIS and self.backend.requested == "cpu":
-                from run import ensure_tuned_hand
-                self.phase = "hands"
-                ensure_tuned_hand(Path(sys.executable))
-                self.hand_attempted = True
+                from run import ensure_tuned_landmarks
+                self.phase = "landmarks"
+                ensure_tuned_landmarks(Path(sys.executable))
+                self.landmarks_attempted = True
                 if self.closed.is_set():
                     return
             self.phase = "loading"

@@ -65,10 +65,10 @@ With AMD Vitis AI, CPU mode can offload parts of YOLO11n. Attention and box deco
 
 The NPU and GPU use separate processes, which can increase memory use. Moving a model to the NPU releases its CPU and DirectML sessions. If a session fails, the booth retries that input using the base mode. A worker crash or timeout affects all models on that worker. Uncheck the box to return models to that mode manually. If DirectML fails, CPU takes over the GPU work. The first frame after a switch can take longer while models reload. Performance depends on hardware and drivers.
 
-## Hand tracking on AMD
+## Hand and pose tracking on AMD
 
-**CPU + NPU hand tracking on AMD Windows PCs.** The repository includes the [tuned hand model](../licenses/hand-landmarks.md). Select CPU and check **Use NPU (experimental)** or run `run.bat --setup-only --npu`. Once a core model qualifies on Vitis AI, setup exports two hand networks from the downloaded MediaPipe bundle and tests the tuned model and CPU retries locally. It saves the result in `models/hand_landmarks_tuned_v1.json`. You can get three active models if LibreFace AU, YOLO11n and hand landmarks all pass. If the hand test fails, the other eligible models remain available. No training tools are required.
+On AMD Windows, select **CPU** and check **Use NPU (experimental)** or run `run.bat --setup-only --npu`. Once a core model qualifies on Vitis AI, setup exports the required CPU networks from the downloaded MediaPipe bundles and independently checks the [hand model](../licenses/hand-landmarks.md) and [Pose Tail 194](../licenses/pose-landmarks.md) with CPU retries. No training tools are needed. Both models can run alongside LibreFace AU and YOLO11n if all four qualify.
 
-In single-person video the CPU finds palms, the NPU predicts landmarks alongside face and pose processing, and CPU rechecks uncertain crops. An already qualified full hand group takes priority. Missing or stale files and tracking failures fall back to MediaPipe. Hybrid, Full GPU, Automatic, still images and two-person detection keep their existing routes.
+The reports `models/hand_landmarks_tuned_v1.json` and `models/pose_landmarks_tail194_v1.json` are local to each machine. A failed check leaves the other qualified models available. For single-person video the CPU detects palms and people, and rechecks uncertain landmarks or extreme pose depth. A fully qualified tracker group takes priority. Missing or stale models and tracking failures fall back to MediaPipe. Hybrid, Full GPU, Automatic, still images and two-person detection keep their existing routes.
 
 See [benchmarks and model tuning](benchmarking.md).
