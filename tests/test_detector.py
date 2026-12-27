@@ -2190,6 +2190,43 @@ def test_face_normalization():
     assert np.array_equal(actual, rgb.transpose(2, 0, 1)[None])
 
 
+def test_npu_face_lens():
+    from unittest.mock import Mock
+    from meme_filter.npu_lens import BOUNDARY, LensSession, check_thresholds, needs_retry, validation_feeds
+
+    def logits(p):
+        return np.log(np.array([[1 - p, p]], dtype=np.float32))
+
+    for score in (.5, .815, .825, .935, .945):
+        assert needs_retry(logits(score))
+    assert needs_retry(np.array([[-.04, .04]], np.float32))
+    for score in (.01, .7, .89, .99):
+        assert not needs_retry(logits(score))
+    for threshold in (.82, .94):
+        with np.testing.assert_raises(ValueError):
+            check_thresholds(logits(threshold + .001), logits(threshold - .001))
+    with np.testing.assert_raises(ValueError):
+        needs_retry(np.array([[np.nan, 0]], np.float32))
+
+    session = LensSession.__new__(LensSession)
+    session.prefix, session.cpu, session.tail = Mock(), Mock(), Mock()
+    session.retries = 0
+    features = np.ones((1, 256, 8, 8), np.float32)
+    session.prefix.run.return_value = [features]
+    session.tail.run.side_effect = [[logits(.99)], [logits(.818)]]
+    session.cpu.run.return_value = [logits(.823)]
+    feed = {"input": np.ones((1, 3, 256, 256), np.float32)}
+    cases = validation_feeds([feed])
+    assert len(cases) == 9 and feed["input"].min() == 1
+    assert np.array_equal(session.run(["tongue"], feed)[0], logits(.99))
+    session.cpu.run.assert_not_called()
+    session.tail.run.assert_called_once_with(["tongue"], {BOUNDARY: features})
+    assert np.array_equal(session.run(["tongue"], feed)[0], logits(.823))
+    session.cpu.run.assert_called_once_with(["tongue"], feed)
+    assert session.retries == 1
+    print("[PASS] Face Lens threshold checks and same-crop retries verified")
+
+
 def test_adaptive_object_scans():
     from concurrent.futures import Future
     from types import SimpleNamespace
@@ -3357,6 +3394,59 @@ def test_npu_backend():
                 assert backend.run("yolo11n.onnx", None, {}) == ["npu"]
                 backend.close()
 
+            with patch("meme_filter.onnx_utils.qualified", return_value={CORE_MODELS[0]: VITIS, npu.LENS: VITIS}):
+                lens = Mock()
+                lens.load_info.side_effect = worker.load_info.side_effect
+                lens.run.side_effect = TimeoutError("Face Lens stall")
+                spawn.side_effect = [worker, lens]
+                backend = InferenceBackend("cpu", models, npu=True)
+                backend.load(models / npu.LENS)
+                assert backend.npu_model_count == 2
+                assert backend.run(npu.LENS, ["tongue"], {}) == ["cpu"]
+                assert backend.npu_enabled and backend.npu_model_count == 1
+                assert backend.run(CORE_MODELS[0], None, {}) == ["npu"]
+                lens.close.assert_called_once()
+                backend.close()
+                spawn.side_effect = None
+
+            # YOLO and Face Lens share one buffer. Model failures are local, process failures are not.
+            with patch("meme_filter.onnx_utils.qualified",
+                       return_value={CORE_MODELS[0]: VITIS, npu.LENS: VITIS, "yolo11n.onnx": VITIS}):
+                for failure in (ModelError("bad session"), TimeoutError("stalled worker")):
+                    aux = Mock()
+                    aux.load_info.side_effect = worker.load_info.side_effect
+                    spawn.side_effect = [worker, aux]
+                    backend = InferenceBackend("cpu", models, npu=True)
+                    backend.load(models / npu.LENS)
+                    backend.load(models / "yolo11n.onnx")
+                    assert backend.npu_model_count == 3 and aux.load_info.call_count == 2
+                    entered.clear()
+                    release.clear()
+                    aux.run.side_effect = blocked_run
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        scan = pool.submit(backend.run, "yolo11n.onnx", None, {})
+                        try:
+                            assert entered.wait(2)
+                            tongue = pool.submit(backend.run, npu.LENS, ["tongue"], {})
+                            assert backend._aux_lock.locked()
+                            assert backend.run(CORE_MODELS[0], None, {}) == ["npu"]
+                            assert aux.run.call_count == 1
+                        finally:
+                            release.set()
+                        assert scan.result() == tongue.result() == ["npu"]
+                    aux.run.side_effect = [failure, ["npu"]]
+                    assert backend.run(npu.LENS, ["tongue"], {}) == ["cpu"]
+                    if isinstance(failure, ModelError):
+                        aux.close.assert_not_called()
+                        assert backend.run("yolo11n.onnx", None, {}) == ["npu"]
+                    else:
+                        aux.close.assert_called_once()
+                        assert backend.run("yolo11n.onnx", None, {}) == ["cpu"]
+                    assert backend.run(CORE_MODELS[0], None, {}) == ["npu"]
+                    backend.close()
+                    aux.close.assert_called_once()
+                spawn.side_effect = None
+
             # Blocking object detection must leave both expression engines free.
             with (
                 patch("meme_filter.onnx_utils.qualified",
@@ -3388,14 +3478,14 @@ def test_npu_backend():
                     assert scan.result() == ["npu"]
                 yolo.run.side_effect = TimeoutError("YOLO stall")
                 assert backend.run("yolo11n.onnx", None, {}) == ["cpu"]
-                assert backend._yolo_worker is None and backend.npu_enabled
+                assert backend._aux_worker is None and backend.npu_enabled
                 assert backend.run(CORE_MODELS[0], None, {}) == ["npu"]
                 backend.set_npu(False)
                 assert not backend.can_overlap(*CORE_MODELS[:2])
                 yolo.close.assert_called_once()
                 spawn.side_effect = [worker, RuntimeError("No second worker")]
                 backend.set_npu(True)
-                assert backend._yolo_worker is None
+                assert backend._aux_worker is None
                 assert backend.run("yolo11n.onnx", None, {}) == ["npu"]
                 backend.close()
     print("[PASS] NPU verification, fingerprint cache, partial/landmark offload, auto & fallback verified")
@@ -4263,6 +4353,7 @@ if __name__ == "__main__":
     test_photobooth_strip()
     test_animated_media()
     test_face_normalization()
+    test_npu_face_lens()
     test_adaptive_object_scans()
     test_backend_launcher()
     test_inference_backend()

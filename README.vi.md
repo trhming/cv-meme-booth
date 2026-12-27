@@ -163,7 +163,9 @@ Trên Windows, ứng dụng tự kiểm tra GPU mặc định có hỗ trợ Dir
 
 Trên Windows dùng AMD Ryzen AI, chọn **CPU** và tích **Dùng NPU** để kiểm tra các model tay và tư thế đi kèm. Số model được bật tùy máy và chế độ đã chọn. Nếu NPU gặp lỗi, ứng dụng thử lại bằng chế độ chính. Nếu DirectML gặp lỗi, CPU tiếp quản.
 
-LibreFace và EmotiEffLib có thể chạy song song khi một model dùng NPU và model còn lại dùng CPU hoặc DirectML. Với CPU + NPU trên AMD, YOLO11n có thể chạy trong tiến trình riêng khi dùng model tay hoặc tư thế đã tinh chỉnh. Cách này có thể giảm thời gian chờ và dùng thêm bộ nhớ.
+**Face Lens trên AMD Ryzen AI.** Khi chọn **CPU** và bật **Dùng NPU**, ứng dụng có thể chạy phần đầu model nhận diện thè lưỡi trên NPU. Khi cả Face Lens và YOLO11n đạt chuẩn, hai model chạy luân phiên trong cùng một tiến trình để tiết kiệm RAM. CPU xử lý phần cuối và kiểm tra lại cùng vùng mặt khi kết quả gần ngưỡng. Model chỉ chạy khi miệng mở. Nếu đã thiết lập NPU ở phiên bản cũ, chạy `run.bat --setup-only --npu` để kiểm tra lại mà không mở camera.
+
+LibreFace và EmotiEffLib có thể chạy song song khi một model dùng NPU và model còn lại dùng CPU hoặc DirectML. Với CPU + NPU trên AMD, ứng dụng có thể chạy nhận diện vật thể và thè lưỡi song song với theo dõi tay và tư thế.
 
 **Phát hiện lòng bàn tay trên Windows dùng AMD.** Khi thiết lập model tay đã tinh chỉnh cho NPU, trình khởi chạy cũng thử cài OpenVINO vào môi trường ảo của dự án. OpenVINO chạy model FP32 gốc trên một luồng CPU. Nếu OpenVINO không khả dụng hoặc gặp lỗi, ONNX Runtime xử lý ngay khung hình đó và các khung hình tiếp theo cho đến khi bộ theo dõi tay được nạp lại. Để dùng ONNX Runtime từ đầu, chạy `set "MEME_BOOTH_OPENVINO_PALM=0"` trong Command Prompt trước khi mở ứng dụng. Các mốc bàn tay vẫn chạy trên NPU. Hiệu năng tùy cấu hình máy.
 

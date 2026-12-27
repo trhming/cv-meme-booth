@@ -173,7 +173,9 @@ On Windows, the booth checks the default GPU for DirectX 12 support in the backg
 
 On Windows with AMD Ryzen AI, select **CPU** and check **Use NPU** to test the bundled hand and pose models. The active model count depends on your hardware and base mode. If the NPU fails, the booth retries using the base mode. If DirectML fails, CPU takes over.
 
-LibreFace and EmotiEffLib can run in parallel when one uses the NPU and the other uses the CPU or DirectML. With CPU + NPU on AMD, YOLO11n can use a separate process alongside tuned hand or pose tracking. This can reduce waiting time at the cost of extra memory.
+**Face Lens on AMD Ryzen AI.** With **CPU** and **Use NPU** selected, the NPU can run the first part of the tongue detector. Face Lens shares a worker with YOLO11n when both qualify, saving memory. The two models run one at a time in that worker. The CPU runs the final layers and rechecks the same face crop when the result is uncertain. The detector runs only when the mouth is open. If you previously set up the NPU on an older version, run `run.bat --setup-only --npu` to recheck models without opening the camera.
+
+LibreFace and EmotiEffLib can run in parallel when one uses the NPU and the other uses the CPU or DirectML. On AMD with CPU + NPU, the booth can run object and tongue detection separately from hand and pose tracking.
 
 **Palm detection on AMD Windows.** When setting up the tuned NPU hand model, the launcher also tries to install OpenVINO in the project virtual environment. Palm detection uses the original FP32 model on one CPU thread. If OpenVINO is unavailable or fails, ONNX Runtime handles the same frame and subsequent frames until the hand tracker is reloaded. To use ONNX Runtime from the start, run `set "MEME_BOOTH_OPENVINO_PALM=0"` in Command Prompt before launching the booth. This keeps NPU hand landmarks enabled. Performance depends on hardware.
 

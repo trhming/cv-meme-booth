@@ -10,7 +10,7 @@ from pathlib import Path
 import onnxruntime as ort
 
 from meme_filter.npu import (
-    LANDMARK_FILES, LANDMARK_GROUPS, TUNED_HAND, TUNED_POSE, VITIS, model_path, qualified, qualified_landmarks,
+    LANDMARK_FILES, LANDMARK_GROUPS, LENS, TUNED_HAND, TUNED_POSE, VITIS, model_path, qualified, qualified_landmarks,
     tuned_hand_ready, tuned_pose_ready,
 )
 from meme_filter.directml import BACKENDS, ROOT, DirectMLWorker, ModelError, landmark_paths, landmarks_ready, runtime_dir
@@ -42,11 +42,12 @@ class InferenceBackend:
 
     def __init__(self, requested: str = "cpu", models_dir: Path = ROOT / "models", *, npu=False):
         self._models_dir = models_dir
-        # When nesting locks, acquire base, shared NPU, then YOLO in that order.
+        # When nesting locks, acquire base, shared NPU, then auxiliary NPU in that order.
         self._lock = threading.Lock()
         self._npu_lock = threading.Lock()
-        self._yolo_lock = threading.Lock()
-        self._yolo_worker = None
+        self._aux_lock = threading.Lock()
+        self._aux_worker = None
+        self._aux_models = set()
         self._switch_lock = threading.RLock()
         self._models: dict[str, tuple[Path, int]] = {}
         self._cpu_sessions: dict[str, ort.InferenceSession] = {}
@@ -70,6 +71,8 @@ class InferenceBackend:
         # Leave that work on DirectML rather than moving the tail back to CPU.
         if self._worker is not None and models.get(YOLO) == VITIS:
             del models[YOLO]
+        if self.requested != "cpu" and models.get(LENS) == VITIS:
+            del models[LENS]
         ready = qualified_landmarks(models, self._models_dir)
         for group, files in LANDMARK_GROUPS.items():
             if group not in ready:
@@ -98,24 +101,39 @@ class InferenceBackend:
             self.npu_load_failures.add(name)
             log.warning("Skipping NPU model %s: %s", name, exc)
 
-    def _load_yolo(self, worker, inputs):
-        # Vitis leaves part of YOLO on CPU. Give it a separate buffer so that
-        # decoding boxes doesn't serialize landmark requests on the video path.
-        provider = self.npu_models.get(YOLO)
-        if provider is None:
-            return None
-        if provider == VITIS and self.requested == "cpu" and (TUNED_HAND in inputs or TUNED_POSE in inputs):
-            dedicated = None
-            try:
-                dedicated = DirectMLWorker(npu=True)
-                self._load_npu_input(dedicated, YOLO, provider, inputs)
-                if YOLO in inputs:
-                    return dedicated
-            except Exception as exc:
-                log.warning("Using the shared NPU worker for YOLO: %s", exc)
-            self._close_worker(dedicated)
-        self._load_npu_input(worker, YOLO, provider, inputs)
-        return None
+    def _load_auxiliary(self, worker, inputs):
+        # One extra process keeps intermittent scans off the landmark worker.
+        # It owns one tensor buffer, so both models must use the same lock.
+        separate = self.requested == "cpu" and (
+            TUNED_HAND in inputs or TUNED_POSE in inputs or self.npu_models.get(LENS) == VITIS
+        )
+        auxiliary = []
+        for name in (YOLO, LENS):
+            provider = self.npu_models.get(name)
+            if separate and provider == VITIS:
+                auxiliary.append(name)
+            elif provider:
+                self._load_npu_input(worker, name, provider, inputs)
+        if not auxiliary:
+            return None, set()
+
+        extra = None
+        loaded = {}
+        try:
+            extra = DirectMLWorker(npu=True)
+            for name in auxiliary:
+                self._load_npu_input(extra, name, VITIS, loaded)
+            if loaded:
+                inputs.update(loaded)
+                return extra, set(loaded)
+        except Exception as exc:
+            log.warning("Auxiliary NPU worker unavailable: %s", exc)
+            self.npu_load_failures.update(auxiliary)
+        self._close_worker(extra)
+        # Keep YOLO available on the primary worker, but leave Face Lens retries on CPU.
+        if YOLO in auxiliary:
+            self._load_npu_input(worker, YOLO, VITIS, inputs)
+        return None, set()
 
     def set_npu(self, enabled: bool):
         """Change only the overlay. Keep the base backend available for retries."""
@@ -134,12 +152,13 @@ class InferenceBackend:
             if not self.npu_models:
                 log.warning("No eligible NPU models. Run setup with --setup-only --npu.")
                 return
-            worker = yolo_worker = pipeline = hand_pipeline = pose_pipeline = None
+            worker = pipeline = hand_pipeline = pose_pipeline = None
+            extra = None
             inputs = {}
             try:
                 worker = DirectMLWorker(npu=True)
                 for name, provider in self.npu_models.items():
-                    if name != YOLO:
+                    if name not in (YOLO, LENS):
                         self._load_npu_input(worker, name, provider, inputs)
                 groups = qualified_landmarks(inputs)
                 incomplete = [name for kind, files in LANDMARK_GROUPS.items() if kind not in groups
@@ -173,19 +192,20 @@ class InferenceBackend:
                         log.warning("Using MediaPipe pose: %s", exc)
                         inputs.pop(TUNED_POSE)
                         worker.unload([TUNED_POSE])
-                yolo_worker = self._load_yolo(worker, inputs)
+                extra, auxiliary = self._load_auxiliary(worker, inputs)
                 if not inputs:
                     raise RuntimeError("No usable NPU sessions")
             except Exception as exc:
-                self._close_worker(yolo_worker)
+                self._close_worker(extra)
                 self._close_worker(worker)
                 self.npu_failed = True
                 log.warning("NPU initialization failed. Keeping %s: %s", self.active, exc)
                 return
-            with self._lock, self._npu_lock, self._yolo_lock:
+            with self._lock, self._npu_lock, self._aux_lock:
                 self._npu_inputs = inputs
                 self._npu_worker = worker
-                self._yolo_worker = yolo_worker
+                self._aux_worker = extra
+                self._aux_models = auxiliary
                 self._npu_pipeline = pipeline
                 self._hand_pipeline = hand_pipeline
                 self._pose_pipeline = pose_pipeline
@@ -210,10 +230,11 @@ class InferenceBackend:
             self._pipeline.last = None
         self._npu_pipeline = None
         self._hand_pipeline = self._pose_pipeline = None
-        with self._yolo_lock:
+        with self._aux_lock:
             self._npu_inputs = {}
-            yolo, self._yolo_worker = self._yolo_worker, None
-            self._close_worker(yolo)
+            self._aux_models.clear()
+            self._close_worker(self._aux_worker)
+            self._aux_worker = None
         worker, self._npu_worker = self._npu_worker, None
         self._close_worker(worker)
 
@@ -443,12 +464,12 @@ class InferenceBackend:
         # holding the NPU buffer, including when retrying a failed request.
         while True:
             on_npu = name in self._npu_inputs
-            dedicated = self._yolo_worker if name == YOLO else None
-            lock = self._yolo_lock if dedicated is not None else self._npu_lock
+            dedicated = self._aux_worker if name in self._aux_models else None
+            lock = self._aux_lock if dedicated is not None else self._npu_lock
             with lock if on_npu else self._lock:
                 if self._closed:
                     raise RuntimeError("Inference backend is closed")
-                if name == YOLO and dedicated is not self._yolo_worker:
+                if dedicated is not (self._aux_worker if name in self._aux_models else None):
                     continue
                 if on_npu != (name in self._npu_inputs):
                     continue  # Routing changed while waiting for the worker.
@@ -471,12 +492,19 @@ class InferenceBackend:
 
             with self._lock, self._npu_lock:
                 if dedicated is not None:
-                    with self._yolo_lock:
-                        if dedicated is self._yolo_worker:
-                            self._npu_inputs.pop(name, None)
-                            self._yolo_worker = None
-                            self._close_worker(dedicated)
-                            log.warning("YOLO worker failed. Retrying on %s: %s", self.active, failure)
+                    with self._aux_lock:
+                        if dedicated is self._aux_worker and name in self._aux_models:
+                            if isinstance(failure, ModelError):
+                                self._aux_models.remove(name)
+                                self._npu_inputs.pop(name, None)
+                            else:
+                                for affected in self._aux_models:
+                                    self._npu_inputs.pop(affected, None)
+                                self._aux_models.clear()
+                            if not self._aux_models:
+                                self._aux_worker = None
+                                self._close_worker(dedicated)
+                            log.warning("%s failed. Retrying on %s: %s", name, self.active, failure)
                     continue
                 if worker is not self._npu_worker or name not in self._npu_inputs:
                     continue

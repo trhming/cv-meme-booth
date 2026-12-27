@@ -34,7 +34,9 @@ run.bat --setup-only --backend full-gpu
 
 LibreFace and EmotiEffLib can run in parallel when one uses the NPU and the other uses the CPU or DirectML. The speedup depends on the hardware.
 
-In CPU mode with AMD Vitis AI, the booth starts a separate YOLO11n process when a tuned hand or pose tracker is loaded. This uses additional memory and lets landmark requests proceed while YOLO decodes detections. If the extra process cannot start, YOLO shares the existing worker. If it fails during inference, the booth retries that scan on the base backend.
+CPU mode with AMD Vitis AI uses at most two NPU workers. The main worker runs LibreFace and tracking. When Face Lens qualifies or a tuned hand or pose tracker loads, a second worker handles qualified YOLO11n and Face Lens sessions. These models share a buffer and run one at a time. If that worker cannot start, YOLO11n can use the main worker and Face Lens stays on CPU.
+
+On AMD Windows, after installing the converter, run `.venv\Scripts\python.exe -m meme_filter.npu --models face_lens_student.onnx` to recheck Face Lens alone. Setup builds both parts in the local cache. The CPU runs the FP32 tail. A model error moves just that model to CPU. If the auxiliary worker exits, both models fall back to CPU while the main worker stays active.
 
 | Operating system | Hardware | Provider |
 | --- | --- | --- |

@@ -304,7 +304,7 @@ class DualFaceExpressionAnalyzer:
         tongue_path = self.models_dir / "face_lens_student.onnx"
         self._tongue_name = tongue_path.name
         if tongue_path.exists():
-            self._tongue_in, _ = self.backend.load(tongue_path, num_threads)
+            self._tongue_in, _ = self.backend.load(tongue_path, 1)
 
     @property
     def has_emotion_model(self) -> bool:

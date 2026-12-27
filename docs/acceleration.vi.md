@@ -34,7 +34,9 @@ run.bat --setup-only --backend full-gpu
 
 LibreFace và EmotiEffLib có thể chạy song song khi một model dùng NPU và model còn lại dùng CPU hoặc DirectML. Mức tăng tốc tùy thuộc phần cứng.
 
-Ở chế độ CPU với AMD Vitis AI, ứng dụng mở tiến trình YOLO11n riêng khi đã nạp model tay hoặc tư thế đã tinh chỉnh. Cách này dùng thêm bộ nhớ và cho phép tiếp tục theo dõi các điểm mốc trong lúc YOLO giải mã kết quả. Nếu không mở được tiến trình riêng, YOLO dùng chung tiến trình NPU hiện có. Nếu tiến trình riêng gặp lỗi khi suy luận, ứng dụng chạy lại lượt quét đó bằng chế độ chính.
+Với CPU và AMD Vitis AI, ứng dụng dùng tối đa hai tiến trình NPU. Tiến trình chính xử lý LibreFace và các model theo dõi. Khi Face Lens đạt chuẩn hoặc có model tay hay tư thế đã tinh chỉnh, tiến trình thứ hai xử lý các model đạt chuẩn trong nhóm YOLO11n và Face Lens. Hai model dùng chung bộ đệm nên chạy lần lượt. Nếu không khởi động được tiến trình thứ hai, YOLO11n có thể dùng tiến trình chính và Face Lens chạy trên CPU.
+
+Trên Windows dùng AMD, chạy `.venv\Scripts\python.exe -m meme_filter.npu --models face_lens_student.onnx` để chỉ kiểm tra lại Face Lens sau khi đã cài bộ chuyển đổi. Ứng dụng tạo hai phần model trong bộ nhớ đệm cục bộ. CPU chạy phần cuối FP32. Nếu một model gặp lỗi, chỉ model đó chuyển về CPU. Nếu cả tiến trình phụ dừng, CPU tiếp quản cả hai model và tiến trình chính vẫn hoạt động.
 
 | Hệ điều hành | Phần cứng | Provider |
 | --- | --- | --- |

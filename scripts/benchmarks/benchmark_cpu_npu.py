@@ -90,8 +90,10 @@ def run(args, profile):
     try:
         backend = det.backend
         worker = backend._npu_worker
-        yolo_worker = backend._yolo_worker
+        aux_worker = backend._aux_worker
         expected = {"libreface_au_encoder.onnx", "yolo11n.onnx"} if args.mode != "cpu" else set()
+        if args.mode != "cpu" and npu.LENS in backend.npu_models:
+            expected.add(npu.LENS)
         if args.mode in ("parallel", "pose"):
             expected.add(npu.TUNED_HAND)
         pose = None
@@ -134,7 +136,7 @@ def run(args, profile):
             latencies = []
             faces = 0
             n = args.seconds * (fps or 30)
-            start_cpu = cpu_time(worker, yolo_worker)
+            start_cpu = cpu_time(worker, aux_worker)
             start = time.perf_counter()
             for i in range(n):
                 delay = start + i/fps - time.perf_counter() if fps else 0
@@ -151,13 +153,13 @@ def run(args, profile):
             if fps:
                 time.sleep(max(0, start + n/fps - time.perf_counter()))
             elapsed = time.perf_counter()-start
-            consumed = cpu_time(worker, yolo_worker)-start_cpu
+            consumed = cpu_time(worker, aux_worker)-start_cpu
             if (backend._npu_worker is not worker or set(backend._npu_inputs) != expected
-                    or backend._yolo_worker is not yolo_worker or (pose and pose.failures)
+                    or backend._aux_worker is not aux_worker or (pose and pose.failures)
                     or (adapter and (adapter.failures or (args.mode == "hands" and not backend._npu_pipeline)))):
                 raise RuntimeError("Backend changed while benchmarking")
             row = dict(mode=args.mode, opencv_threads=args.opencv_threads,
-                       separate_yolo=yolo_worker is not None, fps=fps, scene=scene, frames=n, actual_fps=n/elapsed,
+                       separate_yolo="yolo11n.onnx" in backend._aux_models, fps=fps, scene=scene, frames=n, actual_fps=n/elapsed,
                        cpu_ms=1000*consumed/n, cpu_pct=100*consumed/elapsed/os.cpu_count(),
                        p50_ms=float(np.median(latencies)), p95_ms=float(np.percentile(latencies,95)),
                        hands=hands, faces=faces, poses=poses, labels=labels, models=dict(counts),

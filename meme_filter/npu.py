@@ -28,6 +28,7 @@ CORE_MODELS = (
     "yolo11n.onnx",
 )
 MODELS = CORE_MODELS
+LENS = "face_lens_student.onnx"
 LANDMARK_FILES = tuple(f"{name}.onnx" for name in LANDMARK_MODELS)
 LANDMARK_GROUPS = {
     kind: tuple(name for name in LANDMARK_FILES if name.startswith(kind + "_"))
@@ -347,8 +348,11 @@ def _prepare_vitis_qdq(src: Path, key: str) -> Path:
     import onnxruntime as ort
     from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantType, quantize_static
 
+    from meme_filter import npu_lens
+
     target = _qdq_path(src, key)
-    if target.is_file() and target.stat().st_size > 0:
+    if (target.is_file() and target.stat().st_size > 0
+            and (src.name != LENS or npu_lens.tail_path(target).is_file())):
         return target
 
     model = onnx.load(str(src))
@@ -376,7 +380,7 @@ def _prepare_vitis_qdq(src: Path, key: str) -> Path:
     tmp_qdq = target.with_name(f".tmp-{os.getpid()}-{target.name}")
     try:
         onnx.save(model, str(tmp_static))
-        if src.name == "face_lens_student.onnx":
+        if src.name == LENS:
             # Only the tongue head is consumed. Fold constant FP16 weight casts before QDQ.
             from onnx.utils import Extractor
             model = Extractor(model).extract_model([model.graph.input[0].name], ["tongue"])
@@ -390,6 +394,9 @@ def _prepare_vitis_qdq(src: Path, key: str) -> Path:
         inp = cpu.get_inputs()[0]
         shape = [dim if isinstance(dim, int) and dim > 0 else 1 for dim in inp.shape]
         samples = _samples(src, inp.name, shape)
+        if src.name == LENS:
+            npu_lens.prepare(tmp_static, target, samples)
+            return target
         if per_channel_landmark:
             import numpy as np
             samples += [{inp.name: np.flip(f[inp.name], axis=2).copy()} for f in samples]
@@ -595,13 +602,19 @@ def open_session(path: Path):
         else:
             model_to_load = path
             cache_key = base_key
-    opts = make_onnx_session_options(2)
+    split_lens = path.name == LENS and model_to_load != path
+    opts = make_onnx_session_options(1 if split_lens else 2)
     provider, providers = configure(ort, opts, cache_root, cache_key)
     session = ort.InferenceSession(str(model_to_load), sess_options=opts, providers=providers)
     session.disable_fallback()
     if provider not in session.get_providers():
         raise RuntimeError("Provider initialization fell back to CPU")
     inp = session.get_inputs()[0]
+    if split_lens:
+        from meme_filter.npu_lens import LensSession
+        cpu = ort.InferenceSession(str(path), sess_options=make_onnx_session_options(1),
+                                   providers=["CPUExecutionProvider"])
+        session = LensSession(session, model_to_load, cpu)
     return session, {
         "input_name": inp.name,
         "input_shape": inp.shape,
@@ -698,7 +711,8 @@ def verified_session(path: Path, *, trial: Path | None = None):
         cache_key = f"{base_key}-qdq"
         quantized = True
 
-    opts = make_onnx_session_options(2)
+    split_lens = path.name == LENS and quantized
+    opts = make_onnx_session_options(1 if split_lens else 2)
     provider, providers = configure(ort, opts, cache_root, cache_key)
     # Keep temporary profile directory inside cache_root while cwd stays at cache_root
     # so Windows cleans up the temp directory cleanly on exit.
@@ -714,15 +728,19 @@ def verified_session(path: Path, *, trial: Path | None = None):
         inp = session.get_inputs()[0]
         shape = [dim if isinstance(dim, int) and dim > 0 else 1 for dim in inp.shape]
         feeds = _samples(path, inp.name, shape, validation=True)
-        outputs = ["tongue"] if path.name == "face_lens_student.onnx" else None
-        session.run(outputs, feeds[0])
+        outputs = ["tongue"] if path.name == LENS else None
+        session.run(None if split_lens else outputs, feeds[0])
         trace_file = session.end_profiling()
         events = json.loads(Path(trace_file).read_text(encoding="utf-8"))
     cpu = ort.InferenceSession(
         str(path),
-        sess_options=make_onnx_session_options(2),
+        sess_options=make_onnx_session_options(1 if path.name == LENS else 2),
         providers=["CPUExecutionProvider"],
     )
+    if split_lens:
+        from meme_filter.npu_lens import LensSession, check_thresholds, validation_feeds
+        session = LensSession(session, model_to_load, cpu)
+        feeds = validation_feeds(feeds)
     error, cosine = 0.0, 1.0
     rejection = ""
     for i, feed in enumerate(feeds):
@@ -738,9 +756,13 @@ def verified_session(path: Path, *, trial: Path | None = None):
         error, cosine = max(error, drift), min(cosine, similarity)
         if path.name == "yolo11n.onnx":
             _check_detections(actual, reference, i)
+        if split_lens:
+            check_thresholds(actual, reference)
         if path.name in CORE_MODELS[1:3] and actual[0, :8].argmax() != reference[0, :8].argmax():
             raise ValueError("Expression class differs from CPU")
 
+    if split_lens and session.retries > len(feeds) * 0.2:
+        rejection = "Too many Face Lens CPU retries"
     (cpu_ms, cpu_p95), (provider_ms, provider_p95) = _benchmark(cpu, session, outputs, feeds)
     if provider_ms >= cpu_ms:
         rejection = (rejection + ", " if rejection else "") + "Slower than CPU"
@@ -769,6 +791,8 @@ def verified_session(path: Path, *, trial: Path | None = None):
 def fingerprint(path: Path):
     stat = path.stat()
     recipe = RECIPE + "-tracker4" if path.name in LANDMARK_FILES else RECIPE
+    if path.name == LENS and sys.platform == "win32":
+        recipe += "-lens-residual-v1"
     return [stat.st_size, stat.st_mtime_ns, sys.platform, platform.machine(), platform.release(),
             platform.version(), _drivers(), recipe]
 
@@ -807,7 +831,7 @@ def probe(
     report: Path = REPORT,
     *,
     include_landmarks: bool = False,
-    timeout: float = 75.0,
+    timeout: float | None = None,
     only_models: list[str] | None = None,
     progress=None,
 ) -> int:
@@ -842,13 +866,16 @@ def probe(
             print(f"[NPU] Skipping missing model {name}", flush=True)
             continue
         print(f"[NPU] Checking {name} ...", flush=True)
+        limit = timeout if timeout is not None else (180.0 if name == LENS and sys.platform == "win32" else 75.0)
         worker = DirectMLWorker(npu=True)
         try:
-            result = worker.inspect_model(path, timeout=timeout)
+            result = worker.inspect_model(path, timeout=limit)
             results[name] = dict(result, fingerprint=fingerprint(path))
             if result.get("rejection"):
                 print("  Rejected:", result["rejection"], flush=True)
             prec = "INT8" if result.get("quantized") else "FP32"
+            if name == LENS and result["provider"] == VITIS:
+                prec = "A16W8 + FP32"
             print(
                 f"  {result['provider']} [{prec}] {result['nodes']} nodes, "
                 f"err {result['relative_error']:.2%}, cos {result.get('cosine', 0):.4f}, "
@@ -858,7 +885,7 @@ def probe(
                 flush=True,
             )
         except Exception as exc:
-            reason = f"Timeout after {int(timeout)} seconds" if isinstance(exc, TimeoutError) else str(exc)
+            reason = f"Timeout after {int(limit)} seconds" if isinstance(exc, TimeoutError) else str(exc)
             print("  CPU fallback:", reason, flush=True)
             results[name] = {"error": reason}
             if "No compatible NPU provider" in reason:
@@ -892,7 +919,7 @@ def probe(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Qualify ONNX models for NPU execution")
-    parser.add_argument("--timeout", type=float, default=75.0, help="Per-model compile timeout in seconds")
+    parser.add_argument("--timeout", type=float, help="Override per-model compile timeout in seconds")
     parser.add_argument(
         "--include-landmarks",
         action="store_true",
@@ -902,7 +929,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     return probe(
         include_landmarks=args.include_landmarks,
-        timeout=max(10.0, args.timeout),
+        timeout=max(10.0, args.timeout) if args.timeout is not None else None,
         only_models=args.models,
     )
 
