@@ -1,4 +1,4 @@
-"""Offline AdaRound trials for exported landmarks. Never modifies production models or profiles."""
+"""Offline AdaRound trials and explicit installation of locally verified landmark models."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from meme_filter import npu
-from meme_filter.guarded_hands import CpuHands, GuardedHands
+from meme_filter.guarded_hands import CpuHands, CpuPose, GuardedHands, GuardedPose
 
 WORK = ROOT / ".venv" / "landmark-trials"
 
@@ -185,22 +185,24 @@ def evaluate(source, candidate):
     print(result)
 
 
-def hand_cases(crops):
+def landmark_cases(crops):
     import cv2
     import numpy as np
 
+    size = crops.shape[2]
+    center = (size / 2, size / 2)
     yield "original", crops
     yield "stress", stress(crops)
     for angle in (-9, -6, -3, 3, 6, 9):
-        transform = cv2.getRotationMatrix2D((112, 112), angle, 1.)
-        yield "rotation", (cv2.warpAffine(x[0], transform, (224, 224))[None] for x in crops)
+        transform = cv2.getRotationMatrix2D(center, angle, 1.)
+        yield "rotation", (cv2.warpAffine(x[0], transform, (size, size))[None] for x in crops)
     def variations(seed):
         rng = np.random.default_rng(seed)
         for crop in crops:
             for _ in range(100):
-                transform = cv2.getRotationMatrix2D((112, 112), rng.uniform(-15, 15), rng.uniform(.9, 1.1))
+                transform = cv2.getRotationMatrix2D(center, rng.uniform(-15, 15), rng.uniform(.9, 1.1))
                 transform[:, 2] += rng.uniform(-6, 6, 2)
-                image = cv2.warpAffine(crop[0], transform, (224, 224))
+                image = cv2.warpAffine(crop[0], transform, (size, size))
                 yield np.clip(image * float(rng.uniform(.8, 1.2)), 0, 1)[None]
 
     for label, seed in (("extended", 58302), ("new", 91831), ("holdout", 37429)):
@@ -215,7 +217,8 @@ def check_guard(source, worker):
     cpu = ort.InferenceSession(str(source), sess_options=make_onnx_session_options(2),
                                providers=["CPUExecutionProvider"])
     report = {}
-    for label, cases in hand_cases(samples(source, True)):
+    scores = slice(195, 196) if source.name.startswith("pose_") else slice(63, 65)
+    for label, cases in landmark_cases(samples(source, True)):
         row = report.setdefault(label, dict(samples=0, retries=0, raw_mismatches=0, mismatches=0,
                                             max_error=0., min_cosine=1., errors=[]))
         for crop in cases:
@@ -233,8 +236,8 @@ def check_guard(source, worker):
             if reason:
                 row["mismatches"] += 1
                 row["errors"].append(dict(sample=row["samples"], reason=reason, retried=previous != worker.retries,
-                                          npu=raw[63:65].tolist(), cpu=reference[63:65].tolist(),
-                                          final=actual[63:65].tolist()))
+                                          npu=raw[scores].tolist(), cpu=reference[scores].tolist(),
+                                          final=actual[scores].tolist()))
             error = np.linalg.norm(actual - reference) / max(np.linalg.norm(reference), 1e-6)
             cosine = np.dot(actual, reference) / max(np.linalg.norm(actual) * np.linalg.norm(reference), 1e-6)
             row["max_error"] = max(row["max_error"], float(error))
@@ -343,17 +346,18 @@ def benchmark_split(source, candidate, *, guarded=False):
         print(text)
 
 
-def install_hand(source, candidate):
+def install_tuned(source, candidate, group):
     """Validate the complete CPU retry route in isolation before making it available."""
     import shutil
     from meme_filter.directml import DirectMLWorker, landmarks_ready
 
     models = source.parent.parent
-    if sys.platform != "win32" or not landmarks_ready(models, "hand"):
-        raise RuntimeError("Requires Windows and current exported hand models")
-    target = models / npu.TUNED_HAND
+    pose = group == "pose"
+    if sys.platform != "win32" or not landmarks_ready(models, group):
+        raise RuntimeError("Requires Windows and current exported landmark models")
+    target = models / (npu.TUNED_POSE if pose else npu.TUNED_HAND)
     if target.exists() and target.read_bytes() != candidate.read_bytes():
-        raise FileExistsError("A different hand candidate is already installed")
+        raise FileExistsError("A different landmark candidate is already installed")
     with tempfile.TemporaryDirectory(dir=models) as folder:
         staged = target
         if not target.exists():
@@ -363,15 +367,16 @@ def install_hand(source, candidate):
         try:
             info = worker.inspect_model(source, timeout=180, trial=staged)
             if info["provider"] != npu.VITIS or info["rejection"]:
-                raise RuntimeError(f"Hand candidate rejected: {info}")
-            validation = check_guard(source, GuardedHands(CpuHands(models), worker))
+                raise RuntimeError(f"Landmark candidate rejected: {info}")
+            adapter = GuardedPose(CpuPose(models), worker) if pose else GuardedHands(CpuHands(models), worker)
+            validation = check_guard(source, adapter)
         finally:
             worker.close()
         for label, row in validation.items():
             if row["mismatches"] or row["max_error"] > .10 or row["min_cosine"] < .99:
                 raise ValueError(f"CPU retry validation failed for {label}: {row}")
         signature = {name: hashlib.sha256(npu.model_path(models, name).read_bytes()).hexdigest()
-                     for name in npu.LANDMARK_GROUPS["hand"]}
+                     for name in npu.LANDMARK_GROUPS[group]}
         signature[target.name] = hashlib.sha256(staged.read_bytes()).hexdigest()
         report = dict(version=1, signature=signature, fingerprint=npu.fingerprint(staged),
                       cache_key=info["cache_key"], validation=validation)
@@ -385,7 +390,7 @@ def install_hand(source, candidate):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "train", "check", "split", "guard", "install-hand"))
+    parser.add_argument("action", choices=("prepare", "train", "check", "split", "guard", "install-hand", "install-pose"))
     parser.add_argument("group", choices=("hand", "pose"))
     parser.add_argument("--iterations", type=int, default=100)
     parser.add_argument("--cut", type=int, help="Keep nodes from this zero-based index onward in FP32")
@@ -408,10 +413,10 @@ def main():
     else:
         if not args.candidate or not args.candidate.is_file():
             parser.error("An existing --candidate is required")
-        if args.action == "install-hand":
-            if args.group != "hand":
-                parser.error("install-hand requires the hand group")
-            install_hand(source, args.candidate.resolve())
+        if args.action.startswith("install-"):
+            if args.action != "install-" + args.group:
+                parser.error("Installation group mismatch")
+            install_tuned(source, args.candidate.resolve(), args.group)
         elif args.action == "check":
             evaluate(source, args.candidate.resolve())
         else:

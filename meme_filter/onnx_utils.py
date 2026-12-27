@@ -10,12 +10,13 @@ from pathlib import Path
 import onnxruntime as ort
 
 from meme_filter.npu import (
-    LANDMARK_FILES, LANDMARK_GROUPS, TUNED_HAND, VITIS, model_path, qualified, qualified_landmarks,
-    tuned_hand_ready,
+    LANDMARK_FILES, LANDMARK_GROUPS, TUNED_HAND, TUNED_POSE, VITIS, model_path, qualified, qualified_landmarks,
+    tuned_hand_ready, tuned_pose_ready,
 )
 from meme_filter.directml import BACKENDS, ROOT, DirectMLWorker, ModelError, landmark_paths, landmarks_ready, runtime_dir
 
 log = logging.getLogger(__name__)
+YOLO = "yolo11n.onnx"
 
 
 def directml_installed() -> bool:
@@ -41,16 +42,18 @@ class InferenceBackend:
 
     def __init__(self, requested: str = "cpu", models_dir: Path = ROOT / "models", *, npu=False):
         self._models_dir = models_dir
-        # When both are needed, acquire the base lock before the NPU lock.
+        # When nesting locks, acquire base, shared NPU, then YOLO in that order.
         self._lock = threading.Lock()
         self._npu_lock = threading.Lock()
+        self._yolo_lock = threading.Lock()
+        self._yolo_worker = None
         self._switch_lock = threading.RLock()
         self._models: dict[str, tuple[Path, int]] = {}
         self._cpu_sessions: dict[str, ort.InferenceSession] = {}
         self._worker = self._pipeline = None
         self._gpu_deferred = set()
         self._npu_worker = self._npu_pipeline = None
-        self._hand_pipeline = None
+        self._hand_pipeline = self._pose_pipeline = None
         self._npu_inputs = {}
         self.npu_failed = False
         self._closed = False
@@ -63,8 +66,8 @@ class InferenceBackend:
         models = dict(qualified(self._models_dir))
         # Vitis partitions YOLO around the attention block and detection head.
         # Leave that work on DirectML rather than moving the tail back to CPU.
-        if self._worker is not None and models.get("yolo11n.onnx") == VITIS:
-            del models["yolo11n.onnx"]
+        if self._worker is not None and models.get(YOLO) == VITIS:
+            del models[YOLO]
         ready = qualified_landmarks(models, self._models_dir)
         for group, files in LANDMARK_GROUPS.items():
             if group not in ready:
@@ -73,11 +76,42 @@ class InferenceBackend:
         if (self.requested == "cpu" and VITIS in models.values() and "hand" not in ready
                 and tuned_hand_ready(self._models_dir)):
             models[TUNED_HAND] = VITIS
+        if (self.requested == "cpu" and VITIS in models.values() and "pose" not in ready
+                and tuned_pose_ready(self._models_dir)):
+            models[TUNED_POSE] = VITIS
         return models
 
     @property
     def npu_enabled(self):
         return self._npu_worker is not None
+
+    def _load_npu_input(self, worker, name, provider, inputs):
+        try:
+            info = worker.load_info(model_path(self._models_dir, name))
+            if info["provider"] != provider:
+                raise ModelError("NPU provider changed. Repeat NPU setup.")
+            inputs[name] = info["input_name"], info["input_shape"]
+        except ModelError as exc:
+            log.warning("Skipping NPU model %s: %s", name, exc)
+
+    def _load_yolo(self, worker, inputs):
+        # Vitis leaves part of YOLO on CPU. Give it a separate buffer so that
+        # decoding boxes doesn't serialize landmark requests on the video path.
+        provider = self.npu_models.get(YOLO)
+        if provider is None:
+            return None
+        if provider == VITIS and self.requested == "cpu" and (TUNED_HAND in inputs or TUNED_POSE in inputs):
+            dedicated = None
+            try:
+                dedicated = DirectMLWorker(npu=True)
+                self._load_npu_input(dedicated, YOLO, provider, inputs)
+                if YOLO in inputs:
+                    return dedicated
+            except Exception as exc:
+                log.warning("Using the shared NPU worker for YOLO: %s", exc)
+            self._close_worker(dedicated)
+        self._load_npu_input(worker, YOLO, provider, inputs)
+        return None
 
     def set_npu(self, enabled: bool):
         """Change only the overlay. Keep the base backend available for retries."""
@@ -95,18 +129,13 @@ class InferenceBackend:
             if not self.npu_models:
                 log.warning("No eligible NPU models. Run setup with --setup-only --npu.")
                 return
-            worker = pipeline = hand_pipeline = None
+            worker = yolo_worker = pipeline = hand_pipeline = pose_pipeline = None
             inputs = {}
             try:
                 worker = DirectMLWorker(npu=True)
                 for name, provider in self.npu_models.items():
-                    try:
-                        info = worker.load_info(model_path(self._models_dir, name))
-                        if info["provider"] != provider:
-                            raise ModelError("NPU provider changed. Repeat NPU setup.")
-                        inputs[name] = info["input_name"], info["input_shape"]
-                    except ModelError as exc:
-                        log.warning("Skipping NPU model %s: %s", name, exc)
+                    if name != YOLO:
+                        self._load_npu_input(worker, name, provider, inputs)
                 groups = qualified_landmarks(inputs)
                 incomplete = [name for kind, files in LANDMARK_GROUPS.items() if kind not in groups
                               for name in files if name in inputs]
@@ -120,26 +149,41 @@ class InferenceBackend:
                 if TUNED_HAND in inputs:
                     try:
                         from meme_filter.gpu_landmarks import LandmarkPipeline
-                        from meme_filter.guarded_hands import CpuHands, GuardedHands, SharedHandWorker
+                        from meme_filter.guarded_hands import CpuHands, GuardedHands, SharedLandmarkWorker
 
-                        adapter = GuardedHands(CpuHands(self._models_dir), SharedHandWorker(self, worker))
+                        adapter = GuardedHands(CpuHands(self._models_dir), SharedLandmarkWorker(self, worker))
                         hand_pipeline = LandmarkPipeline(adapter, self._models_dir, groups=("hand",))
                     except Exception as exc:
                         log.warning("Using MediaPipe hands: %s", exc)
                         inputs.pop(TUNED_HAND)
                         worker.unload([TUNED_HAND])
+                if TUNED_POSE in inputs:
+                    try:
+                        from meme_filter.gpu_landmarks import LandmarkPipeline
+                        from meme_filter.guarded_hands import CpuPose, GuardedPose, SharedLandmarkWorker
+
+                        adapter = GuardedPose(CpuPose(self._models_dir), SharedLandmarkWorker(self, worker, TUNED_POSE))
+                        pose_pipeline = LandmarkPipeline(adapter, self._models_dir, groups=("pose",))
+                    except Exception as exc:
+                        log.warning("Using MediaPipe pose: %s", exc)
+                        inputs.pop(TUNED_POSE)
+                        worker.unload([TUNED_POSE])
+                yolo_worker = self._load_yolo(worker, inputs)
                 if not inputs:
                     raise RuntimeError("No usable NPU sessions")
             except Exception as exc:
+                self._close_worker(yolo_worker)
                 self._close_worker(worker)
                 self.npu_failed = True
                 log.warning("NPU initialization failed. Keeping %s: %s", self.active, exc)
                 return
-            with self._lock, self._npu_lock:
+            with self._lock, self._npu_lock, self._yolo_lock:
                 self._npu_inputs = inputs
                 self._npu_worker = worker
+                self._yolo_worker = yolo_worker
                 self._npu_pipeline = pipeline
                 self._hand_pipeline = hand_pipeline
+                self._pose_pipeline = pose_pipeline
                 for name in inputs:
                     self._cpu_sessions.pop(name, None)
                 # Destroying one live DirectML session can invalidate other sessions
@@ -160,8 +204,11 @@ class InferenceBackend:
         if self._npu_pipeline is not None and self._pipeline is not None:
             self._pipeline.last = None
         self._npu_pipeline = None
-        self._hand_pipeline = None
-        self._npu_inputs = {}
+        self._hand_pipeline = self._pose_pipeline = None
+        with self._yolo_lock:
+            self._npu_inputs = {}
+            yolo, self._yolo_worker = self._yolo_worker, None
+            self._close_worker(yolo)
         worker, self._npu_worker = self._npu_worker, None
         self._close_worker(worker)
 
@@ -231,7 +278,7 @@ class InferenceBackend:
     def npu_landmark_groups(self):
         models = self._npu_inputs if self.npu_enabled else self.npu_models
         groups = qualified_landmarks(models)
-        return groups | {"hand"} if TUNED_HAND in models else groups
+        return groups | {kind for kind, name in (("hand", TUNED_HAND), ("pose", TUNED_POSE)) if name in models}
 
     @property
     def npu_landmarks_available(self) -> bool:
@@ -286,24 +333,37 @@ class InferenceBackend:
     def parallel_hands(self):
         return self._hand_pipeline if self.requested == "cpu" else None
 
+    @property
+    def parallel_pose(self):
+        return self._pose_pipeline if self.requested == "cpu" else None
+
+    def detect_pose(self, pipeline, rgb, timestamp):
+        return self._detect_guarded(pipeline, rgb, timestamp, "pose", 2, TUNED_POSE)
+
     def detect_hands(self, pipeline, rgb, timestamp):
+        return self._detect_guarded(pipeline, rgb, timestamp, "hand", 1, TUNED_HAND)
+
+    def _detect_guarded(self, pipeline, rgb, timestamp, kind, index, model):
         """An obsolete or failed tracker returns None for same-frame MediaPipe recovery."""
-        if pipeline is not self.parallel_hands:
+        attr = f"_{kind}_pipeline"
+        if pipeline is not getattr(self, attr) or self.requested != "cpu":
             return None
         try:
-            hands = pipeline.detect(rgb, 1, timestamp)[1]
+            items = pipeline.detect(rgb, 1, timestamp)[index]
             if not pipeline.worker.failures:
-                return hands
+                return items if pipeline is getattr(self, attr) else None
         except Exception as exc:
-            log.warning("Hand tracking failed. Retrying with MediaPipe: %s", exc)
+            log.warning("%s tracking failed. Retrying with MediaPipe: %s", kind, exc)
         with self._lock, self._npu_lock:
-            if self._hand_pipeline is pipeline:
-                self._hand_pipeline = None
-                self._npu_inputs.pop(TUNED_HAND, None)
+            if getattr(self, attr) is pipeline:
+                setattr(self, attr, None)
+                self._npu_inputs.pop(model, None)
         return None
 
     def reset_tracking(self):
         with self._lock, self._npu_lock:
+            if self._pose_pipeline is not None:
+                self._pose_pipeline.last = None
             if self._hand_pipeline is not None:
                 self._hand_pipeline.last = None
             if self._npu_pipeline is not None:
@@ -342,8 +402,13 @@ class InferenceBackend:
         """Called with the backend lock held, including the first retry after GPU failure."""
         if name not in self._cpu_sessions:
             path, threads = self._models[name]
+            opts = make_onnx_session_options(threads)
+            if name == "enet_b0_8_va_mtl.onnx":
+                # Each face is submitted separately, even in two-person mode.
+                # A fixed batch lets ORT fold the dynamic padding calculations.
+                opts.add_free_dimension_override_by_name("batch_size", 1)
             self._cpu_sessions[name] = ort.InferenceSession(
-                str(path), sess_options=make_onnx_session_options(threads),
+                str(path), sess_options=opts,
                 providers=["CPUExecutionProvider"],
             )
         return self._cpu_sessions[name]
@@ -366,16 +431,20 @@ class InferenceBackend:
 
     def can_overlap(self, first: str, second: str) -> bool:
         inputs = self._npu_inputs
-        return self._worker is not None and (first in inputs) != (second in inputs)
+        return (first in inputs) != (second in inputs)
 
     def run(self, name: str, outputs, feed):
         # A worker owns one shared buffer. Never wait for another device while
         # holding the NPU buffer, including when retrying a failed request.
         while True:
             on_npu = name in self._npu_inputs
-            with self._npu_lock if on_npu else self._lock:
+            dedicated = self._yolo_worker if name == YOLO else None
+            lock = self._yolo_lock if dedicated is not None else self._npu_lock
+            with lock if on_npu else self._lock:
                 if self._closed:
                     raise RuntimeError("Inference backend is closed")
+                if name == YOLO and dedicated is not self._yolo_worker:
+                    continue
                 if on_npu != (name in self._npu_inputs):
                     continue  # Routing changed while waiting for the worker.
                 if not on_npu:
@@ -389,13 +458,21 @@ class InferenceBackend:
                             self._fallback(name, exc)
                     cpu = self._cpu_session(name)
                     break
-                worker = self._npu_worker
+                worker = dedicated if dedicated is not None else self._npu_worker
                 try:
                     return worker.run(name, outputs, feed)
                 except Exception as exc:
                     failure = exc
 
             with self._lock, self._npu_lock:
+                if dedicated is not None:
+                    with self._yolo_lock:
+                        if dedicated is self._yolo_worker:
+                            self._npu_inputs.pop(name, None)
+                            self._yolo_worker = None
+                            self._close_worker(dedicated)
+                            log.warning("YOLO worker failed. Retrying on %s: %s", self.active, failure)
+                    continue
                 if worker is not self._npu_worker or name not in self._npu_inputs:
                     continue
                 if isinstance(failure, ModelError) and len(self._npu_inputs) > 1:

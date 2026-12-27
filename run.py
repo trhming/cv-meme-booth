@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -302,6 +303,22 @@ def ensure_gpu_landmarks(py: Path, *, hand_only=False):
     print("[ok] Hand landmark models ready" if hand_only else "[ok] Full GPU landmark models ready")
 
 
+def ensure_palm_openvino(py: Path) -> None:
+    """Provision the optional CPU runtime only in the booth virtual environment."""
+    if (os.environ.get("MEME_BOOTH_OPENVINO_PALM") == "0"
+            or py.absolute() != venv_python_path().absolute()
+            or (VENV_DIR / "Lib" / "site-packages" / "openvino" / "__init__.py").is_file()):
+        return
+    try:
+        uv = find_uv()
+        installer = [uv, "pip", "install", "--python", str(py)] if uv else [str(py), "-m", "pip", "install"]
+        # Keep the existing NumPy and ONNX Runtime versions intact.
+        run_cmd(installer + ["--only-binary", ":all:", "--no-deps",
+                             "openvino==2026.5.1", "openvino-telemetry==2026.5.1"])
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        print(f"[warn] OpenVINO install skipped. Keeping ONNX Runtime for palms: {exc}")
+
+
 def ensure_tuned_hand(py: Path) -> None:
     """Qualify the optional hand path independently of the core models."""
     from meme_filter import npu
@@ -311,8 +328,10 @@ def ensure_tuned_hand(py: Path) -> None:
         return
     try:
         models = npu.qualified(MODELS_DIR)
-        if (npu.VITIS not in models.values() or "hand" in npu.qualified_landmarks(models, MODELS_DIR)
-                or npu.tuned_hand_ready(MODELS_DIR)):
+        if npu.VITIS not in models.values() or "hand" in npu.qualified_landmarks(models, MODELS_DIR):
+            return
+        ensure_palm_openvino(py)
+        if npu.tuned_hand_ready(MODELS_DIR):
             return
         ensure_gpu_landmarks(py, hand_only=True)
         run_cmd([str(py), "-m", "scripts.tune_landmarks", "install-hand", "hand",

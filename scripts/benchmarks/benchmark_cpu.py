@@ -34,7 +34,7 @@ def measure(label, operation, seconds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seconds", type=float, default=0.6, help="Minimum seconds per stage")
-    parser.add_argument("--opencv-threads", type=int, default=0, help="0 keeps the OpenCV default")
+    parser.add_argument("--opencv-threads", type=int, default=1, help="OpenCV threads (default: 1, 0 = library default)")
     args = parser.parse_args()
     if args.opencv_threads < 0:
         parser.error("--opencv-threads must be non-negative")

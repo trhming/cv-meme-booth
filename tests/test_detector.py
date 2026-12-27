@@ -2098,7 +2098,7 @@ def test_adaptive_object_scans():
             return future
 
     det = object.__new__(MemeDetector)
-    det.backend = Mock()
+    det.backend = Mock(parallel_pose=None, parallel_hands=None)
     det.face_landmarker = None
     det._bg_pool = ImmediatePool()
     det.video_mode = det.adaptive_objects = True
@@ -2393,7 +2393,7 @@ def test_inference_backend(warning, session):
 
 def test_full_gpu():
     from meme_filter.directml import landmark_paths, landmarks_ready
-    from meme_filter.gpu_landmarks import Region, anchors, weighted_boxes
+    from meme_filter.gpu_landmarks import LandmarkPipeline, Region, anchors, weighted_boxes
     from meme_filter.onnx_utils import InferenceBackend
 
     assert [len(anchors(s)) for s in (128, 192, 224)] == [896, 2016, 2254]
@@ -2404,6 +2404,71 @@ def test_full_gpu():
     scores = np.full(896, -10, np.float32)
     scores[:2] = 5
     assert len(list(weighted_boxes(np.r_[coords.ravel(), scores], 128, .5, .5, 2))) == 1
+
+    # The reused crop must match the original uint8-to-float32 normalization exactly.
+    buffers = {}
+    rng = np.random.default_rng(10)
+    for signed in (True, False):
+        image = rng.integers(0, 256, (180, 160, 3), dtype=np.uint8)
+        crop = roi.crop(image, 64, signed=signed, buffers=buffers)
+        expected = buffers[64][0].astype(np.float32)
+        expected *= (2 if signed else 1) / 255
+        if signed:
+            expected -= 1
+        np.testing.assert_array_equal(crop[0], expected)
+        assert np.shares_memory(crop, buffers[64][1])
+
+    from meme_filter.gpu_landmarks import POSE_FULL_SIZE, compact_pose
+
+    raw = rng.standard_normal(POSE_FULL_SIZE).astype(np.float32)
+    raw[:195].reshape(39, 5)[:, :2] = rng.uniform(10, 245, (39, 2))
+    raw[195] = .95
+    compact = compact_pose(raw)
+    assert compact.shape == (313,)
+    np.testing.assert_array_equal(compact[2:195:5], raw[2:195:5])
+    np.testing.assert_array_equal(compact[196:], raw[-117:])
+    assert not np.array_equal(raw[:195], compact[:195])
+    tracker = LandmarkPipeline(Mock(), Path("models"), groups=("pose",))
+    tracker.single_video = False
+    tracker.worker.run.side_effect = [[raw.copy()], [compact.copy()]]
+    reference = tracker.predict(image, "pose", roi)
+    actual = tracker.predict(image, "pose", roi)
+    np.testing.assert_array_equal(reference[0].center, actual[0].center)
+    assert reference[1] == actual[1]
+
+    # At 30 FPS two stale crops can converge on the pointing hand. Reacquire
+    # the other hand on that same frame, even if the side labels are unreliable.
+    tracker = LandmarkPipeline(Mock(), Path("models"), groups=("hand",))
+    frame = np.zeros((360, 640, 3), np.uint8)
+    first, stale, other = [Region(np.array([x, 140]), 100) for x in (130, 240, 410)]
+    palm = np.zeros((21, 3), np.float32)
+    palm[[0, 5, 9, 13, 17], :2] = [[.2, .5], [.16, .4], [.19, .38], [.22, .4], [.24, .42]]
+    duplicate = palm.copy()
+    duplicate[:, 0] += .01
+    duplicate[8, 1] += .18
+    second = palm.copy()
+    second[:, 0] += .4
+    one = (palm.tolist(), "Right")
+    ghost = (duplicate.tolist(), "Left")
+    two = (second.tolist(), "Right")
+    tracker.regions = Mock(return_value=[first, stale])
+    tracker.predict = Mock(side_effect=[(first, one), (stale, two)])
+    assert tracker.detect(frame, 1, 1.)[1] == [one, two]
+    tracker.regions.return_value = [first, other]
+    tracker.predict.side_effect = [(first, one), (stale, ghost), (other, two)]
+    assert tracker.detect(frame, 1, 1. + 1/30)[1] == [one, two]
+    assert tracker.tracks["hand"] == [first, other]
+    # A single hand seen through two fresh proposals must only consume one slot.
+    tracker.regions.return_value = [first, stale]
+    tracker.predict.side_effect = [(first, one), (stale, ghost)]
+    assert tracker.detect(frame, 1, 2.)[1] == [one]
+    assert tracker.tracks["hand"] == [first]
+    # Two nearby hands sharing a wrist position are still separate.
+    second[0] = palm[0]
+    second[1:, 0] -= .34
+    crossing = (second.tolist(), "Right")
+    tracker.predict.side_effect = [(first, one), (stale, crossing)]
+    assert tracker.detect(frame, 1, 3.)[1] == [one, crossing]
 
     with (
         tempfile.TemporaryDirectory() as tmp,
@@ -2444,9 +2509,52 @@ def test_full_gpu():
     print("[PASS] Full GPU export readiness, opt-in, geometry, fallback and retry verified")
 
 
+def test_palm_cpu_fallback():
+    from meme_filter.guarded_hands import CpuHands
+
+    feed = {"input": np.zeros((1, 192, 192, 3), np.float32)}
+    raw = np.zeros(38304, np.float32)
+    ov, session = Mock(), Mock()
+    session.get_outputs.return_value = [Mock(shape=raw.shape)]
+    compile_model = ov.Core.return_value.compile_model
+    request = compile_model.return_value.create_infer_request.return_value
+    with (patch.dict("os.environ", {"MEME_BOOTH_OPENVINO_PALM": "1"}),
+          patch.dict(sys.modules, {"openvino": ov}),
+          patch("onnxruntime.InferenceSession", return_value=session),
+          patch("meme_filter.guarded_hands.log.warning")):
+        hands = CpuHands(BASE_DIR / "models")
+        assert compile_model.call_args.args[1] == "CPU"
+        assert compile_model.call_args.args[2]["INFERENCE_PRECISION_HINT"] == "f32"
+        request.infer.return_value = [raw]
+        assert hands.run(hands.PALM, None, feed)[0] is raw
+        session.run.assert_not_called()
+        hands.run("hand_landmarks_detector.onnx", None, feed)
+        request.infer.assert_called_once()
+        for failure in (RuntimeError("inference failed"), raw[:-1], raw.astype(np.float16), raw + np.nan):
+            hands = CpuHands(BASE_DIR / "models")
+            request.reset_mock()
+            request.infer.side_effect = failure if isinstance(failure, Exception) else None
+            request.infer.return_value = [failure]
+            session.run.reset_mock()
+            assert hands.run(hands.PALM, None, feed) is session.run.return_value
+            assert session.run.call_args.args[1] is feed and hands.palm_request is None
+            hands.run(hands.PALM, None, feed)
+            request.infer.assert_called_once()
+            assert session.run.call_count == 2
+        compile_model.side_effect = RuntimeError("compile failed")
+        assert CpuHands(BASE_DIR / "models").palm_request is None
+        with patch.dict(sys.modules, {"openvino": None}):
+            assert CpuHands(BASE_DIR / "models").palm_request is None
+        compile_model.reset_mock()
+        with patch.dict("os.environ", {"MEME_BOOTH_OPENVINO_PALM": "0"}):
+            assert CpuHands(BASE_DIR / "models").palm_request is None
+            compile_model.assert_not_called()
+    print("[PASS] FP32 palm inference and same-frame ONNX Runtime fallback verified")
+
+
 def test_landmark_trials():
     from meme_filter.directml import DirectMLWorker
-    from meme_filter.guarded_hands import GuardedHands
+    from meme_filter.guarded_hands import GuardedHands, GuardedPose
     from scripts.tune_landmarks import augment, stress
 
     gpu, accelerator = Mock(), Mock()
@@ -2473,6 +2581,29 @@ def test_landmark_trials():
     assert guarded.failures == 1
     assert guarded.run(hand, None, feed) is gpu.run.return_value
     assert accelerator.run.call_count == 9
+
+    cpu, npu_worker = Mock(), Mock()
+    pose = "pose_landmarks_detector.onnx"
+    feed_pose = {"input": np.zeros((1, 256, 256, 3), np.float32)}
+    guarded_pose = GuardedPose(cpu, npu_worker)
+    assert guarded_pose.run("pose_detector.onnx", None, feed_pose) is cpu.run.return_value
+    npu_worker.run.assert_not_called()
+    for confidence, depth, retry in (
+        (.29, 0, False), (.30, 0, True), (.5, 0, True), (.70, 0, True),
+        (.71, 191, False), (.99, -192, True), (.98, 208, True),
+    ):
+        raw = np.zeros(196 + 39 * 64 * 64 + 117, np.float32)
+        raw[195], raw[162] = confidence, depth
+        npu_worker.run.return_value = [raw]
+        result = guarded_pose.run(pose, None, feed_pose)
+        assert result is (cpu.run.return_value if retry else npu_worker.run.return_value)
+        if retry:
+            assert cpu.run.call_args.args[2] is feed_pose
+    assert guarded_pose.calls == 7 and guarded_pose.retries == 5
+    raw[-1] = np.nan
+    with patch("meme_filter.guarded_hands.log.warning"):
+        assert guarded_pose.run(pose, None, feed_pose) is cpu.run.return_value
+    assert guarded_pose.failures == 1 and guarded_pose.accelerator is None
 
     samples = np.random.default_rng(2).random((3, 1, 16, 16, 3), dtype=np.float32)
     original = samples.copy()
@@ -2678,6 +2809,18 @@ def test_npu_discovery():
 def test_bundled_hand_setup():
     import run
     from meme_filter import npu
+
+    with (tempfile.TemporaryDirectory() as tmp, patch.object(run, "VENV_DIR", Path(tmp)),
+          patch("run.find_uv", return_value="uv"), patch("run.run_cmd") as install,
+          patch.dict("os.environ", {"MEME_BOOTH_OPENVINO_PALM": "0"})):
+        py = run.venv_python_path()
+        run.ensure_palm_openvino(py)
+        install.assert_not_called()
+        with patch.dict("os.environ", {"MEME_BOOTH_OPENVINO_PALM": "1"}):
+            install.side_effect = OSError("offline")
+            run.ensure_palm_openvino(py)
+            install.assert_called_once()
+            assert "--no-deps" in install.call_args.args[0]
 
     candidate = run.MODELS_DIR / npu.TUNED_HAND
     assert candidate.is_file()
@@ -2903,6 +3046,29 @@ def test_npu_backend():
                 assert backend.npu_model_count == 1
                 backend.close()
 
+            with (
+                patch("meme_filter.onnx_utils.qualified", return_value={CORE_MODELS[0]: VITIS}),
+                patch("meme_filter.onnx_utils.tuned_pose_ready", return_value=True),
+                patch("meme_filter.guarded_hands.CpuPose"),
+            ):
+                backend = InferenceBackend("cpu", models, npu=True)
+                tracker = backend.parallel_pose
+                assert tracker is not None and backend.npu_landmark_groups == {"pose"}
+                assert "pose_landmarks_tail194_v1.onnx" in backend.npu_models
+                assert "pose_landmarks_tail44_v1.onnx" not in backend.npu_models
+                tracker.worker.failures = 0
+                tracker.detect.return_value = [None, None, []]
+                assert backend.detect_pose(tracker, rgb, 1.) == []
+                backend.reset_tracking()
+                assert tracker.last is None
+                tracker.worker.failures = 1
+                assert backend.detect_pose(tracker, rgb, 1.1) is None
+                assert backend.parallel_pose is None and backend.npu_model_count == 1
+                assert backend.detect_pose(tracker, rgb, 1.2) is None
+                backend.select("auto")
+                assert npu.TUNED_POSE not in backend.npu_models
+                backend.close()
+
             # Hand can run independently. An empty result must not cause duplicate inference.
             with patch("meme_filter.onnx_utils.qualified", return_value=partial):
                 hand_tracker, gpu_tracker = Mock(), Mock()
@@ -3003,6 +3169,48 @@ def test_npu_backend():
                 assert backend.npu_model_count == 2
                 assert backend.run("yolo11n.onnx", None, {}) == ["npu"]
                 backend.close()
+
+            # Blocking object detection must leave both expression engines free.
+            with (
+                patch("meme_filter.onnx_utils.qualified",
+                      return_value={CORE_MODELS[0]: VITIS, "yolo11n.onnx": VITIS}),
+                patch("meme_filter.onnx_utils.tuned_hand_ready", return_value=True),
+                patch("meme_filter.guarded_hands.CpuHands"),
+            ):
+                yolo = Mock()
+                yolo.load_info.side_effect = worker.load_info.side_effect
+                spawn.side_effect = [worker, yolo]
+                backend = InferenceBackend("cpu", models, npu=True)
+                backend.load(models / "yolo11n.onnx")
+                backend.load(models / CORE_MODELS[1])
+                assert backend.can_overlap(*CORE_MODELS[:2])
+                assert not backend.can_overlap(*CORE_MODELS[1:3])
+                entered.clear()
+                release.clear()
+                yolo.run.side_effect = blocked_run
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    scan = pool.submit(backend.run, "yolo11n.onnx", None, {})
+                    try:
+                        assert entered.wait(2)
+                        au = pool.submit(backend.run, CORE_MODELS[0], None, {})
+                        emo = pool.submit(backend.run, CORE_MODELS[1], None, {})
+                        assert au.result(timeout=2) == ["npu"]
+                        assert emo.result(timeout=2) == ["cpu"]
+                    finally:
+                        release.set()
+                    assert scan.result() == ["npu"]
+                yolo.run.side_effect = TimeoutError("YOLO stall")
+                assert backend.run("yolo11n.onnx", None, {}) == ["cpu"]
+                assert backend._yolo_worker is None and backend.npu_enabled
+                assert backend.run(CORE_MODELS[0], None, {}) == ["npu"]
+                backend.set_npu(False)
+                assert not backend.can_overlap(*CORE_MODELS[:2])
+                yolo.close.assert_called_once()
+                spawn.side_effect = [worker, RuntimeError("No second worker")]
+                backend.set_npu(True)
+                assert backend._yolo_worker is None
+                assert backend.run("yolo11n.onnx", None, {}) == ["npu"]
+                backend.close()
     print("[PASS] NPU verification, fingerprint cache, partial/landmark offload, auto & fallback verified")
 
 
@@ -3076,7 +3284,8 @@ def test_detection_fps():
 
     assert not parse_args([]).always_detect_objects
     assert parse_args(["--always-detect-objects"]).always_detect_objects
-    assert parse_args([]).opencv_threads == 0
+    assert parse_args([]).opencv_threads == 1
+    assert parse_args(["--opencv-threads", "0"]).opencv_threads == 0
     assert parse_args(["--opencv-threads", "4"]).opencv_threads == 4
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -3397,6 +3606,26 @@ def run_web_studio_and_gui_tests(run_heavy_integration: bool = True, backend: st
         assert det.face_expr_analyzer.has_au_model, "LibreFace AU ONNX missing!"
         assert det.face_expr_analyzer.has_tongue_model, "face-lens Tongue ONNX missing!"
         assert det.hand_gesture_clf.is_ready, "HaGRIDv2 Hand Landmark ONNX missing!"
+
+        if backend == "cpu":
+            import onnxruntime as ort
+            from meme_filter.onnx_utils import make_onnx_session_options
+
+            name = "enet_b0_8_va_mtl.onnx"
+            session = det.backend._cpu_sessions[name]
+            assert session.get_inputs()[0].shape == [1, 3, 224, 224]
+            reference = ort.InferenceSession(
+                str(BASE_DIR / "models" / name), sess_options=make_onnx_session_options(2),
+                providers=["CPUExecutionProvider"],
+            )
+            # Each person goes through the same single-face session independently.
+            rng = np.random.default_rng(42)
+            for _ in range(2):
+                crop = rng.uniform(-2, 2, (1, 3, 224, 224)).astype(np.float32)
+                feed = {reference.get_inputs()[0].name: crop}
+                expected_logits = reference.run(None, feed)[0]
+                actual_logits = det.backend.run(name, None, feed)[0]
+                np.testing.assert_allclose(actual_logits, expected_logits, rtol=1e-4, atol=1e-4)
 
         classic_assets = BASE_DIR / "packs" / "classic" / "assets"
         for fname, expected in [
@@ -3820,6 +4049,7 @@ if __name__ == "__main__":
     test_inference_backend()
     test_backend_switching()
     test_full_gpu()
+    test_palm_cpu_fallback()
     test_landmark_trials()
     test_gpu_setup()
     test_npu_discovery()

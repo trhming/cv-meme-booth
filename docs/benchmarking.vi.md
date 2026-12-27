@@ -14,6 +14,8 @@ Sau khi cài đặt, chạy `.venv/bin/python -m scripts.benchmarks.benchmark_cp
 
 [benchmark_cpu_npu.py](../scripts/benchmarks/benchmark_cpu_npu.py) phát lại hai ảnh tĩnh 720p ở mức mục tiêu 15 và 30 FPS trên Windows với hồ sơ tạm. Chạy `.venv\Scripts\python.exe scripts\benchmarks\benchmark_cpu_npu.py cpu`, sau đó thay `cpu` bằng `overlay` trên máy chỉ có bộ mã hóa LibreFace AU và YOLO11n đạt chuẩn NPU. Dùng `hands --candidate "%TRIAL%"` sau khi báo cáo guard đạt yêu cầu hoặc `parallel` với model đã cài trên máy. Cả hai dùng CPU để phát hiện lòng bàn tay và kiểm tra lại dự đoán sát ngưỡng. Bản parallel xử lý tay song song với mặt và tư thế. Thêm `--reverse` để đảo thứ tự các cảnh hoặc `--seconds 4` để thay thời lượng mặc định ba giây mỗi trường hợp. Các file JSON trong `.venv/landmark-trials/` ghi FPS thực tế và thời gian CPU của phần nhận diện cùng tiến trình NPU. Phần trăm CPU tính trên tổng số bộ xử lý logic, không gồm thu hình, dựng hình hay phát video.
 
+So sánh `parallel` (model tay và hai model chính) với `pose` (thêm Tail 194 đã qua kiểm tra trên máy). Thêm `--uncapped` cho cả hai lệnh để chạy bốn cảnh tĩnh không giới hạn FPS. Mỗi cảnh chạy 15 khung hình làm nóng rồi đo 30 × `--seconds` khung hình. Tính FPS bằng tổng số khung hình chia tổng thời gian. Xem `npu_pose`, `pose_retries`, `poses` và `labels` để đối chiếu số lần chạy và kết quả nhận diện.
+
 Để dùng chế độ `hands`, đặt biến `TRIAL` và chạy `guard` theo hướng dẫn bên dưới. Mỗi lần chạy ghi đè báo cáo cùng chế độ và thứ tự cảnh.
 
 ## Thử nghiệm landmark ngoại tuyến (AMD, Windows)

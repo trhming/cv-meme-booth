@@ -35,6 +35,7 @@ LANDMARK_GROUPS = {
 }
 ALL_MODELS = CORE_MODELS + LANDMARK_FILES
 
+TUNED_POSE = "pose_landmarks_tail194_v1.onnx"
 TUNED_HAND = "hand_landmarks_tuned_v1.onnx"
 REPORT = ROOT / "profiles" / "npu-v1.json"
 RUNTIME = Path(sys.prefix) / "npu-runtime"
@@ -540,19 +541,27 @@ def check_results(events, provider: str, actual, reference, *, quantized: bool =
     return len(nodes), error, cosine
 
 
-def hand_signature(models: Path):
+def _landmark_signature(models, group, tuned):
     """Bind a local qualification to the tuned model and both CPU models."""
     return {name: hashlib.sha256(model_path(models, name).read_bytes()).hexdigest()
-            for name in (TUNED_HAND, *LANDMARK_GROUPS["hand"])}
+            for name in (tuned, *LANDMARK_GROUPS[group])}
 
 
 def tuned_hand_ready(models: Path) -> bool:
-    path = models / TUNED_HAND
-    if sys.platform != "win32" or not path.is_file() or not landmarks_ready(models, "hand"):
+    return _tuned_ready(models, "hand", TUNED_HAND)
+
+
+def tuned_pose_ready(models: Path) -> bool:
+    return os.environ.get("MEME_BOOTH_NPU_POSE") != "0" and _tuned_ready(models, "pose", TUNED_POSE)
+
+
+def _tuned_ready(models, group, name):
+    path = models / name
+    if sys.platform != "win32" or not path.is_file() or not landmarks_ready(models, group):
         return False
     try:
         report = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
-        return (report["version"] == 1 and report["signature"] == hand_signature(models)
+        return (report["version"] == 1 and report["signature"] == _landmark_signature(models, group, name)
                 and report["fingerprint"] == fingerprint(path))
     except (OSError, ValueError, TypeError, KeyError):
         return False
@@ -564,12 +573,13 @@ def open_session(path: Path):
     from meme_filter.onnx_utils import make_onnx_session_options
 
     path = Path(path)
-    if path.name == TUNED_HAND:
+    if path.name in (TUNED_HAND, TUNED_POSE):
+        ready = tuned_hand_ready if path.name == TUNED_HAND else tuned_pose_ready
         cache_root = _safe_npu_dir(CACHE)
         report = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
         cache_key = trial_key(path)
-        if not tuned_hand_ready(path.parent) or not _uses_vitis(ort) or report.get("cache_key") != cache_key:
-            raise RuntimeError("Hand model or NPU runtime changed. Repeat hand qualification.")
+        if not ready(path.parent) or not _uses_vitis(ort) or report.get("cache_key") != cache_key:
+            raise RuntimeError("Landmark model or NPU runtime changed. Repeat qualification.")
         model_to_load = path
     else:
         cache_root, base_key = _model_cache(path)

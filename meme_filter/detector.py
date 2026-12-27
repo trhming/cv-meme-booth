@@ -1218,7 +1218,7 @@ class MemeDetector:
         self.backend = InferenceBackend(backend, self.models_dir, npu=npu)
         try:
             if not self.backend.has_landmark_pipeline:
-                groups = ("face", "pose") if self._parallel_hand_tracker() is not None else ("face", "hand", "pose")
+                groups = {"face", "hand", "pose"} - self._parallel_trackers().keys()
                 self._create_landmarkers(self.max_people, groups)
             self.cup_detector = YoloCupDetector(
                 model_path=self.models_dir / "yolo11n.onnx",
@@ -1261,8 +1261,11 @@ class MemeDetector:
         self._last_p2_signals: FrameSignals | None = None
         self._fps_times: deque[float] = deque(maxlen=25)
 
-    def _parallel_hand_tracker(self):
-        return self.backend.parallel_hands if self.video_mode and self.max_people == 1 else None
+    def _parallel_trackers(self):
+        if not self.video_mode or self.max_people != 1:
+            return {}
+        trackers = {"hand": self.backend.parallel_hands, "pose": self.backend.parallel_pose}
+        return {kind: tracker for kind, tracker in trackers.items() if tracker is not None}
 
     def _create_landmarkers(self, max_people: int, groups=("face", "hand", "pose")) -> None:
         cpu_delegate = mp_python.BaseOptions.Delegate.CPU
@@ -1457,7 +1460,8 @@ class MemeDetector:
                 fut_attr,
                 self._bg_pool.submit(
                     self.face_expr_analyzer.analyze,
-                    mp_bgr.copy(),
+                    # A resized frame already owns its pixels and is shared read-only.
+                    mp_bgr.copy() if mp_bgr is bgr_frame else mp_bgr,
                     face.landmarks,
                     want_tongue,
                 ),
@@ -1511,11 +1515,12 @@ class MemeDetector:
         groups = ("face", "hand", "pose")
         accelerated = accelerated or (None, None, None)
         cpu_groups = {kind for kind, result in zip(groups, accelerated) if result is None}
-        hand_future = None
-        tracker = self._parallel_hand_tracker()
-        if tracker is not None and "hand" in cpu_groups:
-            cpu_groups.remove("hand")
-            hand_future = self._pool.submit(self.backend.detect_hands, tracker, rgb, now)
+        parallel = {}
+        for kind, tracker in self._parallel_trackers().items():
+            if kind in cpu_groups:
+                cpu_groups.remove(kind)
+                detect = self.backend.detect_hands if kind == "hand" else self.backend.detect_pose
+                parallel[kind] = self._pool.submit(detect, tracker, rgb, now)
         self._release_landmarkers(set(groups) - cpu_groups)
         futures = {}
         if cpu_groups:
@@ -1589,16 +1594,18 @@ class MemeDetector:
         if (force_cup_check or not self.video_mode) and run_cup:
             sync_cup_fut = _submit_object_scan()
 
-        if hand_future is not None:
-            hands = hand_future.result()
-            if hands is None:
-                self._create_landmarkers(self.max_people, ("hand",))
-                if not cpu_groups:
+        accelerated = list(accelerated)
+        for kind, future in parallel.items():
+            items = future.result()
+            if items is None:
+                self._create_landmarkers(self.max_people, (kind,))
+                if not futures:
                     mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
                     self._last_ts_ms = max(self._last_ts_ms + 1, int(now * 1000.0))
-                futures["hand"] = self._pool.submit(self.hand_landmarker.detect_for_video, mp_img, self._last_ts_ms)
+                model = getattr(self, kind + "_landmarker")
+                futures[kind] = self._pool.submit(model.detect_for_video, mp_img, self._last_ts_ms)
             else:
-                accelerated = (accelerated[0], hands, accelerated[2])
+                accelerated[groups.index(kind)] = items
 
         if futures:
             cpu = self._read_cpu_landmarks(*(futures[k].result() if k in futures else None for k in groups))

@@ -157,6 +157,20 @@ Trên Windows, ứng dụng tự kiểm tra GPU mặc định có hỗ trợ Dir
 
 Trên Windows dùng AMD Ryzen AI, chọn **CPU** và tích **Dùng NPU** để kiểm tra thêm model tay đi kèm. Số model được bật tùy máy và chế độ đã chọn. Nếu NPU gặp lỗi, ứng dụng thử lại bằng chế độ chính. Nếu DirectML gặp lỗi, CPU tiếp quản.
 
+LibreFace và EmotiEffLib có thể chạy song song khi một model dùng NPU và model còn lại dùng CPU hoặc DirectML. Với CPU + NPU trên AMD, YOLO11n có thể chạy trong tiến trình riêng khi dùng model tay hoặc tư thế đã tinh chỉnh. Cách này có thể giảm thời gian chờ và dùng thêm bộ nhớ.
+
+**Phát hiện lòng bàn tay trên Windows dùng AMD.** Khi thiết lập model tay đã tinh chỉnh cho NPU, trình khởi chạy cũng thử cài OpenVINO vào môi trường ảo của dự án. OpenVINO chạy model FP32 gốc trên một luồng CPU. Nếu OpenVINO không khả dụng hoặc gặp lỗi, ONNX Runtime xử lý ngay khung hình đó và các khung hình tiếp theo cho đến khi bộ theo dõi tay được nạp lại. Để dùng ONNX Runtime từ đầu, chạy `set "MEME_BOOTH_OPENVINO_PALM=0"` trong Command Prompt trước khi mở ứng dụng. Các mốc bàn tay vẫn chạy trên NPU. Hiệu năng tùy cấu hình máy.
+
+**Pose Tail 194 tùy chọn trên Windows dùng AMD.** Sau khi [thiết lập Full GPU](docs/acceleration.vi.md) để xuất các model tư thế, thay `<tail194-model>` bằng đường dẫn tới tệp ONNX Tail 194 đã tinh chỉnh trên máy. Chạy lệnh sau trong Command Prompt từ thư mục gốc của dự án. Trọng số và báo cáo kiểm tra chỉ lưu trên máy.
+
+```bat
+.venv\Scripts\python.exe -m scripts.tune_landmarks install-pose pose --candidate "<tail194-model>"
+```
+
+Nếu đã cài Tail 44, hãy chạy lệnh trên với trọng số Tail 194. Ứng dụng tìm `models/pose_landmarks_tail194_v1.onnx` và báo cáo kiểm tra riêng của bản này. Bạn có thể giữ lại các tệp cũ.
+
+Khi kiểm tra đạt, mở lại ứng dụng, chọn **CPU** và tích **Dùng NPU**. Với video một người, CPU tìm người và NPU xử lý các mốc tư thế cùng với model tay. CPU kiểm tra lại khi độ tin cậy chưa rõ hoặc độ sâu quá lớn. Nếu toàn bộ nhóm tư thế đã đạt kiểm tra NPU, ứng dụng ưu tiên nhóm đó. Ảnh tĩnh, chế độ hai người và các chế độ xử lý khác vẫn hoạt động như trước. [Đo hiệu năng trên máy của bạn](docs/benchmarking.vi.md) vì tốc độ tùy cấu hình. Để tắt riêng Tail 194 và giữ các model NPU khác, chạy `set "MEME_BOOTH_NPU_POSE=0"` trong Command Prompt rồi mở ứng dụng từ cùng cửa sổ.
+
 Xem [hướng dẫn tăng tốc](docs/acceleration.vi.md) để tra phần cứng hỗ trợ, tham số dòng lệnh và cách kiểm tra khi không mở camera.
 
 ### Điều chỉnh FPS nhận diện
@@ -175,7 +189,7 @@ Mặc định, cả ba chế độ CPU, Kết hợp và Full GPU đều điều 
 
 Dùng `--always-detect-objects` để giữ nhịp quét bình thường suốt phiên. Khi bật chế độ gỡ lỗi trên ứng dụng hoặc camera ảo đang chạy, hay khi bộ meme dùng quy tắc Python riêng, ứng dụng cũng giữ nhịp này. Các tùy chọn này giữ nguyên FPS đã đặt của camera và camera ảo.
 
-Khi dùng camera ảo hoặc chế độ chia đôi trên Desktop, thử `python3 run.py --cv-fps 15 --opencv-threads 4` (Windows: `run.bat --cv-fps 15 --opencv-threads 4`). Giảm số luồng OpenCV có thể giảm tải CPU nhưng cũng có thể tăng thời gian xử lý mỗi khung hình tùy phần cứng. Mặc định `--opencv-threads 0` giữ cấu hình của OpenCV.
+Mặc định OpenCV dùng một luồng xử lý ảnh. Để thử bốn luồng cho lần chạy này, dùng `run.bat --opencv-threads 4` trên Windows hoặc `python3 run.py --opencv-threads 4` trên nền tảng khác. Dùng `--opencv-threads 0` để trở về cấu hình của thư viện. Tùy chọn này chỉ áp dụng cho OpenCV, giữ nguyên giới hạn FPS nhận diện, số luồng của model và chất lượng JPEG. Hiệu năng tùy phần cứng.
 
 Xem [cách đo hiệu năng và huấn luyện model](docs/benchmarking.vi.md).
 
@@ -192,7 +206,7 @@ python3 run.py --desktop                            # Mở cửa sổ Desktop Op
 python3 run.py --no-open                            # Chạy server Web không tự mở trình duyệt
 python3 run.py --width 1920 --height 1080           # Chỉ định độ phân giải webcam khởi đầu
 python3 run.py --cv-fps 15                          # Giới hạn nhận diện ở 15 FPS để giảm tải CPU
-python3 run.py --opencv-threads 4                   # Thử 4 luồng OpenCV (mặc định 0 giữ cấu hình thư viện)
+python3 run.py --opencv-threads 4                   # Thử 4 luồng OpenCV (mặc định 1, dùng 0 để theo thư viện)
 python3 run.py --always-detect-objects              # Giữ nhịp quét vật thể ngay cả khi không có người
 python3 run.py --camera "<CAMERA_INDEX>"            # Chọn webcam theo số thứ tự
 python3 run.py --camera-url "<CAMERA_URL>"          # Mở luồng HTTP hoặc RTSP

@@ -32,7 +32,9 @@ run.bat --setup-only --backend full-gpu
 
 ## Hỗ trợ backend NPU
 
-Ở chế độ Kết hợp và Full GPU, ứng dụng có thể chạy song song bộ mã hóa LibreFace và EmotiEffLib khi một model chạy trên NPU và model còn lại trên DirectML. Mức tăng tốc tùy thuộc phần cứng.
+LibreFace và EmotiEffLib có thể chạy song song khi một model dùng NPU và model còn lại dùng CPU hoặc DirectML. Mức tăng tốc tùy thuộc phần cứng.
+
+Ở chế độ CPU với AMD Vitis AI, ứng dụng mở tiến trình YOLO11n riêng khi đã nạp model tay hoặc tư thế đã tinh chỉnh. Cách này dùng thêm bộ nhớ và cho phép tiếp tục theo dõi các điểm mốc trong lúc YOLO giải mã kết quả. Nếu không mở được tiến trình riêng, YOLO dùng chung tiến trình NPU hiện có. Nếu tiến trình riêng gặp lỗi khi suy luận, ứng dụng chạy lại lượt quét đó bằng chế độ chính.
 
 | Hệ điều hành | Phần cứng | Provider |
 | --- | --- | --- |

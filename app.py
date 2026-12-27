@@ -203,7 +203,7 @@ def parse_args(argv: list[str] | None = None, *, default_cv_fps: int = 0, defaul
                    help="Enable or disable qualified NPU models independently of the base backend")
     p.add_argument("--backend", choices=BACKENDS, default=default_backend,
                    help="Override the saved AI backend for this run (initial default: cpu)")
-    p.add_argument("--opencv-threads", type=int, default=0, help="OpenCV processing threads (0 = keep library default)")
+    p.add_argument("--opencv-threads", type=int, default=1, help="OpenCV processing threads (default: 1, 0 = library default)")
     p.add_argument("--always-detect-objects", action="store_true",
                    help="Keep the regular YOLO scan rate even when no hands or people are detected")
     args = p.parse_args(argv)

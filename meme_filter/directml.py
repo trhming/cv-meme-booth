@@ -124,16 +124,17 @@ class DirectMLWorker:
             request["trial"] = str(trial.resolve())
         return self._request(request, timeout=timeout)
 
-    def run(self, name, outputs, feed):
+    def run(self, name, outputs, feed, *, compact_pose=False):
         import numpy as np
 
         (key, tensor), = feed.items()
         if tensor.dtype != np.float32 or tensor.nbytes > BUFFER_BYTES:
             raise ValueError("Unsupported inference input")
         np.copyto(np.ndarray(tensor.shape, np.float32, buffer=self._buffer), tensor)
-        reply = self._request(
-            {"model": name, "key": key, "shape": tensor.shape, "outputs": outputs}, timeout=3
-        )
+        request = {"model": name, "key": key, "shape": tensor.shape, "outputs": outputs}
+        if compact_pose:
+            request["compact_pose"] = True
+        reply = self._request(request, timeout=3)
         # Copy before releasing the lock. Another model can reuse this buffer immediately.
         result = np.ndarray(tuple(reply["shape"]), np.float32, buffer=self._buffer).copy()
         return [result]
@@ -167,6 +168,7 @@ def _serve(tag: str, npu: bool, control):
     if not npu and provider not in ort.get_available_providers():
         raise RuntimeError("DirectML provider unavailable")
     sessions = {}
+    finite = np.empty(0, dtype=bool)
     shared = (mmap.mmap(-1, BUFFER_BYTES, tagname=tag) if sys.platform == "win32"
               else mmap.mmap(int(tag), BUFFER_BYTES))
     for line in sys.stdin:
@@ -204,8 +206,14 @@ def _serve(tag: str, npu: bool, control):
             name = msg["model"]
             try:
                 result, = sessions[name].run(msg["outputs"], {msg["key"]: tensor})
-                if result.dtype != np.float32 or not np.isfinite(result).all():
+                if result.size > finite.size:
+                    finite = np.empty(result.size, dtype=bool)
+                check = finite[:result.size].reshape(result.shape)
+                if result.dtype != np.float32 or not np.isfinite(result, out=check).all():
                     raise ValueError("Invalid inference output")
+                if msg.get("compact_pose"):
+                    from meme_filter.gpu_landmarks import compact_pose
+                    result = compact_pose(result)
                 np.copyto(np.ndarray(result.shape, np.float32, buffer=shared), result)
                 reply = {"shape": result.shape}
                 del result

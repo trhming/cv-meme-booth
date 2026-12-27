@@ -32,7 +32,9 @@ run.bat --setup-only --backend full-gpu
 
 ## NPU backend support
 
-In Hybrid and Full GPU modes, the booth can run the LibreFace encoder and EmotiEffLib in parallel when one runs on the NPU and the other on DirectML. The speedup depends on the hardware.
+LibreFace and EmotiEffLib can run in parallel when one uses the NPU and the other uses the CPU or DirectML. The speedup depends on the hardware.
+
+In CPU mode with AMD Vitis AI, the booth starts a separate YOLO11n process when a tuned hand or pose tracker is loaded. This uses additional memory and lets landmark requests proceed while YOLO decodes detections. If the extra process cannot start, YOLO shares the existing worker. If it fails during inference, the booth retries that scan on the base backend.
 
 | Operating system | Hardware | Provider |
 | --- | --- | --- |
