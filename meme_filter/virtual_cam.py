@@ -11,6 +11,7 @@ the main 30 FPS webcam capture and MJPEG pipeline never blocks.
 
 from __future__ import annotations
 
+import configparser
 import ctypes
 import os
 import platform
@@ -33,6 +34,7 @@ from meme_filter.camera_sources import (
     run_privileged_linux_command,
 )
 from meme_filter.i18n import tr
+from meme_filter.zine_draw import fit_contain_rgb
 
 # Linux V4L2 constants verified against <linux/videodev2.h>
 _V4L2_BUF_TYPE_VIDEO_OUTPUT = 2
@@ -235,7 +237,7 @@ class LinuxV4L2LoopbackWriter:
         if self._fd is None:
             return
         if frame_bgr.shape[1] != self.width or frame_bgr.shape[0] != self.height:
-            frame_bgr = cv2.resize(frame_bgr, (self.width, self.height), interpolation=cv2.INTER_LINEAR)
+            frame_bgr = fit_contain_rgb(frame_bgr, self.width, self.height)
         payload = (
             encode_bgr_to_yuyv(frame_bgr)
             if self.pix_fmt == _V4L2_PIX_FMT_YUYV
@@ -252,10 +254,49 @@ class LinuxV4L2LoopbackWriter:
             self._fd = None
 
 
+def valid_output_size(width: int, height: int) -> bool:
+    return (320 <= width <= 3840 and 240 <= height <= 3840
+            and width * height <= 3840 * 2160 and not (width % 2 or height % 2))
+
+
+def obs_output_size(root: Path | None = None) -> tuple[int, int] | None:
+    """Read the selected OBS profile, without opening OBS or guessing a profile."""
+    if root is None:
+        if platform.system() == "Windows" and os.getenv("APPDATA"):
+            root = Path(os.environ["APPDATA"]) / "obs-studio"
+        elif platform.system() == "Darwin":
+            root = Path.home() / "Library/Application Support/obs-studio"
+        else:
+            return None
+
+    def read(path):
+        ini = configparser.ConfigParser(interpolation=None, strict=False, allow_no_value=True)
+        with path.open(encoding="utf-8-sig") as stream:
+            ini.read_file(stream)
+        return ini
+
+    try:
+        for filename in ("user.ini", "global.ini"):
+            if (root / filename).is_file():
+                profile = read(root / filename).get("Basic", "ProfileDir", fallback="")
+                if profile:
+                    break
+        else:
+            return None
+        if profile in (".", "..") or any(c in profile for c in "/\\:"):
+            return None
+        video = read(root / "basic" / "profiles" / profile / "basic.ini")["Video"]
+        size = int(video["OutputCX"]), int(video["OutputCY"])
+        return size if valid_output_size(*size) else None
+    except (OSError, ValueError, TypeError, KeyError, configparser.Error):
+        return None
+
+
 class PyVirtualCamWriter:
     """Cross-platform optional `pyvirtualcam` writer (Windows OBS/Unity Capture, macOS OBS Virtual Camera)."""
 
-    def __init__(self, width: int = 1280, height: int = 720, fps: int = 30, device: str | None = None):
+    def __init__(self, width: int = 1280, height: int = 720, fps: int = 30, device: str | None = None,
+                 *, backend: str | None = None):
         import pyvirtualcam
 
         self.width = width
@@ -263,6 +304,8 @@ class PyVirtualCamWriter:
         kwargs: dict[str, Any] = {"width": width, "height": height, "fps": fps, "fmt": pyvirtualcam.PixelFormat.BGR}
         if device:
             kwargs["device"] = device
+        if backend:
+            kwargs["backend"] = backend
         self._cam = pyvirtualcam.Camera(**kwargs)
         self.device_path = str(getattr(self._cam, "device", device or "Virtual Camera"))
 
@@ -274,7 +317,7 @@ class PyVirtualCamWriter:
         if self._cam is None:
             return
         if frame_bgr.shape[1] != self.width or frame_bgr.shape[0] != self.height:
-            frame_bgr = cv2.resize(frame_bgr, (self.width, self.height), interpolation=cv2.INTER_LINEAR)
+            frame_bgr = fit_contain_rgb(frame_bgr, self.width, self.height)
         self._cam.send(frame_bgr)
 
     def close(self) -> None:
@@ -303,6 +346,8 @@ class VirtualCameraManager:
         self.width = width - (width & 1)
         self.height = height - (height & 1)
         self.fps = fps
+        self._default_size = self.width, self.height
+        self._output_size: tuple[int, int] | None = None
         self.mode = mode if mode in VCAM_MODES else "auto"
         self.show_debug = show_debug
         self.flip_output = bool(flip_output)
@@ -375,6 +420,18 @@ class VirtualCameraManager:
         except Exception:
             return set()
 
+    def set_output_size(self, size: tuple[int, int] | None) -> bool:
+        with self._lock:
+            if self._writer is not None or (size and not valid_output_size(*size)):
+                return False
+            self._output_size = size
+            return True
+
+    def _obs_size(self, device: str):
+        if self._output_size or (device and device.casefold() != "obs virtual camera"):
+            return None
+        return obs_output_size()
+
     def status(self) -> dict[str, Any]:
         sys_name = platform.system()
         is_linux = sys_name == "Linux"
@@ -430,6 +487,9 @@ class VirtualCameraManager:
             else:
                 hints.append(tr("Start Virtual Camera and select OBS Virtual Camera in Discord, Zoom or Google Meet."))
 
+        width, height = (self.width, self.height) if running else (
+            self._output_size or self._obs_size(self.preferred_device) or self._default_size
+        )
         with self._install_lock:
             inst_state = self._install_state
             inst_msg = self._install_msg
@@ -447,8 +507,9 @@ class VirtualCameraManager:
             "device": act_dev,
             "device_name": act_name or (devices[0]["name"] if devices else VCAM_DEFAULT_LABEL),
             "device_index": act_idx,
-            "width": self.width,
-            "height": self.height,
+            "width": width,
+            "height": height,
+            "output_auto": self._output_size is None,
             "fps": round(self.output_fps(), 1) if running else 0.0,
             "mode": self.mode,
             "show_debug": self.show_debug,
@@ -600,8 +661,17 @@ class VirtualCameraManager:
                 with self._lock:
                     self._last_error = msg
                 return False, msg
+            obs_size = self._obs_size(target_dev)
+            if obs_size:
+                try:
+                    writer = PyVirtualCamWriter(*obs_size, fps=self.fps, device=target_dev or None, backend="obs")
+                except Exception:
+                    # OBS may be unavailable or busy. Keep Unity Capture at its default size.
+                    print("[warn] OBS output unavailable. Retrying with default virtual camera settings.")
             try:
-                writer = PyVirtualCamWriter(width=self.width, height=self.height, fps=self.fps, device=target_dev or None)
+                if writer is None:
+                    size = self._output_size or self._default_size
+                    writer = PyVirtualCamWriter(*size, fps=self.fps, device=target_dev or None)
                 backend = "pyvirtualcam"
                 dev_path = writer.device_path
                 dev_name = writer.device_path
@@ -612,6 +682,7 @@ class VirtualCameraManager:
                 return False, msg
 
         with self._cond:
+            self.width, self.height = writer.width, writer.height
             self._writer = writer
             self._backend = backend
             self._active_device = dev_path

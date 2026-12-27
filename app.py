@@ -24,6 +24,7 @@ import time
 import webbrowser
 from collections import deque
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 # Prevent PyPI OpenCV Qt5 from crashing on Wayland when XWayland DISPLAY is present
@@ -119,8 +120,7 @@ def orient_camera_frame(
     """Rotate (0/90/180/270 deg clockwise), then flip vertically/horizontally.
 
     Rotation is applied first so horizontal mirror and vertical flip always match
-    the upright viewer axes and Virtual Camera `unmirror_cam` cleanly reverses only
-    the final horizontal mirror.
+    the upright viewer axes in both the booth and the virtual camera.
     """
     rot = int(rotation) % 360
     if rot == 90:
@@ -136,6 +136,20 @@ def orient_camera_frame(
     elif mirror:
         frame = cv2.flip(frame, 1)
     return frame
+
+
+def submit_virtual_camera_frame(
+    camera: VirtualCameraManager, renderer: MemeRenderer, frame: np.ndarray,
+    result: DetectionResult, booth_mode: str, manual_id: str | None,
+) -> None:
+    """Queue the already oriented booth frame. Only the output flip affects the whole layout."""
+    camera.submit_render(partial(
+        renderer.render_virtual_cam, frame, result,
+        mode=booth_mode if camera.mode == "auto" else camera.mode,
+        debug=camera.show_debug, manual_meme_id=manual_id,
+        out_w=camera.width, out_h=camera.height,
+        flip_output=camera.flip_output, blur_sides=camera.blur_sides,
+    ))
 
 
 def load_cv_fps(path: Path) -> int:
@@ -1169,6 +1183,12 @@ def main() -> int:
                     toggle_virtual_cam("setup")
                 else:
                     toggle_virtual_cam()
+            elif key == "virtual_cam_resolution":
+                size = None if value == "auto" else parse_resolution_str(value)
+                if value != "auto" and (size is None or size[0] < 320 or size[1] < 240 or any(n % 2 for n in size)):
+                    set_toast(tr("Use even dimensions from 320×240 to 3840×2160."))
+                elif not virtual_cam.set_output_size(size):
+                    set_toast(tr("Stop the virtual camera before changing resolution."))
             elif key == "virtual_cam_mode" and value in VCAM_MODES:
                 virtual_cam.set_mode(value)
                 lbl_m = tr("Follow booth layout") if value == "auto" else tr(MODE_LABELS[value])
@@ -1180,7 +1200,7 @@ def main() -> int:
             elif key == "virtual_cam_blur":
                 enabled = not virtual_cam.blur_sides if value == "toggle" else value in ("1", "true", "on")
                 virtual_cam.set_blur_sides(enabled)
-                set_toast(tr("Virtual camera side blur: {}", on_off(enabled)))
+                set_toast(tr("Virtual camera background blur: {}", on_off(enabled)))
             elif key == "virtual_cam_flip":
                 nxt_f = (not virtual_cam.flip_output) if value == "toggle" else (value in ("1", "true", "on"))
                 virtual_cam.set_flip_output(nxt_f)
@@ -1630,28 +1650,8 @@ def main() -> int:
 
             # Stream clean HD broadcast frame to Virtual Camera asynchronously (zero capture-thread stalls!)
             if virtual_cam.is_running:
-                v_mode = MODES[state["mode_idx"]] if virtual_cam.mode == "auto" else virtual_cam.mode
-                v_dbg = virtual_cam.show_debug
-                v_flip = virtual_cam.flip_output
-                v_blur = virtual_cam.blur_sides
-                v_unmirror = mirror_active
-                # Capture supplies a fresh array. Retain it like the CV worker and
-                # Web stream do. The compositor writes only to its own output.
-                v_res = result
-                v_manual = manual_id
-                virtual_cam.submit_render(
-                    lambda f=frame, r=v_res, m=v_mode, d=v_dbg, mn=v_manual, um=v_unmirror, fl=v_flip, blur=v_blur: renderer.render_virtual_cam(
-                        cam_bgr=f,
-                        result=r,
-                        mode=m,
-                        debug=d,
-                        manual_meme_id=mn,
-                        out_w=virtual_cam.width,
-                        out_h=virtual_cam.height,
-                        unmirror_cam=um,
-                        flip_output=fl,
-                        blur_sides=blur,
-                    )
+                submit_virtual_camera_frame(
+                    virtual_cam, renderer, frame, result, MODES[state["mode_idx"]], manual_id,
                 )
 
             toast = state["toast"] if now < state["toast_until"] else ""

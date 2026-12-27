@@ -89,7 +89,7 @@ Pick a pack in Web Booth or press **K** on the OpenCV desktop. Each pack has its
 - **Option B** — Scan the QR code on an iPhone or Android phone to open `/phone` over HTTPS. Web Booth generates the code using the computer's network address. Switch lenses and adjust resolution from the phone browser without installing an app. All three presets follow the camera orientation. For example, HD sends up to 1280×720 in landscape or 720×1280 in portrait. The phone shows the size sent to the PC, which can be smaller to preserve the camera's aspect ratio or avoid upscaling.
 - The phone preview and Web Booth both show the full frame. In **Split**, a portrait feed gets a narrower camera panel beside the meme. On short landscape phone screens, the controls move beside the preview.
 - **Option C** — Use Android 12+ as a USB webcam on Linux with scrcpy and v4l2loopback. The setup tool detects the Linux distribution and selects the appropriate packages. See the [Android USB script](scripts/android_usb_cam.sh) for supported distributions.
-- **[Virtual camera](#virtual-camera)** — Send your camera feed and memes to a video call without showing booth controls. The feed targets 30 FPS at 1280×720. Actual FPS depends on hardware. Choose **Follow booth layout**, **Picture-in-picture**, **Full screen** or **Split**. On the desktop, press **V** to start or stop the feed.
+- **[Virtual camera](#virtual-camera)** — Send your camera feed and memes to a video call without showing booth controls. The feed targets 30 FPS. Actual FPS depends on hardware. Choose **Follow booth layout**, **Picture-in-picture**, **Full screen** or **Split**. On the desktop, press **V** to start or stop the feed.
 - Web Booth opens at [http://127.0.0.1:8765](http://127.0.0.1:8765) by default. The browser, frameless app window and OpenCV desktop support **Split**, **Picture-in-picture** and **Full screen** layouts.
 
 ### Photo Booth Studio features
@@ -124,9 +124,13 @@ On Windows and macOS, the launcher checks for [pyvirtualcam](https://github.com/
 4. In your calling app's video settings, select the camera from the table above. With the Classic pack selected, make a V sign to check that the meme appears in the call preview.
 5. When you're done, open **Virtual cam** and click **Stop virtual camera**.
 
-**Blur side bars** is on by default. For portrait video, the virtual camera fills the side bars with a dimmed, blurred copy of the live feed. The center stays sharp. Uncheck **Virtual cam → Blur side bars** during a call to restore black bars. This setting leaves landscape video and the meme card unchanged.
+**Output resolution** defaults to **Auto (OBS)** on Windows and macOS. Each time you start the virtual camera, Meme Booth reads the saved **Output (Scaled)** resolution from the selected OBS profile. OBS can stay closed. After changing OBS settings, stop and restart the virtual camera. Auto uses 1280×720 if the saved size is unavailable or invalid, or when using Unity Capture. To override the size for this session, stop the virtual camera and open **Virtual cam → Output resolution**. Linux still defaults to 1280×720.
+
+For landscape webcams, Meme Booth fills the frame with a centered crop that preserves the aspect ratio, including in **Split**. For portrait video narrower than the frame, **Blur empty space** fills the side bars by default. Uncheck it for black bars. Meme card text and full-screen titles scale with the output resolution.
 
 **Camera missing?** Reopen the calling app or reload the meeting page after starting the virtual camera. If you use OBS, check that it has stopped broadcasting to the virtual camera. On a Mac, see [OBS camera permissions](https://obsproject.com/kb/virtual-camera-troubleshooting).
+
+The **rotate, horizontal flip and vertical flip** controls adjust the webcam in both the booth and the virtual camera. If the webcam is mirrored by default, the broadcast follows that setting. Meme cards and text stay readable. **Flip output horizontally** flips the entire layout, including text.
 
 **Text looks backwards?** Ask someone on the call whether they can read it before enabling **Flip output horizontally** (`--virtual-cam-flip`, off by default). Some apps mirror only your own preview.
 

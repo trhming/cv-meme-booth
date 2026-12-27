@@ -81,7 +81,7 @@ Chọn ảnh để xem kích thước đầy đủ. Tên camera và chỉ số F
   - **Cách B — Quét mã QR trên iPhone hoặc Android** để mở trang `/phone` qua HTTPS. Web Booth tạo mã QR theo địa chỉ mạng của máy tính. Bạn có thể đổi camera trước/sau và chọn độ phân giải ngay trên điện thoại. Cả ba mức chất lượng đều tự đổi theo chiều camera. Ví dụ, ở mức HD, điện thoại gửi tối đa 1280×720 khi quay ngang hoặc 720×1280 khi quay dọc. Kích thước thực gửi hiển thị trên điện thoại có thể nhỏ hơn để giữ đúng tỷ lệ khung hình hoặc tránh phóng to ảnh gốc.
   - Điện thoại và Web Booth đều hiển thị trọn khung hình. Ở chế độ **Chia đôi**, khi quay dọc, khung camera trên PC thu hẹp lại bên cạnh meme. Khi điện thoại nằm ngang và không đủ chỗ bên dưới, các nút điều khiển nằm cạnh khung xem trước.
   - **Cách C — USB Android 12+ trên Linux** dùng `scrcpy` và `v4l2loopback`. Công cụ tự nhận diện bản phân phối Linux để chọn gói cài đặt phù hợp. Xem danh sách hệ thống hỗ trợ trong [script Android USB](scripts/android_usb_cam.sh).
-- **[Cam ảo](#cam-ảo)** — Phát hình camera kèm meme vào cuộc gọi mà không hiện các nút điều khiển. Cam ảo phát hình 1280×720 với mục tiêu 30 FPS, tùy cấu hình máy. Bạn có thể chọn **Theo bố cục hiện tại**, **Góc màn hình**, **Toàn màn hình** hoặc **Chia đôi** và bật **Kèm khung xương Debug trên cam ảo**. Trên Desktop, nhấn **V** để bật hoặc tắt.
+- **[Cam ảo](#cam-ảo)** — Phát hình camera kèm meme vào cuộc gọi mà không hiện các nút điều khiển. Cam ảo phát hình với mục tiêu 30 FPS, tùy cấu hình máy. Bạn có thể chọn **Theo bố cục hiện tại**, **Góc màn hình**, **Toàn màn hình** hoặc **Chia đôi** và bật **Kèm khung xương Debug trên cam ảo**. Trên Desktop, nhấn **V** để bật hoặc tắt.
 - **Giao diện Zine Photo Booth đồng bộ Web & Desktop + Studio giải trí V4:**
   - **Web Booth** mặc định mở tại `http://127.0.0.1:8765` trên máy đang chạy ứng dụng. Web Booth, cửa sổ App không viền (`--app`) và OpenCV Desktop (`--desktop`) đều hỗ trợ **Chia đôi**, **Góc màn hình (PiP)** và **Toàn màn hình**.
   - **Chụp dải ảnh 4 tấm dọc (`Chụp 4 tấm` trên Web / phím `4` trên Desktop):** chuỗi đếm ngược `5s` × 4 lần tạo dáng kèm hiệu ứng chớp màn trập, tự ghép thành dải ảnh dọc phong cách Indie Zine (`640×1920` lưu trong `snapshots/strip_*.png`) và mở ngay khung xem trước + nút **Tải ảnh PNG**.
@@ -114,9 +114,13 @@ Trên Windows và macOS, trình khởi chạy kiểm tra [pyvirtualcam](https://
 4. Trong ứng dụng gọi video, mở phần cài đặt video và chọn camera theo bảng trên. Giơ tay hình chữ V với Bộ Cổ Điển để kiểm tra meme trong khung xem trước.
 5. Khi dùng xong, mở **Cam ảo** và bấm **Tắt camera ảo**.
 
-**Nền mờ hai bên** được bật mặc định. Khi quay dọc, cam ảo dùng chính hình ảnh đang phát để tạo nền mờ, tối nhẹ ở hai bên. Hình ở giữa vẫn rõ nét. Bạn có thể bỏ chọn **Cam ảo → Nền mờ hai bên** ngay trong cuộc gọi để trở lại viền đen. Tùy chọn này giữ nguyên hình quay ngang và ô meme.
+**Độ phân giải phát** mặc định là **Tự động (OBS)** trên Windows và macOS. Mỗi lần bật cam ảo, Meme Booth đọc độ phân giải **Output (Scaled)** đã lưu trong hồ sơ OBS đang chọn. Bạn có thể đóng OBS. Nếu đổi cài đặt OBS, hãy tắt rồi bật lại cam ảo. Khi không đọc được kích thước hợp lệ hoặc khi dùng Unity Capture, chế độ tự động dùng 1280×720. Để chọn kích thước riêng cho phiên hiện tại, tắt cam ảo rồi mở **Cam ảo → Độ phân giải phát**. Trên Linux, mặc định vẫn là 1280×720.
+
+Với webcam ngang, Meme Booth giữ tỷ lệ và cắt bớt hai mép đối xứng để lấp đầy khung, kể cả ở bố cục **Chia đôi**. Với video dọc hẹp hơn khung, **Làm mờ phần viền** tạo nền mờ hai bên theo mặc định. Bỏ chọn để dùng viền đen. Cỡ chữ trên thẻ meme và tiêu đề toàn màn hình thay đổi theo độ phân giải phát.
 
 **Không thấy cam ảo?** Mở lại ứng dụng gọi video hoặc tải lại trang cuộc gọi sau khi bật cam ảo. Nếu dùng OBS, kiểm tra xem OBS đã ngừng phát chưa. Trên Mac, xem [cách cấp quyền cho camera ảo của OBS](https://obsproject.com/kb/virtual-camera-troubleshooting).
+
+Các nút **xoay, lật ngang và lật dọc** điều chỉnh phần webcam trên cả Booth và Cam ảo. Nếu hình webcam phản chiếu mặc định, cam ảo cũng phát hình phản chiếu. Chữ và thẻ meme giữ nguyên chiều. Riêng **Lật ngang đầu ra** lật toàn bộ bố cục, kể cả chữ.
 
 **Chữ bị ngược trong khung xem trước?** Hỏi người bên kia xem chữ có đúng chiều không trước khi bật **Lật ngang đầu ra** (`--virtual-cam-flip`, mặc định tắt). Một số ứng dụng chỉ lật hình bạn tự xem.
 

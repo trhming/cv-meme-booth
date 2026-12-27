@@ -23,10 +23,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n>Meme Booth — Automatic pose detection</title>
-  <link rel="stylesheet" href="/styles.css?v=36" />
+  <link rel="stylesheet" href="/styles.css?v=37" />
   <script defer src="/i18n.js"></script>
   <script defer src="/sfx.js?v=25"></script>
-  <script defer src="/app.js?v=47"></script>
+  <script defer src="/app.js?v=49"></script>
 </head>
 <body>
   <div class="zine-sheet">
@@ -180,6 +180,23 @@
             <div class="usb-hints" id="vcamHints"></div>
 
             <div class="vcam-settings">
+              <label class="vcam-row hidden" id="vcamSizeRow">
+                <span data-i18n>Output resolution</span>
+                <select class="zine-select zine-select-sm" id="vcamSize">
+                  <option value="auto" data-i18n>Auto (OBS)</option>
+                  <option value="1280x720">1280 × 720</option>
+                  <option value="1280x800">1280 × 800</option>
+                  <option value="1920x1080">1920 × 1080</option>
+                  <option value="1920x1200">1920 × 1200</option>
+                  <option value="custom" data-i18n>Custom...</option>
+                </select>
+              </label>
+              <form id="vcamCustom" class="vcam-row hidden">
+                <input type="number" required min="320" max="3840" step="2" value="1280" aria-label="Width">
+                ×
+                <input type="number" required min="240" max="2160" step="2" value="720" aria-label="Height">
+                <button class="zine-btn zine-btn-lemon zine-btn-sm" data-i18n>Apply</button>
+              </form>
               <label class="vcam-row">
                 <span data-i18n>Output layout</span>
                 <select class="zine-select zine-select-sm" id="vcamModeSel" aria-label="Virtual camera layout">
@@ -191,7 +208,7 @@
               </label>
               <label class="vcam-check">
                 <input type="checkbox" id="vcamBlurChk" checked />
-                <span data-i18n>Blur side bars</span>
+                <span data-i18n>Blur empty space</span>
               </label>
               <label class="vcam-check">
                 <input type="checkbox" id="vcamFlipChk" />

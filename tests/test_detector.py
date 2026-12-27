@@ -1451,7 +1451,7 @@ def run_unit_tests():
     assert tuple(fv[1, 0]) == (10, 20, 30) and tuple(fv[0, 0]) == (70, 80, 90)
     fboth = orient_camera_frame(grid, 90, mirror=True, flip_v=True)
     assert np.array_equal(fboth, cv2.flip(cv2.flip(r90, 0), 1))
-    # Virtual Camera unmirror_cam reverses only final horizontal mirror after rotation & flip_v
+    # Horizontal flip is applied on the viewer axis after rotation and vertical flip.
     assert np.array_equal(cv2.flip(fboth, 1), orient_camera_frame(grid, 90, mirror=False, flip_v=True))
 
     no_which = lambda _name: None
@@ -1793,6 +1793,55 @@ def test_languages():
     print("[PASS] Both languages, pack metadata, detection messages and guide refresh verified!")
 
 
+def test_obs_output():
+    from meme_filter import virtual_cam as vc
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        profile = root / "basic" / "profiles" / "Sample"
+        profile.mkdir(parents=True)
+        legacy = root / "global.ini"
+        legacy.write_text("[Basic]\nProfileDir=Sample", encoding="utf8")
+        ini = profile / "basic.ini"
+        for bad in ("", "OutputCX=invalid", "OutputCX=1281\nOutputCY=800", "OutputCX=99990\nOutputCY=800"):
+            ini.write_text("[Video]\n" + bad, encoding="utf8")
+            assert vc.obs_output_size(root) is None
+        ini.write_text("[Video]\nBaseCX=1920\nBaseCY=1080\nOutputCX=1728\nOutputCY=1080", encoding="utf8")
+        assert vc.obs_output_size(root) == (1728, 1080)
+        legacy.rename(root / "user.ini")
+        legacy.write_text("[Basic]\nProfileDir=Old", encoding="utf8")
+        assert vc.obs_output_size(root) == (1728, 1080)
+        (root / "user.ini").write_text("[Basic]\nProfileDir=../Sample", encoding="utf8")
+        assert vc.obs_output_size(root) is None
+
+    with (patch.object(vc.platform, "system", return_value="Windows"),
+          patch.object(vc, "has_pyvirtualcam", return_value=True),
+          patch.object(vc, "obs_output_size", return_value=(1728, 1080)) as obs,
+          patch.object(vc, "PyVirtualCamWriter") as writer):
+        mgr = vc.VirtualCameraManager()
+        def start_at(width, height, device=None):
+            writer.return_value.width, writer.return_value.height = width, height
+            writer.return_value.device_path = device or "OBS Virtual Camera"
+            try:
+                assert mgr.start(device)[0]
+                assert writer.call_args.args == (width, height)
+                assert not mgr.set_output_size((640, 480))
+                assert (mgr.width, mgr.height) == (width, height)
+            finally:
+                mgr.stop()
+
+        start_at(1728, 1080)
+        assert writer.call_args.kwargs["backend"] == "obs"
+        obs.return_value = (1920, 1080)
+        start_at(1920, 1080)
+        start_at(1280, 720, "Unity Video Capture")
+        assert mgr.set_output_size((1280, 800))
+        start_at(1280, 800)
+        assert mgr.set_output_size(None)
+        writer.side_effect = [RuntimeError("OBS unavailable"), writer.return_value]
+        start_at(1280, 720)
+
+
 def test_virtual_camera():
     import ctypes
     import threading
@@ -1845,6 +1894,30 @@ def test_virtual_camera():
     # Overlay idle must output 100% pure clean webcam (zero app chrome / buttons!)
     vc_ov_idle = renderer.render_virtual_cam(cam_in, idle_res, mode="overlay", debug=False)
     assert vc_ov_idle.shape == (720, 1280, 3) and np.array_equal(vc_ov_idle, cam_in)
+
+    # A landscape feed fills a 16:10 output with a centered crop, regardless of portrait blur.
+    marked = cam_in.copy()
+    marked[:12], marked[-12:] = (255, 0, 0), (0, 255, 0)
+    marked[:, :12], marked[:, -12:] = (0, 0, 255), (255, 255, 0)
+    marked[:, 630:650] = (255, 255, 255)
+    expected = cv2.resize(marked, (1920, 1080))[:, 96:-96]
+    for blur in (False, True):
+        frame = renderer.render_virtual_cam(marked, idle_res, out_w=1728, out_h=1080, blur_sides=blur)
+        assert np.array_equal(frame, expected)
+        split = renderer.render_virtual_cam(cam_in, idle_res, mode="split", out_w=1728, out_h=1080, blur_sides=blur)
+        assert np.all(split[40:1040, 40:930] == cam_in[0, 0])
+
+    # Check the requested sizes independently of the fonts installed on each platform.
+    with patch.object(renderer.fonts, "get", wraps=renderer.fonts.get) as fonts:
+        renderer.render_virtual_cam(cam_in, idle_res, mode="split")
+        fonts.assert_any_call(24, True)
+        fonts.reset_mock()
+        renderer.render_virtual_cam(cam_in, idle_res, mode="split", out_w=1728, out_h=1080)
+        fonts.assert_any_call(36, True)
+        fonts.assert_any_call(24)
+
+    for layout in ("overlay", "split", "takeover"):
+        assert renderer.render_virtual_cam(cam_in, hit_res, mode=layout, out_w=1728, out_h=1080).shape == (1080, 1728, 3)
 
     # Portrait rotated phone feed (720x1280) must pillarbox cleanly inside 1280x720 rather than cropping head/hands
     portrait_cam = np.full((1280, 720, 3), (30, 120, 210), dtype=np.uint8)
@@ -1908,6 +1981,38 @@ def test_virtual_camera():
                 cv2.flip(asym_cam, 1) if unmirror else asym_cam.copy(), hit_res, mode=layout, now=10.0
             )
             assert np.array_equal(output, reference)
+
+    # Exercise the app's queued render, including all four corners after rotation and flips.
+    from app import orient_camera_frame, submit_virtual_camera_frame
+
+    corners = np.zeros((240, 320, 3), dtype=np.uint8)
+    corners[:120, :160], corners[:120, 160:] = (255, 0, 0), (0, 255, 0)
+    corners[120:, :160], corners[120:, 160:] = (0, 0, 255), (255, 255, 0)
+    for angle in (0, 90, 180, 270):
+        rotated = np.rot90(corners, -angle // 90)
+        h, w = rotated.shape[:2]
+        camera = VirtualCameraManager(width=w, height=h)
+        with patch.object(camera, "submit_render") as queue:
+            for horizontal in (False, True):
+                for vertical in (False, True):
+                    oriented = orient_camera_frame(corners, angle, horizontal, vertical)
+                    expected = np.flipud(rotated) if vertical else rotated
+                    if horizontal:
+                        expected = np.fliplr(expected)
+                    submit_virtual_camera_frame(camera, renderer, oriented, idle_res, "overlay", None)
+                    assert np.array_equal(queue.call_args.args[0](), expected)
+
+    camera = VirtualCameraManager(width=1280, height=720, mode="split")
+    with patch.object(camera, "submit_render") as queue:
+        submit_virtual_camera_frame(camera, renderer, corners, idle_res, "overlay", None)
+        normal = queue.call_args.args[0]()
+        submit_virtual_camera_frame(camera, renderer, np.fliplr(corners).copy(), idle_res, "overlay", None)
+        mirrored = queue.call_args.args[0]()
+        assert not np.array_equal(mirrored[:, :640], normal[:, :640])
+        assert np.array_equal(mirrored[:, 740:], normal[:, 740:])
+        camera.flip_output = True
+        submit_virtual_camera_frame(camera, renderer, corners, idle_res, "overlay", None)
+        assert np.array_equal(queue.call_args.args[0](), np.fliplr(normal))
 
     # Benchmark steady-state cached virtual-cam composition latency (< 5 ms/frame on CPU)
     renderer.render_virtual_cam(cam_in, hit_res, mode="overlay", debug=False)
@@ -4082,6 +4187,7 @@ if __name__ == "__main__":
     test_classic_pikachu()
     test_auto_capture()
     test_languages()
+    test_obs_output()
     test_virtual_camera()
     test_photobooth_strip()
     test_animated_media()

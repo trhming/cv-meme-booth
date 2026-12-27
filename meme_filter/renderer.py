@@ -95,19 +95,21 @@ ENGINE_LABELS = {
 def _fit_cam_rgb(cam_img: np.ndarray, tw: int, th: int, *, blur_sides: bool = False) -> np.ndarray:
     """Fill landscape cameras edge-to-edge; pillarbox portrait cameras so faces/hands are not cropped."""
     ih, iw = cam_img.shape[:2]
-    if ih > iw and tw > th:
-        background = None
-        if blur_sides:
-            # Blur only a small, center-cropped copy. The foreground uses the original pixels.
-            small_w = min(160, tw)
-            small_h = max(1, round(small_w * th / tw))
-            crop_h = max(1, round(iw * th / tw))
-            top = (ih - crop_h) // 2
-            small = cv2.resize(cam_img[top : top + crop_h], (small_w, small_h), interpolation=cv2.INTER_AREA)
-            soft = cv2.GaussianBlur(small, (31, 31), 7)
-            background = cv2.resize(cv2.convertScaleAbs(soft, alpha=0.72), (tw, th))
-        return _fit_contain_rgb(cam_img, tw, th, canvas=background)
-    return _fit_cover_rgb(cam_img, tw, th)
+    if iw >= ih or iw * th >= ih * tw:
+        return _fit_cover_rgb(cam_img, tw, th)
+    background = None
+    if blur_sides:
+        # Only the dimmed background may be cropped.
+        scale = min(iw / tw, ih / th)
+        cw, ch = max(1, round(tw * scale)), max(1, round(th * scale))
+        x, y = (iw - cw) // 2, (ih - ch) // 2
+        small_scale = min(1, 160 / max(tw, th))
+        small = (max(1, round(tw * small_scale)), max(1, round(th * small_scale)))
+        thumb = cv2.resize(cam_img[y:y + ch, x:x + cw], small, interpolation=cv2.INTER_AREA)
+        soft = cv2.GaussianBlur(thumb, (31, 31), 7)
+        background = cv2.resize(cv2.convertScaleAbs(soft, alpha=0.72), (tw, th))
+    return _fit_contain_rgb(cam_img, tw, th, canvas=background)
+
 
 class FontManager:
     def __init__(self):
@@ -346,6 +348,7 @@ class MemeRenderer:
         self._vcam_card_cache: dict[tuple[str, str, int, int], np.ndarray] = {}
         self._vcam_takeover_cache: dict[tuple[str, str, int, int], np.ndarray] = {}
         self._vcam_paper_bgr_cache: dict[tuple[int, int], np.ndarray] = {}
+        self._vcam_size: tuple[int, int] | None = None
         self._vcam_last_id: str | None = None
         self._vcam_change_ts: float = 0.0
         self._last_meme_id: str | None = None
@@ -1036,9 +1039,16 @@ class MemeRenderer:
 
         card = Image.new("RGBA", (card_w, card_h), (*COL_SHEET, 255))
         d = ImageDraw.Draw(card)
-        pad = 12
-        foot_h = 56 if card_w >= 460 else 48
-        mw, mh = card_w - pad * 2, card_h - pad - foot_h - 6
+        # Scale with the shorter output edge, leaving room on narrow overlay cards.
+        scale = max(0.65, min(min(self._vcam_size or (1280, 720)) / 720, card_w / 280, card_h / 260))
+
+        def px(value: int) -> int:
+            return max(1, round(value * scale))
+
+        wide = card_w >= px(460)
+        pad = px(12)
+        foot_h = px(56 if wide else 48)
+        mw, mh = card_w - pad * 2, card_h - pad - foot_h - px(6)
 
         if img_rgb is not None:
             m_fit = _fit_contain_rgb(img_rgb, mw, mh, bg_rgb=COL_INK)
@@ -1047,14 +1057,27 @@ class MemeRenderer:
         else:
             d.rectangle((pad, pad, pad + mw - 1, pad + mh - 1), fill=(*COL_PAPER, 255))
             _draw_dashed_rect(d, (pad, pad, pad + mw - 1, pad + mh - 1))
-            self._draw_stamp(d, pad + 20, pad + 24, tr("Instant print"), fg_rgb=COL_INK, bg_rgb=COL_LEMON, size=12, bold=True)
-            d.text((pad + 20, pad + 64), tr("No meme yet"), font=self.fonts.get(20, True), fill=(*COL_INK, 255))
-            d.text((pad + 20, pad + 98), tr("Raise a hand, strike a pose or hold up a cup."), font=self.fonts.get(14, False), fill=(*COL_MUTED, 255))
+            x = pad + px(20)
+            self._draw_stamp(d, x, pad + px(24), tr("Instant print"), fg_rgb=COL_INK, bg_rgb=COL_LEMON,
+                             size=px(13), pad_x=px(9), pad_y=px(4))
+            d.text((x, pad + px(64)), tr("No meme yet"), font=self.fonts.get(px(24), True), fill=(*COL_INK, 255))
+            hint_font = self.fonts.get(px(16))
+            hint = tr("Raise a hand, strike a pose or hold up a cup.")
+            for row, line in enumerate(_wrap_text(d, hint, hint_font, mw - px(40), max_lines=3)):
+                d.text((x, pad + px(102 + row * 22)), line, font=hint_font, fill=(*COL_MUTED, 255))
 
-        d.text((pad + 2, card_h - foot_h + 6), title[:34], font=self.fonts.get(17 if card_w >= 460 else 15, True), fill=(*COL_INK, 255))
-        if cat and card_w >= 460:
-            cw_cat = int(d.textlength(cat, font=self.fonts.get(11, True))) + 14
-            self._draw_stamp(d, card_w - pad - cw_cat, card_h - foot_h + 6, cat, fg_rgb=COL_COBALT, bg_rgb=COL_PAPER, size=11, bold=True, pad_x=7, pad_y=3)
+        footer_y = card_h - foot_h + px(6)
+        title_width = mw - px(4)
+        if cat and wide:
+            category_w = round(d.textlength(cat, font=self.fonts.get(px(13), True))) + 2 * px(7)
+            if category_w < mw // 2:
+                self._draw_stamp(d, card_w - pad - category_w, footer_y, cat, fg_rgb=COL_COBALT,
+                                 bg_rgb=COL_PAPER, size=px(13), pad_x=px(7), pad_y=px(3))
+                title_width -= category_w + px(10)
+        title_font = self.fonts.get(px(18 if wide else 16), True)
+        title_line = _wrap_text(d, title, title_font, title_width, max_lines=1)
+        if title_line:
+            d.text((pad + px(2), footer_y), title_line[0], font=title_font, fill=(*COL_INK, 255))
         d.rectangle((0, 0, card_w - 1, card_h - 1), outline=(*COL_INK, 255), width=2)
 
         bgr = cv2.cvtColor(np.asarray(card.convert("RGB")), cv2.COLOR_RGB2BGR)
@@ -1063,7 +1086,7 @@ class MemeRenderer:
         return bgr
 
     def _get_vcam_takeover_bgr(self, meme_id: str, w: int, h: int, now: float | None = None) -> np.ndarray | None:
-        """Build & cache the static 16:9 full-screen takeover frame for a meme (< 0.5 ms compositing)."""
+        """Cache static takeover frames at the current output resolution."""
         animated = self.is_animated(meme_id)
         key = (self.pack_id, meme_id, w, h)
         if not animated:
@@ -1078,9 +1101,12 @@ class MemeRenderer:
 
         canvas = self._get_halftone_paper(w, h)
         d = ImageDraw.Draw(canvas)
-        pad = 22
-        top_y = 54
-        self._draw_stamp(d, pad, 14, meta.get("name", meme_id), fg_rgb=COL_INK, bg_rgb=COL_LEMON, shadow_offset=3, size=16, bold=True)
+        scale = max(0.65, min(w, h) / 720)
+        pad = round(22 * scale)
+        top_y = round(54 * scale)
+        self._draw_stamp(d, pad, round(14 * scale), meta.get("name", meme_id), fg_rgb=COL_INK,
+                         bg_rgb=COL_LEMON, shadow_offset=3, size=round(17 * scale),
+                         pad_x=round(9 * scale), pad_y=round(4 * scale))
         fx1, fy1, fx2, fy2 = pad, top_y, w - pad, h - pad
         _draw_zine_box(d, (fx1, fy1, fx2, fy2), fill_rgb=COL_INK, shadow_rgb=COL_COBALT, shadow_offset=6, radius=3)
         m_fit = _fit_contain_rgb(img_rgb, fx2 - fx1 - 4, fy2 - fy1 - 4, bg_rgb=COL_INK)
@@ -1104,7 +1130,7 @@ class MemeRenderer:
         now: float | None = None,
         blur_sides: bool = True,
     ) -> np.ndarray:
-        """Clean 16:9 virtual camera output without app controls.
+        """Clean virtual camera output without app controls.
 
         Modes:
           - 'overlay'  : Full-frame clean webcam + Zine Polaroid meme card popping in top-right when triggered
@@ -1113,6 +1139,11 @@ class MemeRenderer:
           - 'split'    : Clean 50/50 Zine studio split (webcam left, Instant Print Polaroid right)
         """
         with self._vcam_lock:
+            if self._vcam_size != (out_w, out_h):
+                self._vcam_size = (out_w, out_h)
+                self._vcam_card_cache.clear()
+                self._vcam_takeover_cache.clear()
+                self._vcam_paper_bgr_cache.clear()
             shown_id = manual_meme_id or result.active_meme_id
             sec_id = None if manual_meme_id else getattr(result, "secondary_meme_id", None)
             now = time.monotonic() if now is None else now

@@ -118,6 +118,8 @@
   const vcamStatusChips = document.getElementById("vcamStatusChips");
   const vcamInstallMsg = document.getElementById("vcamInstallMsg");
   const vcamHints = document.getElementById("vcamHints");
+  const vcamSize = document.getElementById("vcamSize");
+  const vcamCustom = document.getElementById("vcamCustom");
   const vcamModeSel = document.getElementById("vcamModeSel");
   const vcamBlurChk = document.getElementById("vcamBlurChk");
   const vcamFlipChk = document.getElementById("vcamFlipChk");
@@ -641,13 +643,11 @@
       const distro = info.distro || {};
       const osLabel = distro.name || info.os || "OS";
       const backendOk = Boolean(info.ready || running);
-      const devLabel = info.device || (info.available_devices && info.available_devices[0] ? info.available_devices[0].path : t("None"));
-      const chips = [
-        [osLabel, true],
-        [info.backend || "v4l2loopback", backendOk],
-        [devLabel, Boolean(info.device || (info.available_devices && info.available_devices.length))],
-        [`${info.width || 1280}×${info.height || 720}`, true],
-      ];
+      const device = info.device || info.available_devices?.[0]?.path;
+      const chips = [[osLabel, true]];
+      if (info.backend && info.backend !== "none") chips.push([info.backend, backendOk]);
+      if (device) chips.push([device, true]);
+      chips.push([`${info.width || 1280}×${info.height || 720}`, true]);
       chips.forEach(([lbl, ok]) => {
         const sp = document.createElement("span");
         sp.className = "usb-chip" + (ok ? " ok" : "");
@@ -679,6 +679,22 @@
       });
     }
 
+    const canResize = ["Windows", "Darwin"].includes(info.os);
+    document.getElementById("vcamSizeRow").classList.toggle("hidden", !canResize);
+    vcamSize.disabled = running || installing;
+    if (vcamSize.disabled || !canResize) vcamCustom.classList.add("hidden");
+    if (vcamCustom.classList.contains("hidden")) {
+      const size = info.width + "x" + info.height;
+      if (!info.output_auto && !Array.from(vcamSize.options).some(o => o.value === size)) {
+        const custom = new Option(size.replace("x", " × "), size);
+        custom.dataset.manual = "1";
+        vcamSize.querySelector("[data-manual]")?.remove();
+        vcamSize.add(custom, vcamSize.options.length - 1);
+      }
+      vcamSize.value = info.output_auto ? "auto" : size;
+      vcamCustom.elements[0].value = info.width;
+      vcamCustom.elements[1].value = info.height;
+    }
     if (vcamModeSel && info.mode) vcamModeSel.value = info.mode;
     if (typeof info.blur_sides === "boolean") vcamBlurChk.checked = info.blur_sides;
     if (vcamFlipChk && typeof info.flip_output === "boolean") vcamFlipChk.checked = info.flip_output;
@@ -712,10 +728,19 @@
     } catch (_) {}
   }
 
+  function positionVcamPopover() {
+    if (vcamPopover.classList.contains("hidden")) return;
+    const anchor = vcamControl.getBoundingClientRect();
+    const left = Math.max(10, anchor.right - vcamPopover.offsetWidth);
+    vcamPopover.style.left = (left - anchor.left) + "px";
+  }
+  window.addEventListener("resize", positionVcamPopover);
+
   function openVcamPopover() {
     if (!vcamPopover) return;
     closeAllPopovers("vcam");
     vcamPopover.classList.remove("hidden");
+    positionVcamPopover();
     if (btnVcam) btnVcam.setAttribute("aria-expanded", "true");
     fetchVirtualCamInfo();
     clearInterval(vcamPollTimer);
@@ -725,6 +750,7 @@
   function closeVcamPopover() {
     if (!vcamPopover) return;
     vcamPopover.classList.add("hidden");
+    vcamCustom.classList.add("hidden");
     if (btnVcam) btnVcam.setAttribute("aria-expanded", "false");
     clearInterval(vcamPollTimer);
     vcamPollTimer = null;
@@ -752,6 +778,25 @@
       else fetchVirtualCamInfo();
     });
   }
+
+  async function applyVcamSize(size) {
+    const resp = await sendControl("virtual_cam_resolution", size);
+    vcamCustom.classList.add("hidden");
+    if (resp?.virtual_cam) renderVirtualCamInfo(resp.virtual_cam);
+  }
+
+  vcamSize.addEventListener("change", () => {
+    if (vcamSize.value === "custom") {
+      vcamCustom.classList.remove("hidden");
+      vcamCustom.elements[0].focus();
+    } else {
+      applyVcamSize(vcamSize.value);
+    }
+  });
+  vcamCustom.addEventListener("submit", (event) => {
+    event.preventDefault();
+    applyVcamSize(vcamCustom.elements[0].value + "x" + vcamCustom.elements[1].value);
+  });
 
   if (vcamModeSel) {
     vcamModeSel.addEventListener("change", async () => {
