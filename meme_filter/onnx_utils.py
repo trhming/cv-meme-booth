@@ -56,6 +56,8 @@ class InferenceBackend:
         self._hand_pipeline = self._pose_pipeline = None
         self._npu_inputs = {}
         self.npu_failed = False
+        # A saved fingerprint can still match after the worker runtime changes.
+        self.npu_load_failures: set[str] = set()
         self._closed = False
         self.npu_models = {}
         self.select("cpu" if requested == "npu" else requested)
@@ -91,7 +93,9 @@ class InferenceBackend:
             if info["provider"] != provider:
                 raise ModelError("NPU provider changed. Repeat NPU setup.")
             inputs[name] = info["input_name"], info["input_shape"]
+            self.npu_load_failures.discard(name)
         except ModelError as exc:
+            self.npu_load_failures.add(name)
             log.warning("Skipping NPU model %s: %s", name, exc)
 
     def _load_yolo(self, worker, inputs):
@@ -126,6 +130,7 @@ class InferenceBackend:
             if self.npu_enabled:
                 return
             self.npu_models = self._eligible()
+            self.npu_load_failures.intersection_update(self.npu_models)
             if not self.npu_models:
                 log.warning("No eligible NPU models. Run setup with --setup-only --npu.")
                 return

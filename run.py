@@ -321,7 +321,7 @@ def ensure_palm_openvino(py: Path) -> None:
         print(f"[warn] OpenVINO install skipped. Keeping ONNX Runtime for palms: {exc}")
 
 
-def ensure_tuned_landmarks(py: Path) -> None:
+def ensure_tuned_landmarks(py: Path, *, recheck: set[str] | None = None) -> None:
     """Qualify each bundled tracker independently of other NPU models."""
     from meme_filter import npu
 
@@ -343,7 +343,7 @@ def ensure_tuned_landmarks(py: Path) -> None:
         try:
             if group == "hand":
                 ensure_palm_openvino(py)
-            if qualified(MODELS_DIR):
+            if name not in (recheck or ()) and qualified(MODELS_DIR):
                 continue
             ensure_gpu_landmarks(py, group=group)
             run_cmd([str(py), "-m", "scripts.tune_landmarks", f"install-{group}", group,

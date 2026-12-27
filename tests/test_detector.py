@@ -2839,7 +2839,8 @@ def test_npu_discovery():
         assert npu_setup.detect_provider(runtime) == npu.COREML
     runtime.InferenceSession.assert_not_called()
 
-    backend = Mock(npu_enabled=False, npu_models={}, npu_provider="", requested="cpu")
+    backend = Mock(npu_enabled=False, npu_models={}, npu_provider="", requested="cpu",
+                   npu_failed=False, npu_load_failures=set())
     lock, save = threading.Lock(), Mock()
     setup = npu_setup.NpuSetup(backend, lock, save)
     with patch.object(npu_setup, "discover", return_value=""), patch.object(npu, "probe") as probe:
@@ -2858,7 +2859,8 @@ def test_npu_discovery():
 
     entered, finish = threading.Event(), threading.Event()
 
-    def qualify(*, only_models, progress):
+    def qualify(*, only_models, progress, include_landmarks):
+        assert not include_landmarks
         assert only_models == list(npu.CORE_MODELS)
         progress(2)
         entered.set()
@@ -2918,6 +2920,38 @@ def test_npu_discovery():
             probe.assert_not_called()
             assert backend.npu_enabled and not cached.needs_setup()
 
+    # A runtime change can invalidate the worker cache without changing the saved fingerprint.
+    from meme_filter.onnx_utils import InferenceBackend, ModelError
+
+    models = {name: npu.VITIS for name in (npu.CORE_MODELS[0], npu.TUNED_HAND, npu.TUNED_POSE)}
+    with (patch.object(InferenceBackend, "_eligible", return_value=models),
+          patch("meme_filter.onnx_utils.DirectMLWorker") as worker,
+          patch("run.ensure_npu_converter"), patch("run.ensure_tuned_landmarks") as trackers,
+          patch.object(npu, "probe", return_value=1) as probe):
+        worker.return_value.load_info.side_effect = ModelError("NPU environment changed. Repeat NPU setup.")
+        failed = InferenceBackend("cpu", npu=True)
+        retry_save = Mock()
+        retry = npu_setup.NpuSetup(failed, lock, retry_save)
+        assert retry.state()["npu_setup"] == "failed" and retry.needs_setup()
+        probe.assert_not_called()
+        retry.request()
+        wait_for_setup()
+        assert retry.needs_setup() and failed.active == "cpu" and not failed.npu_enabled
+        retry_save.assert_not_called()
+        trackers.assert_not_called()
+        probe.return_value = 0
+        worker.return_value.load_info.side_effect = None
+        worker.return_value.load_info.return_value = dict(provider=npu.VITIS, input_name="x", input_shape=[1])
+        with patch.object(failed, "_eligible", return_value={npu.CORE_MODELS[0]: npu.VITIS}):
+            retry.request()
+            wait_for_setup()
+        assert probe.call_count == 2 and probe.call_args.kwargs["only_models"] == list(npu.CORE_MODELS)
+        assert trackers.call_args.kwargs["recheck"] == set(models)
+        assert failed.npu_enabled and not failed.npu_load_failures and not retry.needs_setup()
+        assert retry.state()["npu_setup"] == "ready"
+        retry_save.assert_called_once_with()
+        failed.close()
+
 
 def test_launcher_virtual_camera_dependency():
     import run
@@ -2969,6 +3003,12 @@ def test_bundled_landmark_setup():
         export.reset_mock()
         hand_ready.return_value = pose_ready.return_value = True
         run.ensure_tuned_landmarks(py)
+        command.assert_not_called()
+        run.ensure_tuned_landmarks(py, recheck={npu.TUNED_POSE})
+        command.assert_called_once()
+        assert command.call_args.args[0][-1] == str(pose)
+        command.reset_mock()
+        export.reset_mock()
         hand_ready.return_value = pose_ready.return_value = False
         qualified.return_value = {"yolo11n.onnx": npu.OPENVINO}
         run.ensure_tuned_landmarks(py)

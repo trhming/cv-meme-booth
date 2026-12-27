@@ -72,12 +72,15 @@ class NpuSetup:
         self.closed = threading.Event()
         self.provider = backend.npu_provider
         self.phase = "ready" if backend.npu_models else "detecting"
+        if backend.npu_failed and backend.npu_models:
+            self.phase = "failed"
         self.index = 0
+        self.total = len(npu.CORE_MODELS)
         self.landmarks_attempted = False
 
     def needs_setup(self):
         models = self.backend.npu_models
-        if not models:
+        if not models or self.backend.npu_load_failures:
             return True
         if self.provider != npu.VITIS or self.backend.requested != "cpu" or self.landmarks_attempted:
             return False
@@ -101,11 +104,13 @@ class NpuSetup:
 
     def state(self):
         phase = self.phase
+        if phase == "ready" and self.backend.npu_failed:
+            phase = "failed"
         return {
             "npu_setup": phase,
             "npu_available": bool(self.backend.npu_models or self.provider),
             "npu_setup_index": self.index,
-            "npu_setup_total": len(npu.CORE_MODELS),
+            "npu_setup_total": self.total,
         }
 
     def request(self):
@@ -131,20 +136,25 @@ class NpuSetup:
 
     def _setup(self):
         try:
-            if not self.backend.npu_models:
+            failed = self.backend.npu_load_failures.copy()
+            landmarks = failed.intersection(npu.LANDMARK_FILES)
+            if not self.backend.npu_models or failed.intersection(npu.ALL_MODELS):
                 if self.provider == npu.VITIS:
                     from run import ensure_npu_converter
                     ensure_npu_converter(Path(sys.executable))
                 if self.closed.is_set():
                     return
-                status = npu.probe(only_models=list(npu.CORE_MODELS), progress=self._progress)
+                candidates = [*npu.CORE_MODELS, *sorted(landmarks)]
+                self.total = len(candidates)
+                status = npu.probe(only_models=candidates, include_landmarks=bool(landmarks),
+                                   progress=self._progress)
                 if status or self.closed.is_set():
                     self.phase = "failed"
                     return
             if self.provider == npu.VITIS and self.backend.requested == "cpu":
                 from run import ensure_tuned_landmarks
                 self.phase = "landmarks"
-                ensure_tuned_landmarks(Path(sys.executable))
+                ensure_tuned_landmarks(Path(sys.executable), recheck=failed)
                 self.landmarks_attempted = True
                 if self.closed.is_set():
                     return

@@ -151,6 +151,8 @@ Giao diện mặc định dùng tiếng Anh. Để mở bằng tiếng Việt, c
 
 Trong Web Booth hoặc cửa sổ **App**, mở **Tùy chọn → Bộ xử lý AI** rồi chọn **CPU**, **Kết hợp** (Hybrid), **Full GPU** hoặc **Tự động**. Tích **Dùng NPU (thử nghiệm)** (**Dùng Core ML (thử nghiệm)** trên Apple Silicon) để chuyển các model đạt yêu cầu sang bộ tăng tốc. Ô này mặc định tắt. Khi mở bình thường, ứng dụng dùng lại kết quả đã lưu hoặc tự dò thiết bị và môi trường chạy tương thích dưới nền. Bước này chưa đo hiệu năng model. Nếu không tìm thấy thiết bị hoặc môi trường chạy phù hợp, bạn sẽ không thể tích ô này.
 
+Nếu model NPU đã lưu không tải được sau khi cập nhật môi trường chạy, hãy bật lại **Dùng NPU**. Nếu ô đang bật, hãy bỏ chọn rồi chọn lại. Ứng dụng kiểm tra lại các model liên quan dưới nền và tiếp tục dùng chế độ chính trong lúc chờ.
+
 Lần đầu bạn tích ô khi chưa có kết quả, ứng dụng chuẩn bị gói chuyển đổi cho AMD nếu cần rồi kiểm tra bốn model chính dưới nền. Bạn có thể tiếp tục sử dụng ứng dụng và xem tiến trình trong Tùy chọn. Khi có model đạt yêu cầu và nạp thành công, ứng dụng bật tăng tốc và lưu lựa chọn này riêng với chế độ chính. Nếu thiết lập thất bại, chế độ chính vẫn hoạt động và bạn có thể tích lại để thử lại. Bạn vẫn có thể dùng `--npu` để thiết lập trước khi mở ứng dụng hoặc `--setup-only --npu` để chỉ thiết lập.
 
 Trên Windows, ứng dụng tự kiểm tra GPU mặc định có hỗ trợ DirectX 12 hay không. Chọn **Kết hợp** hoặc **Full GPU** để cài các thành phần còn thiếu. Lần đầu có thể cần kết nối Internet. Bạn vẫn có thể dùng ứng dụng và xem tiến trình trong Tùy chọn. Khi nạp model thành công, ứng dụng tự chuyển chế độ và lưu lựa chọn mà không cần khởi động lại. Nếu thiết lập thất bại, ứng dụng dùng CPU. Chọn lại chế độ để thử lại.
